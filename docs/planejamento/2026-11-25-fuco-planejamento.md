@@ -134,7 +134,7 @@ erDiagram
 | Tabela | Campos-chave |
 |---|---|
 | `products` | id, title, category, research_reason, vitrine_number, status, last_worked_at |
-| `listings` | id, product_id, **platform** (`shopee`/`ml`/`tiktok`), source_url, affiliate_url, price_cents, original_price_cents, price_checked_at, link_source (`api`/`playwright`/`manual`), único (product_id, platform) |
+| `listings` | id, product_id, **platform** (`shopee`/`ml`/`tiktok`), source_url, affiliate_url, price_cents, original_price_cents, price_checked_at, link_source (`generated`/`manual`, decisão do Davi na P04), único (product_id, platform) |
 | `media` | id, product_id, kind, path, sha256, source_url, deleted_at |
 | `creatives` | id, product_id, kind (`photo`/`v1`/`v2`/`v3`), platform (só o v2 quando o preço difere), media_id, price_snapshot_cents, status |
 | `captions` | id, product_id, network (`instagram`/`youtube`/`tiktok`/`whatsapp`), text, hashtags, has_publi, ai_label |
