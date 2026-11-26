@@ -12,3 +12,4 @@ coverage/
 # Gemini CLI: só o settings.json do workspace é versionado
 paperclip/.gemini/*
 !paperclip/.gemini/settings.json
+.claude/worktrees/
