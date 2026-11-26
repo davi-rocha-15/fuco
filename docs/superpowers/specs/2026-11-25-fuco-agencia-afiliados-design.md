@@ -3,6 +3,8 @@
 **Data:** 2026-11-25 · **Dono:** Davi · **Status:** rascunho para aprovação
 
 > Este documento registra o que foi decidido no brainstorming. Itens marcados **[decisão do Davi]** foram escolhidos por ele; itens **[proposta]** são escolhas do Claude que o Davi pode corrigir; itens **[a confirmar]** precisam de verificação na documentação oficial ou num teste antes de construir.
+>
+> **Atualizado em 2026-11-26** com as decisões do Davi depois da verificação das integrações (Task P00, `docs/integrations/README.md`). O resumo está na §5.12.
 
 ---
 
@@ -40,14 +42,16 @@
 ### 3.1 Dinheiro [decisão do Davi]
 - **Custo zero até a primeira receita.** Nada pago hoje.
 - Depois: **100% das comissões são reinvestidas**, com teto mensal subindo até **~R$ 1.000/mês** [proposta de leitura — Davi disse "B até chegar uns 1000 reais"; interpretado como teto mensal].
-- Preferência por APIs pagas por uso. **Achado:** praticamente nenhuma API de IA é pós-paga para conta nova (Gemini exige pré-pago mínimo de US$ 10 e só libera pós-pago no Tier 3; Anthropic e fal são pré-pagas). **[proposta]** usar pré-pago em recargas pequenas com **recarga automática desligada** — funciona como teto rígido.
-- **Controlador de orçamento [proposta]:** serviço que lê a receita e o gasto, define o teto do dia e desliga recursos pagos ao atingir o teto, avisando no Telegram.
+- Preferência por APIs pagas por uso. **Achado:** praticamente nenhuma API de IA é pós-paga para conta nova (Gemini exige pré-pago mínimo de **US$ 5**, verificado na P00, e só libera pós-pago no Tier 3; Anthropic e fal são pré-pagas). **[proposta]** usar pré-pago em recargas pequenas com **recarga automática desligada** — funciona como teto rígido.
+- **Garantia de custo zero [decisão do Davi]:** a chave gratuita do Gemini fica num projeto do Google Cloud **sem faturamento vinculado**. Sem faturamento, a API não tem como cobrar; essa é a trava de gasto do modo zero (e não o orçamento do Paperclip).
+- **Controlador de orçamento [proposta]:** serviço que lê a receita e o gasto, define o teto do dia e desliga recursos pagos ao atingir o teto, avisando no Telegram. **Também conta requisições de IA [decisão do Davi]:** no modo zero, o limite é de **250 requisições/dia** (Gemini CLI com chave gratuita), e o controlador segura os agentes antes de chegar nele.
 
 ### 3.2 Infraestrutura
 - **Servidor:** Ubuntu, AMD Athlon, 16 GB RAM, **sem GPU**, disco de 1,5 TB só para mídia. Acesso via SSH.
 - **Raspberry Pi 3 (1 GB)** — papel **[proposta]**: vigia externo (ping do servidor e containers, alerta no Telegram), disparo do backup noturno do Postgres para o Google Drive via rclone, Wake-on-LAN. **Não roda:** render, IA, navegador/Playwright, banco de dados, n8n.
 - **Docker Compose**, com volumes de mídia no disco de 1,5 TB.
 - Sem domínio próprio no modo zero.
+- **Nenhuma entrada pública no servidor [decisão do Davi]:** nada de webhook vindo da internet. Ver §5.10.
 - **Claude Pro** é usado para **construir** o sistema (Claude Code), **não** para rodar os agentes [proposta aceita implicitamente — Davi pediu APIs por uso para a IA do sistema].
 
 ### 3.3 Plataformas — fatos verificados que moldam o design
@@ -58,14 +62,16 @@
 | TikTok Content Posting API: apps não auditados só postam em privado (Direct Post) | **Rascunho na caixa de entrada [decisão do Davi]** (escopo `video.upload`, Davi toca em publicar). Pedir auditoria em paralelo. **[a confirmar]** aprovação do escopo para app de uso pessoal; plano C: vídeo vai pelo Telegram e Davi sobe na mão |
 | YouTube: documentação contraditória sobre vídeos de projetos não verificados ficarem privados | **[a confirmar] por teste** no início. Se privado, YouTube segue a lógica semiautomática do TikTok |
 | Links clicáveis: Shorts perdeu link em comentário (31/08/2026); Instagram não tem link na legenda; TikTok exige requisitos para link na bio | **Funil pela bio** (ver §5.4) |
-| Instagram: publicação na conta profissional própria pela API oficial | Instagram Reels **automático** |
+| Instagram: publicação na conta profissional própria pela API oficial. Com login do Instagram, o vídeo precisa estar numa URL pública (sem upload direto); o upload direto (resumable) só existe com login do Facebook. Limite conservador de 50 posts/dia. Existe o campo `is_ai_generated` | Instagram Reels **automático**. A P15 confirma primeiro se o login do Facebook (com uma Página do Facebook grátis) permite upload direto; senão, o vídeo fica numa URL temporária só durante a publicação e é apagado depois [decisão do Davi] |
 | Paperclip tem adaptador `gemini_local` (Gemini CLI, com injeção de skills) | Agentes rodam no Gemini com chave de API, inclusive o que usa a skill lemo-opuscar |
+| Gemini: nenhum modelo topo tem plano gratuito. Gemini CLI com chave gratuita = 250 requisições/dia, só modelos Flash | **Modo zero só com modelos Flash** [decisão do Davi]. O "modelo melhor" só entra pela escada de desbloqueio |
+| Shopee Affiliate: a documentação técnica só abre com login | Schema real lido com as chaves do Davi na Task P05b, antes de construir a P06 [decisão do Davi] |
 
 ## 4. Abordagens consideradas
 
 | Abordagem | Resumo | Trade-off |
 |---|---|---|
-| **A) Paperclip = empresa, n8n = encanamento, Fuçô Core = regras** ✅ | Todos os papéis são agentes no Paperclip; um serviço próprio guarda as invariantes; n8n faz horários, webhooks e integrações | Mais peças, mas IA em todo lugar com garantias em código. **Escolhida pelo Davi**, também porque ele quer o Atendente como agente |
+| **A) Paperclip = empresa, n8n = encanamento, Fuçô Core = regras** ✅ | Todos os papéis são agentes no Paperclip; um serviço próprio guarda as invariantes; n8n faz horários, polling e integrações | Mais peças, mas IA em todo lugar com garantias em código. **Escolhida pelo Davi**, também porque ele quer o Atendente como agente |
 | B) n8n como espinha, Paperclip só como painel | Fluxos n8n chamam o Gemini passo a passo | Mais simples e barato, mas os agentes viram passos de fluxo e o vídeo 1 precisaria de um agente de qualquer jeito |
 | C) Só Paperclip, sem n8n | Agentes fazem até os horários e as integrações | Menos peças, mas Telegram, webhooks e Evolution viram código sob medida; descarta o n8n pedido |
 
@@ -77,18 +83,18 @@
 | Componente | Papel | Roda local? |
 |---|---|---|
 | **Paperclip** | Organograma de agentes, tarefas, orçamento por agente, governança | Sim (Node, Docker) |
-| **Gemini (API)** | Cérebro dos agentes via `gemini_local`. Plano gratuito no modo zero; modelo barato como padrão, modelo melhor só para roteiros e revisor [proposta] | API |
+| **Gemini (API)** | Cérebro dos agentes via `gemini_local`. Plano gratuito no modo zero, **só com modelos Flash** [decisão do Davi]. O modelo melhor para roteiros e revisor só entra pela escada de desbloqueio. **Aviso:** no plano gratuito, o Google usa os dados enviados para melhorar os produtos dele; não mandar nada sensível aos agentes | API |
 | **Fuçô Core** | API interna + Postgres. Ferramentas que os agentes chamam; invariantes; controlador de orçamento | Sim |
-| **n8n** (self-hosted) | Cron, webhooks, bot do Telegram, Evolution, APIs das redes, coleta de métricas | Sim |
-| **Evolution API** | Grupo do WhatsApp (chip dedicado) e privado do chip | Sim |
-| **VoiceStudio** | Narração PT-BR local (CPU suportada; tem API local e MCP) | Sim. **[a confirmar]** qualidade PT-BR e velocidade no Athlon. Fallback [proposta]: outro TTS local leve |
-| **Remotion** | Molde do vídeo 2 | Sim. **[a confirmar]** licença para empresa individual |
+| **n8n** (self-hosted) | Cron, polling (Telegram, comentários e mensagens do Instagram, métricas), Evolution, APIs das redes. Sem webhook vindo da internet | Sim |
+| **Evolution API** | Grupo do WhatsApp (chip dedicado) e privado do chip. **Presa na versão 2.3.8** [decisão do Davi] (a 2.4+ exige ativação de licença). A licença exige um aviso visível de uso da Evolution API, que fica no rodapé do Painel | Sim |
+| **TTS: Kokoro-82M** | Narração PT-BR local. **Primeira opção [decisão do Davi]:** Kokoro-82M (Apache-2.0, vozes pt-BR `pf_dora`, `pm_alex` e `pm_santa`). A P01 compara com mais 1 engine de licença comercial e PT-BR e escolhe. O espeak-ng (fonemas) é GPLv3: uso interno, sem distribuição. O VoiceStudio/OmniVoice saiu porque os pesos do modelo são de uso não comercial | Sim. **[medir na P01]** qualidade PT-BR e velocidade no Athlon |
+| **Remotion** | Molde do vídeo 2 | Sim. **Licença confirmada na P00:** a licença grátis cobre empresa de 1 pessoa (o MEI do Davi), inclusive automação |
 | **lemo-opuscar** | Vídeo 1, filme feito em código | Sim (agente + render no navegador). Render por software, sem GPU: lento |
 | **fal (ou similar)** | Vídeo 3: imagens e clipe curto | API paga, desligada no modo zero |
 | **OpenSEO** | Palavras-chave para legendas e títulos; usa DataForSEO pago | Desligado no modo zero |
 | **last30days** | Tendências (Reddit, X, YouTube, TikTok, HN, Polymarket, GitHub, web) | Sim. No modo zero, só as fontes gratuitas. **[a confirmar]** quais fontes exigem chave paga. Não cobre Shopee nem ML |
-| **Vitrine** | Site estático no Cloudflare Pages (`*.pages.dev`) | Grátis |
-| **Bot do Telegram** | Aprovações, alertas, `/receita`, escalonamentos | Grátis |
+| **Vitrine** | Site estático no **Cloudflare Workers com arquivos estáticos + D1** (`*.workers.dev`) [decisão do Davi; a Cloudflare recomenda Workers no lugar do Pages para projetos novos] | Grátis |
+| **Bot do Telegram** | Aprovações, alertas, `/receita`, escalonamentos. Lido por **long polling** (`getUpdates`) num único workflow de entrada do n8n | Grátis |
 | **Raspberry Pi** | Vigia, backup, Wake-on-LAN | Sim |
 
 ### 5.2 Agentes (no Paperclip)
@@ -100,7 +106,7 @@
 
 **Esteiras isoladas por plataforma** (Shopee, Mercado Livre, TikTok Shop atrás de feature flag), cada uma com agentes próprios:
 1. **Link:** acha o anúncio e gera **o link de afiliado do Davi**. Shopee via API de afiliados; ML híbrido (§3.3); TikTok Shop a pesquisar.
-2. **Extrator:** nome, descrição, preço atual, **preço cheio quando há promoção**, todas as imagens salvas no disco de mídia.
+2. **Extrator:** nome, descrição, preço atual, **preço cheio quando há promoção**, todas as imagens salvas no disco de mídia. **Na Shopee, só pela API [decisão do Davi]:** se a API não tiver consulta de galeria, o v2 usa as 1 a 3 imagens que a própria API devolve. **Raspar a página da Shopee é proibido.**
 3. **Agenda:** horários de pico por categoria e por rede. Começa com heurística e depois ajusta pelas métricas.
 4. **Publicador:** publica no grupo do WhatsApp (foto principal + legenda + link da plataforma) e alimenta a vitrine. Nas redes sociais, o post é por produto, com CTA para a bio.
 
@@ -131,13 +137,14 @@
 ### 5.5 Aprovação [proposta]
 - Pelo **bot do Telegram**: é oficial, tem botões nativos, não tem risco de banimento e o Davi já usa Telegram para alertas.
 - Um **pacote por produto:** vídeos, legendas por rede, links por plataforma, prévia do post do grupo. Botões **Aprovar**, **Rejeitar** e **Refazer (com comentário)**, com rejeição por peça.
+- **Formato no Telegram [decisão do Davi]:** o álbum de mídia não aceita botões, então os botões vão numa **mensagem separada** logo depois do álbum. A prévia do vídeo sai em **720p e com menos de 50 MB** (limite de envio do bot); o arquivo final em 1080p fica no servidor.
 - O fallback do link do ML chega dentro desse pacote.
 - Só o que é aprovado entra na agenda.
 
 ### 5.6 Publicação
 | Destino | Modo |
 |---|---|
-| Instagram Reels | Automático (API oficial) |
+| Instagram Reels | Automático (API oficial), com o campo `is_ai_generated` quando houver IA e no máximo 50 posts/dia. Upload direto se o login do Facebook permitir; senão, URL temporária apagada depois da publicação (§3.3) |
 | YouTube Shorts | Automático se o teste mostrar que sai público; senão, semiautomático |
 | TikTok | Rascunho no app, Davi toca em publicar [decisão do Davi]; plano C pelo Telegram |
 | Grupo do WhatsApp | Automático via Evolution, no chip dedicado que o Davi já tem; chip reserva depois [decisão do Davi] |
@@ -146,7 +153,7 @@
 O Agendador dispara cada item no horário; nos semiautomáticos, avisa o Davi na hora certa.
 
 ### 5.7 Atendente [decisão do Davi]
-- Vigia **comentários e privado** de Instagram, YouTube e TikTok, além do privado do chip do WhatsApp.
+- Vigia **comentários e privado** de Instagram, YouTube e TikTok, além do privado do chip do WhatsApp. Como não há entrada pública, os comentários e as mensagens das redes chegam por **polling** (o n8n consulta as APIs em intervalos), não por webhook.
 - **Foco:** levar a pessoa ao grupo e à vitrine. Exemplo: comentário "link?" → resposta pública "te chamei no direct! 🦝" + mensagem privada com o convite do grupo e o link da vitrine com o número do produto.
 - **Também responde dúvidas de produto (opção C)**, **só com os dados extraídos do anúncio**. Se a informação não estiver lá, diz que não tem e aponta para o anúncio. Nunca inventa.
 - Reclamações de entrega ou pedido → direciona para o suporte da plataforma.
@@ -166,11 +173,17 @@ O Agendador dispara cada item no horário; nos semiautomáticos, avisa o Davi na
 ### 5.10 Decisões tomadas após a revisão [proposta]
 - **O que conta como receita:** só comissão **confirmada** pela plataforma (não a pendente). O teto do mês é igual à menor destas duas: a comissão confirmada do mês anterior ou R$ 1.000. Comissão estornada é descontada do teto do mês seguinte, e o teto nunca fica negativo.
 - **Preço no vídeo 2:** o vídeo 2 é renderizado **por plataforma** só quando os preços diferem entre elas. O render é local e grátis; só custa tempo de CPU. Antes de publicar, o Core recheca o preço. **Qualquer mudança** desde a aprovação faz o vídeo ser renderizado de novo, gera um novo pedido de aprovação e cancela o post agendado.
-- **Acesso externo (webhooks e OAuth):** **Tailscale Funnel**, que dá um endereço fixo `*.ts.net` grátis, como no setup anterior do Davi. Onde não houver webhook, usa polling. A vitrine continua no Cloudflare Pages.
+- **Acesso externo [decisão do Davi, 2026-11-26; substitui o Tailscale Funnel]:** o servidor **não tem nenhuma entrada pública**. (O plano grátis do Tailscale é só para uso não comercial, e a Fuçô é comercial.)
+  - **Telegram:** long polling (`getUpdates`) num **único workflow de entrada** do n8n, que roteia aprovações, `/receita` e comandos.
+  - **Comentários e mensagens do Instagram:** polling.
+  - **Cliques da vitrine:** o servidor puxa do D1 da Cloudflare.
+  - **OAuth de cada rede:** feito **uma única vez**, por um túnel temporário (cloudflared quick tunnel) que é encerrado logo depois. Depois disso, os tokens são renovados por API, sem redirecionamento.
+  - **Fora de casa:** Telegram e o app do Claude. SSH pelo roteador é opcional (só com chave + fail2ban), descrito no runbook.
 
 ### 5.11 Painel Fuçô [decisão do Davi; detalhes são proposta]
 Um painel web local para o Davi **colar links manualmente**, **gerenciar**, **visualizar a operação** e **corrigir coisas com facilidade**.
-- **Acesso:** fica no servidor e só abre pela rede privada do Tailscale, no PC ou no celular, nunca pelo Funnel público. Tem login simples.
+- **Acesso:** fica no servidor e só abre na **rede local de casa (LAN)**, no PC ou no celular. Nunca fica exposto na internet. Tem login simples. Fora de casa, o Davi usa o Telegram.
+- **Rodapé:** mostra o aviso de que o sistema usa a Evolution API (exigência da licença dela).
 - **O que faz:**
   - Cadastro manual de produto e links por plataforma. O link passa pelas mesmas validações do Core (domínio ou formato errado é recusado), e esse é também o caminho de entrada manual do link do ML.
   - Visão da esteira: cada produto e a etapa em que está (pesquisado → link → extraído → criativos → aprovação → agendado → publicado), com botão de reprocessar uma etapa.
@@ -185,19 +198,34 @@ Um painel web local para o Davi **colar links manualmente**, **gerenciar**, **vi
 - **O que fica fora do painel:** a gestão dos agentes continua no painel do próprio Paperclip, e os fluxos continuam no editor do n8n. O Painel Fuçô cuida dos dados do negócio.
 - **Fase:** o básico (links manuais, produtos, esteira, orçamento) entra na Fase 1, e as outras telas entram nas fases em que as funções nascem.
 
+### 5.12 Decisões pós-verificação das integrações (2026-11-26) [decisão do Davi]
+| Tema | Decisão |
+|---|---|
+| Shopee | AppId e Secret no `.env` do servidor (`SHOPEE_APP_ID`, `SHOPEE_SECRET`). Nova Task P05b lê o schema real antes da P06. Sem galeria na API → v2 com 1 a 3 imagens da API. Raspar a página é proibido |
+| TTS | Kokoro-82M como primeira opção, no lugar do VoiceStudio/OmniVoice (pesos não comerciais). A P01 compara com mais 1 engine comercial PT-BR. espeak-ng é GPLv3 (uso interno, sem distribuição) |
+| Acesso externo | Nenhuma entrada pública: sem Tailscale Funnel. Polling para Telegram e Instagram, cliques puxados do D1, OAuth uma vez por túnel temporário, Painel só na LAN (§5.10) |
+| Evolution | Presa na 2.3.8, com aviso de uso no rodapé do Painel. Se o WhatsApp mudar o protocolo, atualizar para a 2.4 com licença |
+| Gemini | Modo zero só com Flash; controlador conta requisições (250/dia) além de reais; chave num projeto sem faturamento; pré-pago mínimo US$ 5; plano gratuito usa os dados |
+| Instagram | P15 confirma upload direto com login do Facebook; senão, URL temporária. 50 posts/dia. `is_ai_generated` |
+| Paperclip | O orçamento dele não é a trava de gasto. Valor simbólico em USD por agente. A P12 testa se custo desconhecido pausa os agentes |
+| Telegram | Botões numa mensagem separada do álbum. Prévia do vídeo em 720p, < 50 MB |
+| Infra | Postgres 17. `N8N_WEBHOOK_URL`. A P02 lê a licença do n8n antes de subir |
+| Vitrine | Cloudflare Workers com arquivos estáticos + D1, no lugar do Pages |
+| Remotion | Licença confirmada (MEI de 1 pessoa, com automação) |
+
 ## 6. Pré-requisitos que só o Davi pode fazer
 - Confirmar se o @**fuco** (ou variação) está livre nas 4 redes e criar as contas novas: Instagram profissional, TikTok, YouTube.
 - Chip dedicado para o grupo: **o Davi já tem 1**. O chip reserva (~R$ 10) vem depois da primeira receita.
-- Apps de desenvolvedor: Meta (Instagram), Google (YouTube Data API), TikTok (Content Posting API, escopo `video.upload`; pedir auditoria).
-- Chave do Gemini (plano gratuito), credenciais da API de afiliados da Shopee, bot do Telegram.
-- Conta Cloudflare (Pages, grátis).
+- Apps de desenvolvedor: Meta (Instagram; talvez com uma Página do Facebook grátis, conforme a P15), Google (YouTube Data API), TikTok (Content Posting API, escopo `video.upload`; pedir auditoria).
+- Chave do Gemini (plano gratuito) num projeto **sem faturamento vinculado**, credenciais da API de afiliados da Shopee (no `.env` do servidor), bot do Telegram.
+- Conta Cloudflare (Workers e D1, grátis).
 - Cadastro no TikTok Shop afiliados (passos e requisitos a pesquisar no plano).
 - Conferir com um contador se o CNAE do MEI cobre receita de afiliado.
 
 ## 7. Deixado para quem constrói (no plano)
 - Modelo de dados detalhado. Mínimo: produtos, anúncios por plataforma (link, preço, preço cheio, verificado em), mídia, criativos, legendas, pacotes de aprovação, itens de agenda, publicações, cliques, métricas, receitas, livro de gastos, conversas do Atendente.
 - Postgres como banco (o Paperclip já traz Postgres embutido; o Core e o n8n usam uma instância própria ou compartilhada, a critério de quem constrói).
-- Contratos entre Paperclip, Core e n8n (API do Core, webhooks).
+- Contratos entre Paperclip, Core e n8n (API do Core, eventos internos na rede do Docker; nada vindo da internet).
 - Como registrar cliques da vitrine sem custo (ex.: função gratuita do Cloudflare ou redirecionamento pelo servidor).
 - Política de limpeza de mídia (apaga só o arquivo, nunca o post publicado; manter metadados e miniatura).
 - Estimativas finais de CPU, RAM, disco e custo para 1, 3 e 5 produtos por dia, com base no teste descartável.

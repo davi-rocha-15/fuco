@@ -3,7 +3,7 @@
 **Data:** 2026-11-25 · **Base:** `docs/superpowers/specs/2026-11-25-fuco-agencia-afiliados-design.md` (design aprovado)
 **Prompts de construção:** `docs/superpowers/plans/2026-11-25-fuco-fase1.md` e `docs/superpowers/plans/2026-11-25-fuco-fases-2-4.md`
 
-> Números de custo, tempo e recursos são **estimativas** até o teste descartável (prompt P01) medir os valores reais. Itens marcados **[confirmar]** dependem da documentação oficial e serão verificados no prompt P00.
+> Números de custo, tempo e recursos são **estimativas** até o teste descartável (prompt P01) medir os valores reais. A verificação das integrações (P00) está em `docs/integrations/`, e as decisões do Davi sobre ela (2026-11-26) estão na §5.12 do spec e já aplicadas aqui.
 
 ---
 
@@ -28,16 +28,16 @@ flowchart LR
     PC["Paperclip<br/>agentes (Gemini CLI)"]
     CORE["Fuçô Core<br/>API + regras + orçamento"]
     DB[("Postgres")]
-    N8N["n8n<br/>horários, webhooks, integrações"]
-    EVO["Evolution API<br/>chip dedicado"]
-    VS["VoiceStudio<br/>TTS local"]
+    N8N["n8n<br/>horários, polling, integrações"]
+    EVO["Evolution API 2.3.8<br/>chip dedicado"]
+    VS["TTS local<br/>Kokoro-82M (ou a escolhida na P01)"]
     RQ["Fila de render<br/>Remotion / lemo-opuscar"]
-    PAINEL["Painel Fuçô<br/>(só pelo Tailscale)"]
+    PAINEL["Painel Fuçô<br/>(só na rede local)"]
     MIDIA[("Disco de mídia 1,5 TB")]
   end
   PI["Raspberry Pi<br/>vigia + backup"]
-  TG["Bot Telegram<br/>aprovações e alertas"]
-  CF["Cloudflare Pages<br/>vitrine + /r/ cliques"]
+  TG["Bot Telegram<br/>aprovações e alertas<br/>(long polling)"]
+  CF["Cloudflare Workers<br/>vitrine + /r/ + D1"]
   GEM["Gemini API"]
   FAL["fal (vídeo 3)<br/>desligado no modo zero"]
   SH["Shopee Affiliate API"]
@@ -52,29 +52,30 @@ flowchart LR
   CORE --> DB
   CORE --> MIDIA
   N8N <--> CORE
-  N8N --> TG
+  N8N <-->|"getUpdates e envio"| TG
   N8N --> EVO --> WA
-  N8N --> IG & YT & TT
+  N8N -->|"publica e faz polling"| IG & YT & TT
   CORE --> SH
   CORE --> ML
   CORE --> VS
   CORE --> RQ --> MIDIA
   CORE -. flag .-> FAL
-  CORE -- deploy --> CF
-  CF -- cliques --> CORE
+  CORE -- "deploy e puxa cliques" --> CF
   PAINEL --> CORE
   PI -- ping / backup --> Servidor
   PI --> TG
 ```
 
+**Sem entrada pública [decisão do Davi]:** todas as setas que cruzam a internet partem do servidor (saída). Não há webhook vindo de fora, nem Tailscale Funnel. O OAuth de cada rede é feito uma vez, por um túnel temporário (cloudflared quick tunnel) encerrado logo depois. O Painel só abre na rede local. Fora de casa, o Davi usa o Telegram e o app do Claude.
+
 ## 2. Divisão de responsabilidades
 
 | Camada | Faz | Não faz |
 |---|---|---|
-| **Paperclip** (agentes no Gemini CLI) | Decide e cria: escolhe produtos, escreve roteiros e legendas, programa o vídeo 1, monta o pacote, conversa no Atendente. Cada agente tem orçamento próprio | Não grava no banco direto. Usa só a CLI `fuco`, que passa pelas regras do Core |
-| **Fuçô Core** | Guarda as regras que não podem falhar: validação de link por plataforma, isolamento por esteira, rechecagem de preço, teto de gasto, flags, rótulos obrigatórios. Expõe a API para agentes, n8n e Painel. Tem as integrações da Shopee e do ML, a extração e a fila de render | Não tem "criatividade" e não chama redes sociais |
-| **n8n** | Cron, webhooks, bot do Telegram, Evolution, APIs do Instagram, YouTube e TikTok, coleta de métricas, encaminhamento de comentários e mensagens para o Atendente | Não aplica regras de negócio. Toda decisão passa pelo Core |
-| **Painel Fuçô** | Links manuais, esteira, aprovação, edição, orçamento, flags, auditoria | Não fura regras do Core (usa a mesma API) |
+| **Paperclip** (agentes no Gemini CLI) | Decide e cria: escolhe produtos, escreve roteiros e legendas, programa o vídeo 1, monta o pacote, conversa no Atendente. Cada agente tem um orçamento **simbólico em USD** no Paperclip, que não é a trava de gasto (a trava é a chave do Gemini sem faturamento) | Não grava no banco direto. Usa só a CLI `fuco`, que passa pelas regras do Core |
+| **Fuçô Core** | Guarda as regras que não podem falhar: validação de link por plataforma, isolamento por esteira, rechecagem de preço, teto de gasto **e de requisições de IA**, flags, rótulos obrigatórios. Expõe a API para agentes, n8n e Painel. Tem as integrações da Shopee e do ML, a extração e a fila de render | Não tem "criatividade" e não chama redes sociais |
+| **n8n** | Cron, polling do Telegram (um único workflow de entrada), Evolution (webhook só na rede interna do Docker), APIs do Instagram, YouTube e TikTok, coleta de métricas, polling de comentários e mensagens para o Atendente | Não aplica regras de negócio. Toda decisão passa pelo Core. Não recebe nada da internet |
+| **Painel Fuçô** | Links manuais, esteira, aprovação, edição, orçamento, flags, auditoria. Só na rede local; rodapé com o aviso de uso da Evolution API | Não fura regras do Core (usa a mesma API) |
 | **Raspberry Pi** | Vigia externo, backup noturno via rclone, Wake-on-LAN | Render, IA, navegador, banco, n8n |
 
 ## 3. Fluxo de ponta a ponta
@@ -151,18 +152,18 @@ erDiagram
 | Função | Escolha | Roda neste servidor sem GPU? | Custo |
 |---|---|---|---|
 | Orquestração | Paperclip | Sim | R$ 0 |
-| Cérebro dos agentes | Gemini (modelo barato padrão; melhor só em roteiro e revisão) | API | Plano gratuito no modo zero (limite de requisições; Google pode usar os dados). Pago: pré-pago, sem recarga automática |
+| Cérebro dos agentes | Gemini. **Modo zero: só modelos Flash**; o modelo melhor (roteiro e revisão) só entra pela escada de desbloqueio | API | Plano gratuito no modo zero: 250 requisições/dia pelo Gemini CLI, chave num projeto **sem faturamento vinculado** (garantia de R$ 0). O Google usa os dados do plano gratuito para melhorar os produtos dele. Pago: pré-pago mínimo de US$ 5, sem recarga automática |
 | Automações | n8n self-hosted | Sim | R$ 0 |
-| WhatsApp | Evolution API | Sim | R$ 0 (chip já existe) |
-| TTS PT-BR | VoiceStudio (CPU) | Sim, lento **[medir]** | R$ 0. Fallback: TTS local leve |
-| Vídeo 2 | Remotion (licença grátis para pessoa física e empresa de até 3 pessoas, automação incluída) | Sim | R$ 0 |
+| WhatsApp | Evolution API **2.3.8** (presa; a 2.4+ exige licença) | Sim | R$ 0 (chip já existe) |
+| TTS PT-BR | **Kokoro-82M** (Apache-2.0; vozes `pf_dora`, `pm_alex`, `pm_santa`) como primeira opção. A P01 compara com mais 1 engine de licença comercial e PT-BR e escolhe. espeak-ng é GPLv3 (uso interno, sem distribuição) | Sim **[medir]** | R$ 0 |
+| Vídeo 2 | Remotion. **Licença confirmada na P00:** grátis para empresa de 1 pessoa, automação incluída | Sim | R$ 0 |
 | Vídeo 1 | Agente + lemo-opuscar, render no navegador | Sim, lento (render por software) | R$ 2,50–8 por filme em IA **[medir]** |
 | Vídeo 3 | fal: 2–3 imagens + clipe de 5 s em 480p | Não (API) | R$ 2–3 por vídeo |
 | Tendências | last30days (só fontes gratuitas no modo zero) | Sim | R$ 0 |
 | SEO | OpenSEO (DataForSEO) | API | Pago por uso; desligado até liberar |
-| Vitrine | Cloudflare Pages + Function `/r/` + D1 | — | R$ 0 |
-| Acesso externo | Tailscale Funnel (`*.ts.net`) | Sim | R$ 0 |
-| Aprovação e alertas | Bot do Telegram | — | R$ 0 |
+| Vitrine | Cloudflare Workers com arquivos estáticos + rota `/r/` + D1 (`*.workers.dev`) | — | R$ 0 (100 mil requisições/dia na rota `/r/`; arquivos estáticos ilimitados) |
+| Acesso externo | **Nenhuma entrada pública.** Polling para Telegram e Instagram; cliques puxados do D1. OAuth uma vez por cloudflared quick tunnel, encerrado logo depois | Sim | R$ 0 |
+| Aprovação e alertas | Bot do Telegram (long polling) | — | R$ 0 |
 
 ### 5.1 Custo mensal por volume (depois do desbloqueio)
 
@@ -184,11 +185,11 @@ O controlador de orçamento faz o volume caber no teto. O teto do mês é a meno
 | Paperclip + 1–2 Gemini CLI | 0,8 GB | 2 GB |
 | Evolution | 0,3 GB | 0,5 GB |
 | Core + Painel | 0,3 GB | 0,5 GB |
-| VoiceStudio (modelo carregado) | 2 GB | 4 GB |
+| TTS (Kokoro-82M carregado) **[medir na P01]** | 0,5 GB | 1,5 GB |
 | Render (Chromium, Remotion ou lemo) | 1,5 GB | 3 GB |
 | Playwright (ML) | 0,5 GB | 1 GB |
 
-- **Regra:** a fila de trabalhos pesados (TTS, render, Playwright) roda **um por vez**, com `nice`. Assim o pico fica abaixo de 12 GB, dentro dos 16 GB.
+- **Regra:** a fila de trabalhos pesados (TTS, render, Playwright) roda **um por vez**, com `nice`. Assim o pico fica abaixo de 10 GB, dentro dos 16 GB. (Com o Kokoro no lugar do VoiceStudio, o TTS cai de ~4 GB para ~1,5 GB de pico; o número final sai da P01.)
 - **CPU:** o vídeo 2 (30 s, 1080×1920) leva em torno de 5–15 min, e o vídeo 1, 30–60 min **[medir]**. Para 3 produtos por dia, a fila cabe na madrugada.
 - **Disco:** uns 60 MB por produto (fotos, áudio, 3 vídeos). Com 3 por dia, dá cerca de 5,4 GB por mês.
 - **Limpeza:** os vídeos são apagados 60 dias depois da publicação, e as fotos e miniaturas ficam. Assim o uso estabiliza perto de 12 GB, bem abaixo de 1,5 TB. A limpeza apaga só o arquivo, nunca o post.
@@ -198,10 +199,15 @@ O controlador de orçamento faz o volume caber no teto. O teto do mês é a meno
 | Risco | Prob. | Impacto | Mitigação |
 |---|---|---|---|
 | Chip do WhatsApp banido (API não oficial) | Média | Grupo fora do ar | Ritmo humano entre envios, só grupo com opt-in por link, chip reserva depois da 1ª receita, detecção de desconexão com alerta, troca rápida do número |
+| WhatsApp muda o protocolo e a Evolution 2.3.8 para de funcionar | Média | Grupo fora do ar | A versão fica presa na 2.3.8 de propósito (a 2.4+ exige ativação de licença com coleta de dados). Se o protocolo mudar, atualizar para a 2.4 com licença, com o Davi aceitando a ativação |
+| Licença de TTS impede uso comercial | Baixa (após a P01) | Narração precisa ser refeita | VoiceStudio/OmniVoice descartado (pesos não comerciais). Kokoro-82M é Apache-2.0; a P01 registra a licença do código e dos pesos da engine escolhida. espeak-ng (GPLv3) só em uso interno, sem distribuir a imagem |
+| Instagram não aceita upload direto | Média | Vídeo precisa de URL pública | A P15 testa o login do Facebook (upload resumable). Senão, URL temporária só durante a publicação, apagada logo depois |
+| Paperclip pausa agentes por custo desconhecido | Média | Esteira para | Orçamento simbólico em USD por agente; a P12 testa o comportamento antes de ligar |
 | Conta de afiliado do ML afetada pela automação | Baixa a média | Perde comissões do ML | Playwright com baixo volume e ritmo humano, sem contornar CAPTCHA, fallback manual automático. O Davi aceitou o risco |
 | App do TikTok não aprovado para `video.upload` | Média | TikTok semiautomático | Plano C: vídeo pelo Telegram e upload manual |
 | YouTube deixa vídeos privados | Média | Shorts semiautomático | Teste no P00/Fase 3. Se privado, vira modo aviso |
-| Plano gratuito do Gemini estoura o limite | Alta | Esteira atrasa | Fila com retry no dia seguinte, modelo menor, prioridade para v2 e legendas |
+| Plano gratuito do Gemini estoura o limite (250 requisições/dia, só Flash) | Alta | Esteira atrasa | O controlador conta as requisições do dia e segura os agentes antes do limite; fila com retry no dia seguinte, prioridade para v2 e legendas. Chave sem faturamento: estourar nunca vira cobrança |
+| Dados enviados ao Gemini gratuito usados pelo Google | Certa | Privacidade | Não mandar dados sensíveis aos agentes (só dados públicos de produto) |
 | Custo real do vídeo 1 acima do estimado | Média | Menos produtos por dia | Teste descartável (P01) antes de construir; controlador corta o v1 primeiro |
 | Preço muda depois da aprovação | Alta | Post com preço errado | Rechecagem antes de cada post; mudou → re-render + nova aprovação |
 | IA deforma o produto no vídeo 3 | Média | Propaganda enganosa | Foto real como referência, Revisor e aprovação humana |
@@ -227,13 +233,13 @@ O controlador de orçamento faz o volume caber no teto. O teto do mês é a meno
 1. Verificar e reservar o @ **fuco** (ou variação) no Instagram, TikTok e YouTube. Criar as contas e converter o Instagram em conta **profissional**.
 2. Criar o **grupo de promoções** no WhatsApp do chip dedicado e conectar o chip à Evolution (QR code).
 3. Criar o **bot do Telegram** (BotFather) e pegar o seu chat ID.
-4. Gerar a **chave do Gemini** no AI Studio (plano gratuito).
-5. Pegar o **App ID e o Secret da Shopee Affiliate Open API** no painel de afiliados (seção Open API).
-6. Criar o **app da Meta** (Instagram API com login do Instagram: publicação, comentários e mensagens).
+4. Gerar a **chave do Gemini** no AI Studio (plano gratuito), num projeto do Google Cloud **sem faturamento vinculado**. Não vincular cartão a esse projeto.
+5. Pegar o **App ID e o Secret da Shopee Affiliate Open API** no painel de afiliados (seção Open API) e colocá-los no `.env` do servidor como `SHOPEE_APP_ID` e `SHOPEE_SECRET` (destrava a P05b).
+6. Criar o **app da Meta** (publicação, comentários e mensagens do Instagram). Se a P15 adotar o login do Facebook, criar também uma **Página do Facebook** (grátis) ligada à conta profissional.
 7. Criar o **projeto no Google Cloud** com a YouTube Data API.
 8. Criar o **app no TikTok for Developers** (Content Posting API, escopo `video.upload`) e pedir a auditoria.
-9. Criar a **conta Cloudflare** (Pages e D1, grátis).
-10. Instalar o **Tailscale** no servidor, no celular e no Pi, e ativar o Funnel.
+9. Criar a **conta Cloudflare** (Workers e D1, grátis).
+10. Fazer o **OAuth de cada rede uma única vez**, com o Claude Code, por um cloudflared quick tunnel temporário que é encerrado logo depois. Não é preciso instalar Tailscale nem abrir porta no roteador.
 11. Mandar **2 links reais de afiliado de cada plataforma** para calibrar o validador.
 12. **TikTok Shop afiliados:** pelo TikTok Studio, área TikTok Shop para Criadores. Pelo que foi pesquisado, os requisitos incluem 18 anos ou mais, 1.000 seguidores (algumas páginas citam 2.000 ou 5.000; vale o que o app mostrar para a sua conta), conta em situação regular e verificação de identidade. Faça isso quando a conta Fuçô do TikTok chegar lá.
 13. **Contador:** confirmar se o CNAE do seu MEI cobre receita de comissão de afiliado.
