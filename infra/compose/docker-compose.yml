@@ -232,12 +232,18 @@ services:
   render-worker:
     <<: *base
     build:
-      context: ../render-worker
+      context: ../..
+      dockerfile: apps/render-worker/Dockerfile
     image: fuco/render-worker:dev
     environment:
       TZ: America/Bahia
       MEDIA_ROOT: /midia
       FUCO_CORE_URL: http://core:8080
+      # Vídeo 2 (P09): o worker pede jobs ao Core com a chave de admin (rede interna, sem porta).
+      FUCO_KEY: ${ADMIN_KEY:-}
+      RENDER_CONCURRENCY: ${RENDER_CONCURRENCY:-2}
+      # Render + Kokoro carregado passa de 2 GiB (medido na P09): solta o TTS antes de renderizar.
+      RENDER_UNLOAD_TTS: ${RENDER_UNLOAD_TTS:-true}
     volumes:
       - ${MEDIA_ROOT}:/midia
     # Sem porta publicada.
@@ -247,7 +253,9 @@ services:
       timeout: 5s
       retries: 6
       start_period: 10s
-    # Remotion "hello world" mediu 1,4 GB na P01; um V2 real pesa mais.
+    # Remotion "hello world" mediu 1,4 GB na P01; o V2 real foi medido na P09 (docs/medicoes.md).
+    depends_on:
+      core: { condition: service_healthy }
     mem_limit: 3g
     memswap_limit: 3g
 
