@@ -1,6 +1,6 @@
 # n8n self-hosted
 
-**Verificado em:** 2026-11-26 · **Versão estável citada na doc:** 2.49.6 · **Status:** ✅ confirmado; ⚠️ licença não lida
+**Verificado em:** 2026-11-26 · **Versão estável citada na doc:** 2.49.6 · **Status:** ✅ confirmado; ✅ licença lida na P02 (uso interno permitido)
 
 ## Fontes
 - https://docs.n8n.io/hosting/installation/docker/ (→ `deploy/host-n8n/install-options/install-with-docker.md`)
@@ -47,8 +47,12 @@
 - Instagram: **não há nó nativo confirmado** → HTTP Request para a Graph API.
 - Evolution: **community node** (`n8n-nodes-evolution-api`). Preferir HTTP Request para não depender dele.
 
-## Licença
-- **Não verificada** (a URL deu 404). Ler o `LICENSE.md` do repo `n8n-io/n8n` antes da P02. Pelo que se sabe da Sustainable Use License, uso interno no próprio negócio é permitido, mas isso **não foi confirmado nesta verificação**.
+## Licença (lida na P02, 2026-11-26)
+- **Fonte:** https://raw.githubusercontent.com/n8n-io/n8n/master/LICENSE.md (o link da doc, `docs.n8n.io/sustainable-use-license/`, segue 404).
+- Código principal: **Sustainable Use License 1.0**. Arquivos com `.ee.` no nome ou na pasta são da licença Enterprise (`LICENSE_EE.md`) e **não** estão cobertos: não usar recursos pagos/Enterprise.
+- Trecho que decide: *"You may use or modify the software only for your own internal business purposes or for non-commercial or personal use. You may distribute the software or provide it to others only if you do so free of charge for non-commercial purposes."*
+- **Conclusão: uso previsto permitido.** A Fuçô roda o n8n no próprio servidor para automatizar o próprio negócio (horários, polling, Evolution, Instagram). Isso é "internal business purposes". **Não pode:** oferecer o n8n (ou os fluxos rodando nele) como serviço a terceiros, revender, ou hospedar para clientes. Também não remover avisos de licença/copyright.
+- Se um dia a Fuçô vender automação para outras pessoas usando este n8n, rever a licença antes.
 
 ## O que NÃO existe
 - Telegram Trigger por polling.
