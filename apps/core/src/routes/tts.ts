@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { RuleError } from '../errors.js';
 import { TtsError, type Tts } from '../tts/index.js';
+import { requireAdmin } from './v1.js';
 
 const body = z.object({
   productId: z.string().min(1),
@@ -23,6 +24,18 @@ export function registerTtsRoutes(app: FastifyInstance, getTts: () => Tts | unde
     } catch (err) {
       if (err instanceof TtsError) throw new RuleError(STATUS[err.reason], err.reason);
       throw err;
+    }
+  });
+
+  /** POST /v1/tts/unload → {unloaded}: solta o modelo do TTS (render-worker, antes do render). Só admin. */
+  app.post('/v1/tts/unload', async (req) => {
+    requireAdmin(req.principal);
+    const tts = getTts();
+    if (!tts) throw new RuleError(503, 'tts_not_configured');
+    try {
+      return await tts.unload();
+    } catch {
+      throw new RuleError(503, 'tts_unload_failed');
     }
   });
 }

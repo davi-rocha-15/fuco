@@ -4,6 +4,7 @@ Só na rede interna do Docker (sem porta publicada); quem chama é o Core.
 
   GET  /health      -> {"status":"ok", "primary", "fallback", "ready": {...}, "loaded": engine|null}
   POST /synthesize  {"engine","voice","text","timeoutMs"} -> 200 audio/wav
+  POST /unload      -> {"unloaded": engine|null}  (P09: solta o modelo antes do render; espera a fila)
                     (cabeçalhos X-Engine, X-Voice, X-Duration-Ms, X-Synth-Ms, X-Load-Ms)
                     400 invalid_request|empty_text|text_too_long|unknown_engine|unknown_voice
                     503 models_not_ready|queue_timeout · 504 timeout · 500 synthesis_failed|worker_crashed
@@ -296,6 +297,8 @@ class Handler(BaseHTTPRequestHandler):
         })
 
     def do_POST(self):
+        if self.path == "/unload":
+            return self._unload()
         if self.path != "/synthesize":
             return self._json(404, {"error": "not_found"})
         try:
@@ -349,6 +352,21 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Load-Ms", str(out["load_ms"]))
         self.end_headers()
         self.wfile.write(wav)
+
+    def _unload(self):
+        # Entra na mesma trava das sínteses: nunca mata uma síntese no meio.
+        if not SYNTH_LOCK.acquire(timeout=MAX_TIMEOUT_MS / 1000):
+            return self._json(503, {"error": "queue_timeout"})
+        try:
+            w = STATE["worker"]
+            engine = w.engine if w is not None and w.proc.is_alive() else None
+            if w is not None:
+                w.kill()
+                STATE["worker"] = None
+        finally:
+            SYNTH_LOCK.release()
+        log(event="tts.unload", engine=engine)
+        return self._json(200, {"unloaded": engine})
 
     def log_message(self, fmt, *args):
         pass  # o log de acesso fica de fora; os eventos acima já registram o que importa

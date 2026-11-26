@@ -69,7 +69,7 @@ export function sniffImageType(b: Uint8Array): ImageMime | null {
 }
 
 /** null = URL ok; senão o motivo. Só https, host exato da allowlist, sem usuário/senha e sem porta. */
-function checkUrl(raw: string, rules: MediaRules): MediaRefusalReason | null {
+export function checkImageUrl(raw: string, rules: MediaRules): MediaRefusalReason | null {
   let u: URL;
   try {
     u = new URL(raw);
@@ -97,7 +97,7 @@ const REDIRECTS = new Set([301, 302, 303, 307, 308]);
  * passa pela mesma checagem), com limite de tamanho, de tipo (declarado e real) e timeout total.
  */
 export async function downloadImage(url: string, rules: MediaRules, fetchFn: typeof fetch = fetch): Promise<DownloadedImage> {
-  const first = checkUrl(url, rules);
+  const first = checkImageUrl(url, rules);
   if (first) throw new MediaRefusal(first, url);
   const signal = AbortSignal.timeout(rules.timeoutMs);
   let current = url;
@@ -118,7 +118,7 @@ export async function downloadImage(url: string, rules: MediaRules, fetchFn: typ
         } catch {
           next = null;
         }
-        if (!next || checkUrl(next, rules)) throw new MediaRefusal('redirect_not_allowed', url, next ?? 'sem Location');
+        if (!next || checkImageUrl(next, rules)) throw new MediaRefusal('redirect_not_allowed', url, next ?? 'sem Location');
         if (hop >= rules.maxRedirects) throw new MediaRefusal('too_many_redirects', url);
         current = next;
         continue;

@@ -25,8 +25,11 @@ export const NETWORKS = ['instagram', 'youtube', 'tiktok', 'whatsapp'] as const;
 export const LINK_SOURCES = ['generated', 'manual'] as const;
 export const PRODUCT_STATUSES = ['researched', 'linked', 'extracted', 'creatives', 'approval', 'scheduled', 'published', 'archived'] as const;
 export const MEDIA_KINDS = ['photo', 'audio', 'video', 'thumbnail', 'preview'] as const;
-/** De onde veio o arquivo de mídia (P07). `shopee_api` = imageUrl devolvida pela API de afiliados. `tts` = narração (P08). */
-export const MEDIA_ORIGINS = ['shopee_api', 'generated', 'tts'] as const;
+/** De onde veio o arquivo de mídia (P07). `shopee_api` = imageUrl devolvida pela API de afiliados. `tts` = narração (P08). `render` = vídeo do Remotion (P09). */
+export const MEDIA_ORIGINS = ['shopee_api', 'generated', 'tts', 'render'] as const;
+/** Fila de render (P09). Um job `running` por vez (índice único parcial). */
+export const RENDER_JOB_KINDS = ['v2'] as const;
+export const RENDER_JOB_STATUSES = ['queued', 'running', 'done', 'failed'] as const;
 export const CREATIVE_KINDS = ['photo', 'v1', 'v2', 'v3'] as const;
 export const CREATIVE_STATUSES = ['pending', 'rendering', 'ready', 'failed', 'discarded'] as const;
 export const APPROVAL_STATUSES = ['pending', 'approved', 'rejected', 'redo'] as const;
@@ -160,6 +163,7 @@ export const media = pgTable(
     check('media_sha256_ck', sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
     check('media_duration_ck', sql`${t.durationMs} is null or ${t.durationMs} > 0`),
     check('media_tts_ck', sql`${t.origin} is distinct from 'tts' or (${t.ttsEngine} is not null and ${t.ttsVoice} is not null and ${t.durationMs} is not null)`),
+    check('media_render_ck', sql`${t.origin} is distinct from 'render' or (${t.kind} = 'video' and ${t.durationMs} is not null)`),
   ],
 );
 
@@ -181,6 +185,38 @@ export const creatives = pgTable(
     check('creatives_kind_ck', oneOf(t.kind, CREATIVE_KINDS)),
     check('creatives_status_ck', oneOf(t.status, CREATIVE_STATUSES)),
     check('creatives_platform_ck', sql`${t.platform} is null or (${t.kind} = 'v2' and ${oneOf(t.platform, PLATFORMS)})`),
+  ],
+);
+
+export const renderJobs = pgTable(
+  'render_jobs',
+  {
+    id: id(),
+    productId: uuid('product_id').notNull().references(() => products.id, { onDelete: 'restrict' }),
+    kind: text('kind', { enum: RENDER_JOB_KINDS }).notNull().default('v2'),
+    /** null = um vídeo para todas as plataformas (mesmo preço). */
+    platform: text('platform', { enum: PLATFORMS }),
+    status: text('status', { enum: RENDER_JOB_STATUSES }).notNull().default('queued'),
+    /** Entrada do job (título, preço em centavos, hora do recheck, roteiro, caminho da foto). */
+    props: jsonb('props').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    error: text('error'),
+    mediaId: uuid('media_id').references(() => media.id),
+    creativeId: uuid('creative_id').references(() => creatives.id),
+    renderMs: integer('render_ms'),
+    createdAt: createdAt(),
+    startedAt: ts('started_at'),
+    finishedAt: ts('finished_at'),
+  },
+  (t) => [
+    index('render_jobs_queue_idx').on(t.status, t.createdAt),
+    index('render_jobs_product_idx').on(t.productId),
+    /** Fila de 1: no máximo um job rodando, no banco todo. */
+    uniqueIndex('render_jobs_one_running_uq').on(sql`(true)`).where(sql`${t.status} = 'running'`),
+    check('render_jobs_kind_ck', oneOf(t.kind, RENDER_JOB_KINDS)),
+    check('render_jobs_status_ck', oneOf(t.status, RENDER_JOB_STATUSES)),
+    check('render_jobs_platform_ck', sql`${t.platform} is null or ${oneOf(t.platform, PLATFORMS)}`),
+    check('render_jobs_attempts_ck', sql`${t.attempts} >= 0`),
   ],
 );
 

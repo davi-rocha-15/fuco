@@ -88,6 +88,8 @@ export interface SynthesizeResult {
 
 export interface Tts {
   synthesize(input: SynthesizeInput): Promise<SynthesizeResult>;
+  /** Pede ao serviço para soltar a engine carregada (entra na mesma fila das sínteses). */
+  unload(): Promise<{ unloaded: string | null }>;
 }
 
 const exists = (p: string) =>
@@ -219,6 +221,12 @@ export function createTts(deps: TtsDeps): Tts {
   }
 
   return {
+    unload() {
+      return enqueue(async () => {
+        if (!deps.client.unload) return { unloaded: null };
+        return deps.client.unload();
+      });
+    },
     async synthesize(input) {
       // Checagens baratas antes de entrar na fila.
       const spokenText = normalizeForSpeech(input.text ?? '', deps.pronuncia);

@@ -37,6 +37,8 @@ const USAGE = `uso:
   fuco flags ver | ligar <flag> | desligar <flag>                          (alterar: só admin)
   fuco receita lancar --plataforma <p> --mes AAAA-MM --valor "R$ 12,34" --status pending|confirmed [--origem manual|api] [--id-externo <id>]
   fuco estorno lancar --plataforma <p> --mes AAAA-MM --valor "R$ 12,34" [--origem manual|api] [--id-externo <id>]   (receita/estorno: só admin)
+  fuco video <produtoId> [--roteiro <texto> | --roteiro-arquivo <arq>] [--gancho <g>] [--beneficio <b>]…  (máx. 3)
+  fuco video ver <jobId>
   fuco llm cota | autorizar --agente <a> --modelo <m> | registrar --agente <a> --modelo <m> --qtd <n> [--status 503]
 ambiente: FUCO_URL, FUCO_KEY (opcional: FUCO_LINK_RULES)`;
 
@@ -253,7 +255,40 @@ async function llm(api: Api, sub: string | undefined, args: string[]): Promise<u
   throw usage(`subcomando desconhecido: llm ${sub ?? ''}`);
 }
 
-const COMMANDS = ['produto', 'link', 'preco', 'orcamento', 'flags', 'receita', 'estorno', 'llm'];
+/** Vídeo 2 (P09): enfileira no Core; o render-worker faz TTS + render, um por vez. */
+async function video(api: Api, sub: string | undefined, args: string[]): Promise<unknown> {
+  if (sub === 'ver') {
+    const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
+    const id = positionals[0];
+    if (!id) throw usage('falta o id do job: fuco video ver <jobId>');
+    return api.call('GET', `/v1/render-jobs/${encodeURIComponent(id)}`);
+  }
+  const rest = sub === 'criar' ? args : [sub ?? '', ...args];
+  const { values, positionals } = parseArgs({
+    args: rest,
+    allowPositionals: true,
+    options: {
+      roteiro: { type: 'string' },
+      'roteiro-arquivo': { type: 'string' },
+      gancho: { type: 'string' },
+      beneficio: { type: 'string', multiple: true },
+    },
+  });
+  const productId = positionals[0];
+  if (!productId) throw usage('falta o id do produto: fuco video <produtoId>');
+  if (values.roteiro !== undefined && values['roteiro-arquivo'] !== undefined) throw usage('use --roteiro ou --roteiro-arquivo, não os dois');
+  const script = values['roteiro-arquivo'] !== undefined ? readFileSync(values['roteiro-arquivo'], 'utf8') : values.roteiro;
+  const benefits = values.beneficio ?? [];
+  if (benefits.length > 3) throw rule({ reason: 'too_many_benefits', message: 'no máximo 3 --beneficio' });
+  return api.call('POST', '/v1/render-jobs', {
+    productId,
+    ...(script !== undefined ? { script } : {}),
+    ...(values.gancho !== undefined ? { hook: values.gancho } : {}),
+    ...(benefits.length ? { benefits } : {}),
+  });
+}
+
+const COMMANDS = ['produto', 'link', 'preco', 'orcamento', 'flags', 'receita', 'estorno', 'llm', 'video'];
 
 export async function run(argv: string[], deps: CliDeps): Promise<number> {
   const print = (o: unknown) => deps.stdout(`${JSON.stringify(o, null, 2)}\n`);
@@ -283,7 +318,9 @@ export async function run(argv: string[], deps: CliDeps): Promise<number> {
                 ? await flags(api, sub, rest)
                 : cmd === 'receita' || cmd === 'estorno'
                   ? await lancamento(api, cmd, sub, rest)
-                  : await llm(api, sub, rest);
+                  : cmd === 'video'
+                    ? await video(api, sub, rest)
+                    : await llm(api, sub, rest);
     print(out);
     return 0;
   } catch (err) {

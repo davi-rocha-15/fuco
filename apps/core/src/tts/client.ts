@@ -30,6 +30,8 @@ export class TtsEngineError extends Error {
 
 export interface TtsClient {
   synthesize(req: EngineSpec & { text: string; timeoutMs: number }): Promise<Buffer>;
+  /** Solta a engine carregada (o subprocesso sai e a RAM volta). P09: antes do render. */
+  unload?(): Promise<{ unloaded: string | null }>;
 }
 
 /** Resposta de erro do serviço: só o código fechado, nunca o texto da narração. */
@@ -75,6 +77,12 @@ export function createTtsHttpClient(opts: { baseUrl: string; fetch?: typeof fetc
         if (signal.aborted) throw new TtsEngineError('timeout', `${timeoutMs} ms`);
         throw new TtsEngineError('unavailable', err instanceof Error ? err.name : undefined);
       }
+    },
+    async unload() {
+      const res = await fetchFn(new URL('/unload', opts.baseUrl).href, { method: 'POST', signal: AbortSignal.timeout(15_000) });
+      if (!res.ok) throw new TtsEngineError('http_error', await errorCode(res), res.status);
+      const j = (await res.json()) as { unloaded?: unknown };
+      return { unloaded: typeof j.unloaded === 'string' ? j.unloaded : null };
     },
   };
 }

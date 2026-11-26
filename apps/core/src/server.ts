@@ -11,6 +11,7 @@ import { loadLlmModels, type LlmModels } from './llm/models.js';
 import type { MediaDeps } from './extract/media.js';
 import { registerBudgetRoutes } from './routes/budget.js';
 import { registerExtractRoutes } from './routes/extract.js';
+import { registerRenderRoutes } from './routes/render.js';
 import { registerShopeeRoutes } from './routes/shopee.js';
 import { registerTtsRoutes } from './routes/tts.js';
 import type { Tts } from './tts/index.js';
@@ -94,6 +95,7 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     registerExtractRoutes(app, deps.db, deps.shopee, categorias, deps.media);
     const tts = deps.tts;
     registerTtsRoutes(app, typeof tts === 'function' ? tts : () => tts);
+    registerRenderRoutes(app, deps.db, deps.media);
     const budget = createBudgetController({
       db: deps.db,
       now: deps.now ?? (() => new Date()),

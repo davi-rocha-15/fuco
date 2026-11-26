@@ -122,6 +122,19 @@ class ServerTest(unittest.TestCase):
             t.join()
         self.assertEqual(out, [200, 200, 200])
 
+    def test_unload_solta_a_engine_e_a_proxima_sintese_recarrega(self):
+        self.assertEqual(self.synth()[0], 200)
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/health", timeout=3) as r:
+            self.assertEqual(json.load(r)["loaded"], "fake")
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}/unload", data=b"", method="POST")
+        with urllib.request.urlopen(req, timeout=10) as r:
+            self.assertEqual(json.load(r), {"unloaded": "fake"})
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/health", timeout=3) as r:
+            self.assertIsNone(json.load(r)["loaded"])
+        with urllib.request.urlopen(req, timeout=10) as r:
+            self.assertEqual(json.load(r), {"unloaded": None})
+        self.assertEqual(self.synth()[0], 200)
+
     def test_health(self):
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/health", timeout=3) as r:
             j = json.load(r)

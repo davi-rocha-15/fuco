@@ -220,3 +220,42 @@ describe('P05: orçamento, flags, receita e LLM', () => {
     }
   });
 });
+
+describe('fuco video (P09)', () => {
+  test('fuco video <produtoId> enfileira o V2 (roteiro padrão do Core)', async () => {
+    const f = fakeFetch({ 'POST /v1/render-jobs': { status: 201, body: { jobs: [{ id: 'j1', platform: null, status: 'queued', reused: false }] } } });
+    const r = await cli(['video', ID], f.fetch);
+    expect(r.code).toBe(0);
+    expect(f.calls[0]).toMatchObject({ method: 'POST', url: '/v1/render-jobs', body: { productId: ID } });
+    expect(r.json.jobs[0].id).toBe('j1');
+  });
+
+  test('roteiro, gancho e até 3 benefícios', async () => {
+    const f = fakeFetch({ 'POST /v1/render-jobs': { status: 201, body: { jobs: [] } } });
+    const r = await cli(['video', 'criar', ID, '--roteiro', 'Fucei e achei.', '--gancho', 'TÁ BARATO', '--beneficio', 'USB', '--beneficio', '3 lâminas'], f.fetch);
+    expect(r.code).toBe(0);
+    expect(f.calls[0]!.body).toEqual({ productId: ID, script: 'Fucei e achei.', hook: 'TÁ BARATO', benefits: ['USB', '3 lâminas'] });
+  });
+
+  test('4 benefícios → exit 2 sem chamar a API', async () => {
+    const f = fakeFetch({});
+    const r = await cli(['video', ID, '--beneficio', 'a', '--beneficio', 'b', '--beneficio', 'c', '--beneficio', 'd'], f.fetch);
+    expect(r.code).toBe(2);
+    expect(r.json.reason).toBe('too_many_benefits');
+    expect(f.calls).toHaveLength(0);
+  });
+
+  test('imagem de host não permitido: 422 do Core → exit 2', async () => {
+    const f = fakeFetch({ 'POST /v1/render-jobs': { status: 422, body: { reason: 'image_host_not_allowed' } } });
+    const r = await cli(['video', ID], f.fetch);
+    expect(r.code).toBe(2);
+    expect(r.json.reason).toBe('image_host_not_allowed');
+  });
+
+  test('fuco video ver <jobId>', async () => {
+    const f = fakeFetch({ [`GET /v1/render-jobs/${ID}`]: { status: 200, body: { id: ID, status: 'done' } } });
+    const r = await cli(['video', 'ver', ID], f.fetch);
+    expect(r.code).toBe(0);
+    expect(r.json.status).toBe('done');
+  });
+});
