@@ -50,7 +50,7 @@ Não há imagem oficial do Kokoro nem do Piper verificada. A P01 usou uma imagem
 - **Memória:** cada engine roda num subprocesso com `nice 10`; **só uma engine carregada por vez** (trocar de engine descarrega a outra). No timeout o subprocesso é morto. Medido: pico do cgroup **1,83 GiB** com o Kokoro (inclui cache de página), **410 MiB** depois de trocar para o Piper; limite 2 GiB.
 - **Vozes aceitas:** Kokoro `pf_dora`, `pm_alex`, `pm_santa`; Piper só `pt_BR-cadu-medium` (faber e jeff ficam de fora, ver licenças acima).
 - **Modelos:** baixados no boot para o volume `tts-models` (Kokoro do repo `hexgrad/Kokoro-82M`, Piper pelo `piper.download_voices`); o worker roda com `HF_HUB_OFFLINE=1`. Primeira vez: Kokoro 33 s, Piper 7 s; depois ~1 s. **Revisão do repo não presa** (usa `main`).
-- **Determinismo:** o Kokoro devolve os mesmos bytes para o mesmo texto (o `sha256` deduplica); o Piper não.
+- **Determinismo:** ~~o Kokoro devolve os mesmos bytes para o mesmo texto~~ **corrigido na P09:** nem o Kokoro nem o Piper garantem bytes idênticos para o mesmo texto. Na P09, o mesmo roteiro (433 caracteres, `pf_dora`) sintetizado em rodadas diferentes deu WAVs de mesmo tamanho e mesma duração (24 050 ms), mas `sha256` diferentes. O `sha256` só deduplica o arquivo idêntico; não conte com ele para evitar uma segunda síntese ou um segundo render do mesmo texto.
 - **GPLv3 (espeak-ng e piper-tts):** uso interno no servidor da Fuçô, **imagem `fuco/tts` não distribuída** (aviso também no `Dockerfile` e no `server.py`).
 
 **Tempos medidos na P08** (frase de amostra, 202 caracteres falados; CPU de 4 threads):
