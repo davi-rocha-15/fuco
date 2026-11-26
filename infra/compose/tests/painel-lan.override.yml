@@ -1,0 +1,6 @@
+# Permitido: só o painel pode publicar no IP da LAN.
+services:
+  painel:
+    image: busybox:1.37.0
+    ports:
+      - "${LAN_IP}:18090:80"

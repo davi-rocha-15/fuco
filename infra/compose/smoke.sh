@@ -35,27 +35,8 @@ echo "== 1. docker compose config -q"
 dc config -q || fail "docker compose config -q"
 
 echo "== 2. portas publicadas (estático)"
-dc config --format json | LAN_IP="$LAN_IP" python3 -I -c '
-import json, os, sys
-cfg = json.load(sys.stdin)
-lan = os.environ.get("LAN_IP", "").strip()
-bad = []
-for name, svc in (cfg.get("services") or {}).items():
-    if svc.get("network_mode") == "host":
-        bad.append(f"{name}: network_mode host")
-    for p in svc.get("ports") or []:
-        ip = (p.get("host_ip") or "").strip()
-        pub = p.get("published")
-        if not pub:
-            continue
-        ok = ip == "127.0.0.1" or (name == "painel" and lan and ip == lan and lan not in ("0.0.0.0", "::"))
-        print(f"   {name}: {ip or \"0.0.0.0 (sem host_ip)\"}:{pub} -> {p.get(\"target\")} {\"ok\" if ok else \"ABERTA\"}")
-        if not ok:
-            bad.append(f"{name}: {ip or \"0.0.0.0\"}:{pub}")
-if bad:
-    print("porta aberta para fora de 127.0.0.1: " + "; ".join(bad), file=sys.stderr)
-    sys.exit(1)
-' || fail "porta publicada fora de 127.0.0.1"
+dc config --format json | LAN_IP="$LAN_IP" python3 -I "$DIR/check-ports.py" config \
+  || fail "porta publicada fora de 127.0.0.1"
 
 if [ "${SMOKE_SKIP_UP:-}" = "1" ]; then echo ok; exit 0; fi
 
@@ -68,24 +49,7 @@ echo "$body" | python3 -I -c 'import json,sys; sys.exit(0 if json.load(sys.stdin
   || fail "/health não respondeu {status:\"ok\"}"
 
 echo "== 4. portas publicadas (containers rodando)"
-dc ps --format json | LAN_IP="$LAN_IP" python3 -I -c '
-import json, os, sys
-raw = sys.stdin.read().strip()
-rows = json.loads(raw) if raw.startswith("[") else [json.loads(l) for l in raw.splitlines() if l.strip()]
-lan = os.environ.get("LAN_IP", "").strip()
-bad = []
-for r in rows:
-    for p in r.get("Publishers") or []:
-        if not p.get("PublishedPort"):
-            continue
-        ip = p.get("URL") or ""
-        ok = ip == "127.0.0.1" or (r.get("Service") == "painel" and lan and ip == lan)
-        if not ok:
-            bad.append(f"{r.get(\"Service\")}: {ip}:{p.get(\"PublishedPort\")}")
-if bad:
-    print("porta aberta para fora de 127.0.0.1: " + "; ".join(bad), file=sys.stderr)
-    sys.exit(1)
-print("   nenhuma porta fora de 127.0.0.1")
-' || fail "container com porta fora de 127.0.0.1"
+dc ps --format json | LAN_IP="$LAN_IP" python3 -I "$DIR/check-ports.py" ps \
+  || fail "container com porta fora de 127.0.0.1"
 
 echo ok

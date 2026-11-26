@@ -1,0 +1,4 @@
+services:
+  tts:
+    network_mode: host
+    networks: !reset []

@@ -1,0 +1,22 @@
+# Contexto: raiz do repo (infra/compose/docker-compose.yml usa context: ../..).
+FROM node:22.23.4-alpine AS build
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable pnpm
+WORKDIR /repo
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
+COPY apps/core/package.json apps/core/
+COPY packages/shared/package.json packages/shared/
+RUN pnpm install --frozen-lockfile --filter @fuco/core...
+COPY apps/core apps/core
+COPY packages/shared packages/shared
+RUN pnpm --filter @fuco/core build \
+ && pnpm --filter @fuco/core deploy --prod --legacy /out
+
+FROM node:22.23.4-alpine
+RUN apk add --no-cache tzdata
+ENV NODE_ENV=production TZ=America/Bahia
+WORKDIR /app
+COPY --from=build --chown=node:node /out ./
+USER node
+EXPOSE 8080
+CMD ["node", "dist/index.js"]

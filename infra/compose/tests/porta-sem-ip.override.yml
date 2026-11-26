@@ -1,0 +1,4 @@
+services:
+  n8n:
+    ports: !override
+      - "15678:5678"

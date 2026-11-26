@@ -1,0 +1,4 @@
+services:
+  paperclip:
+    ports: !override
+      - "[::]:13100:3100"

@@ -1,0 +1,5 @@
+# Recusado: só o painel pode usar o IP da LAN.
+services:
+  evolution:
+    ports: !override
+      - "${LAN_IP}:18081:8080"

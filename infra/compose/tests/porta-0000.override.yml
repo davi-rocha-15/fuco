@@ -1,0 +1,4 @@
+services:
+  core:
+    ports: !override
+      - "0.0.0.0:18080:8080"
