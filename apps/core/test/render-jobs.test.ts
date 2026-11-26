@@ -287,6 +287,35 @@ describe('claim / complete / fail (só admin: o render-worker)', () => {
     expect((await ctx.get(`/v1/render-jobs/${c2.body.id}`)).body).toMatchObject({ status: 'failed', error: 'render_failed' });
   });
 
+  test('fila FIFO: sai na ordem em que entrou e anda depois de uma falha (P10)', async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const { productId } = await produtoPronto();
+      const r = await ctx.post('/v1/render-jobs', { productId, script: `Roteiro ${i}.` });
+      ids.push(r.body.jobs[0].id);
+    }
+    // Ordem de chegada explícita (a mesma transação poderia dar o mesmo now()).
+    for (const [i, id] of ids.entries()) {
+      await ctx.db.update(renderJobs).set({ createdAt: new Date(Date.UTC(2026, 10, 26, 12, 0, i)) }).where(eq(renderJobs.id, id));
+    }
+    const claim = async () => (await ctx.post('/v1/render-jobs/claim', {})).body as { id: string; attempts: number } | null;
+    const [a, b, c] = ids;
+
+    // 1º: A. Falha que dá para repetir → A volta para a fila no MESMO lugar (é o mais antigo).
+    expect(await claim()).toMatchObject({ id: a, attempts: 1 });
+    expect((await ctx.post(`/v1/render-jobs/${a}/fail`, { reason: 'render_failed' })).body.status).toBe('queued');
+    expect(await claim()).toMatchObject({ id: a, attempts: 2 });
+    // Segunda falha: A sai da fila e a fila anda para B, não trava.
+    expect((await ctx.post(`/v1/render-jobs/${a}/fail`, { reason: 'render_failed' })).body.status).toBe('failed');
+    expect(await claim()).toMatchObject({ id: b, attempts: 1 });
+    // Falha permanente em B: não volta; a fila anda para C.
+    expect((await ctx.post(`/v1/render-jobs/${b}/fail`, { reason: 'invalid_props' })).body.status).toBe('failed');
+    expect(await claim()).toMatchObject({ id: c, attempts: 1 });
+    expect((await ctx.post(`/v1/render-jobs/${c}/fail`, { reason: 'invalid_props' })).body.status).toBe('failed');
+    // Fila vazia.
+    expect((await ctx.post('/v1/render-jobs/claim', {})).status).toBe(204);
+  });
+
   test('job preso em running além do timeout volta para a fila', async () => {
     const { productId } = await produtoPronto();
     await ctx.post('/v1/render-jobs', { productId, script: 'Oi.' });
