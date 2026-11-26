@@ -82,7 +82,12 @@ async function fakeMp4(productId: string, seed = 'x') {
   const path = `produtos/${productId}/video/${sha256}.mp4`;
   await mkdir(join(root, 'produtos', productId, 'video'), { recursive: true });
   await writeFile(join(root, path), bytes);
-  return { path, sha256, sizeBytes: bytes.length, durationMs: 28_500, renderMs: 31_000, audioMediaId: null };
+  const pb = Buffer.from(`\0\0\0\x18ftypisom-720p-${seed}`);
+  const psha = createHash('sha256').update(pb).digest('hex');
+  const ppath = `produtos/${productId}/video/${psha}-720p.mp4`;
+  await writeFile(join(root, ppath), pb);
+  const preview = { path: ppath, sha256: psha, sizeBytes: pb.length };
+  return { path, sha256, sizeBytes: bytes.length, durationMs: 28_500, renderMs: 31_000, audioMediaId: null, preview };
 }
 
 describe('POST /v1/render-jobs', () => {
@@ -211,8 +216,10 @@ describe('claim / complete / fail (só admin: o render-worker)', () => {
     expect(m).toMatchObject({ origin: 'render', path: mp4.path, sha256: mp4.sha256, mimeType: 'video/mp4', durationMs: 28_500 });
     const [cr] = await ctx.db.select().from(creatives).where(eq(creatives.productId, productId));
     expect(cr).toMatchObject({ kind: 'v2', status: 'ready', mediaId: m!.id, priceSnapshotCents: 7990 });
+    const [pv] = await ctx.db.select().from(media).where(and(eq(media.productId, productId), eq(media.kind, 'preview')));
+    expect(pv).toMatchObject({ origin: 'render', path: mp4.preview.path, sha256: mp4.preview.sha256, mimeType: 'video/mp4', durationMs: 28_500 });
     const job = await ctx.get(`/v1/render-jobs/${c.body.id}`);
-    expect(job.body).toMatchObject({ status: 'done', mediaId: m!.id, renderMs: 31_000 });
+    expect(job.body).toMatchObject({ status: 'done', mediaId: m!.id, previewMediaId: pv!.id, renderMs: 31_000 });
     // e a fila libera o próximo
     expect((await ctx.post('/v1/render-jobs/claim', {})).status).toBe(204);
   });
@@ -244,6 +251,29 @@ describe('claim / complete / fail (só admin: o render-worker)', () => {
     });
     expect(wrong.status).toBe(422);
     expect(wrong.body.reason).toBe('video_file_missing');
+  });
+
+  test('prévia: obrigatória, < 50 MB e com o arquivo conferido', async () => {
+    const { productId } = await produtoPronto();
+    await ctx.post('/v1/render-jobs', { productId, script: 'Oi.' });
+    const c = await ctx.post('/v1/render-jobs/claim', {});
+    const mp4 = await fakeMp4(productId);
+    const { preview, ...semPrevia } = mp4;
+    expect((await ctx.post(`/v1/render-jobs/${c.body.id}/complete`, semPrevia)).status).toBe(400);
+    const grande = { ...mp4, preview: { ...preview, sizeBytes: 50 * 1024 * 1024 } };
+    expect((await ctx.post(`/v1/render-jobs/${c.body.id}/complete`, grande)).status).toBe(400);
+    const errada = { ...mp4, preview: { ...preview, sha256: 'e'.repeat(64), path: `produtos/${productId}/video/${'e'.repeat(64)}-720p.mp4` } };
+    const r = await ctx.post(`/v1/render-jobs/${c.body.id}/complete`, errada);
+    expect(r.status).toBe(422);
+    expect(r.body.reason).toBe('preview_file_missing');
+    expect((await ctx.post(`/v1/render-jobs/${c.body.id}/complete`, mp4)).status).toBe(200);
+  });
+
+  test('preview_too_large não volta para a fila', async () => {
+    const { productId } = await produtoPronto();
+    await ctx.post('/v1/render-jobs', { productId, script: 'Oi.' });
+    const c = await ctx.post('/v1/render-jobs/claim', {});
+    expect((await ctx.post(`/v1/render-jobs/${c.body.id}/fail`, { reason: 'preview_too_large' })).body.status).toBe('failed');
   });
 
   test('falha volta para a fila 1 vez; na segunda, failed', async () => {

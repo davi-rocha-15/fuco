@@ -20,6 +20,11 @@ const completeBody = z.object({
   durationMs: z.number().int().positive(),
   renderMs: z.number().int().nonnegative(),
   audioMediaId: z.string().nullable().optional(),
+  preview: z.object({
+    path: z.string().regex(/^produtos\/[0-9a-f-]{36}\/video\/[0-9a-f]{64}-720p\.mp4$/),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+    sizeBytes: z.number().int().positive().lt(50 * 1024 * 1024),
+  }),
 });
 const failBody = z.object({ reason: z.string().regex(/^[a-z_]{1,64}$/) });
 

@@ -163,7 +163,7 @@ export const media = pgTable(
     check('media_sha256_ck', sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
     check('media_duration_ck', sql`${t.durationMs} is null or ${t.durationMs} > 0`),
     check('media_tts_ck', sql`${t.origin} is distinct from 'tts' or (${t.ttsEngine} is not null and ${t.ttsVoice} is not null and ${t.durationMs} is not null)`),
-    check('media_render_ck', sql`${t.origin} is distinct from 'render' or (${t.kind} = 'video' and ${t.durationMs} is not null)`),
+    check('media_render_ck', sql`${t.origin} is distinct from 'render' or (${t.kind} in ('video', 'preview') and ${t.durationMs} is not null)`),
   ],
 );
 
@@ -202,6 +202,8 @@ export const renderJobs = pgTable(
     attempts: integer('attempts').notNull().default(0),
     error: text('error'),
     mediaId: uuid('media_id').references(() => media.id),
+    /** Prévia 720p (< 50 MB) do mesmo render, para o Telegram (P11). */
+    previewMediaId: uuid('preview_media_id').references(() => media.id),
     creativeId: uuid('creative_id').references(() => creatives.id),
     renderMs: integer('render_ms'),
     createdAt: createdAt(),

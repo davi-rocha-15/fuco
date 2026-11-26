@@ -22,7 +22,7 @@ export const MAX_ATTEMPTS = 2;
 /** Prazo de um job rodando: render de 5 min (plano) + TTS + folga. */
 export const DEFAULT_RUNNING_TIMEOUT_MS = 10 * 60_000;
 /** Falhas que não adianta repetir. */
-const PERMANENT = new Set(['image_not_allowed', 'audio_not_allowed', 'invalid_props']);
+const PERMANENT = new Set(['image_not_allowed', 'audio_not_allowed', 'invalid_props', 'preview_too_large']);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -223,23 +223,41 @@ async function sha256File(abs: string): Promise<string> {
   return h.digest('hex');
 }
 
+/** Limite de envio de vídeo do bot do Telegram. */
+export const PREVIEW_MAX_BYTES = 50 * 1024 * 1024;
+
 export interface CompleteInput {
   path: string;
   sha256: string;
   sizeBytes: number;
   durationMs: number;
   renderMs: number;
+  /** Prévia 720p do mesmo render: produtos/<id>/video/<sha256>-720p.mp4, < 50 MB. */
+  preview: { path: string; sha256: string; sizeBytes: number };
 }
 
-export async function completeJob(deps: RenderDeps, id: string, input: CompleteInput): Promise<{ mediaId: string; creativeId: string }> {
+export async function completeJob(
+  deps: RenderDeps,
+  id: string,
+  input: CompleteInput,
+): Promise<{ mediaId: string; previewMediaId: string; creativeId: string }> {
   const job = await runningJob(deps.db, id);
   if (input.path !== `produtos/${job.productId}/video/${input.sha256}.mp4`) throw new RangeError('caminho do vídeo fora do padrão');
-  const abs = join(deps.root, input.path);
-  try {
-    const st = await stat(abs);
-    if (st.size !== input.sizeBytes || (await sha256File(abs)) !== input.sha256) throw new Error('diferente');
-  } catch {
-    throw new RuleError(422, 'video_file_missing');
+  if (input.preview.path !== `produtos/${job.productId}/video/${input.preview.sha256}-720p.mp4`) {
+    throw new RangeError('caminho da prévia fora do padrão');
+  }
+  if (input.preview.sizeBytes >= PREVIEW_MAX_BYTES) throw new RangeError('prévia com 50 MB ou mais');
+  const sameFile = async (rel: string, size: number, sha: string) => {
+    try {
+      const abs = join(deps.root, rel);
+      return (await stat(abs)).size === size && (await sha256File(abs)) === sha;
+    } catch {
+      return false;
+    }
+  };
+  if (!(await sameFile(input.path, input.sizeBytes, input.sha256))) throw new RuleError(422, 'video_file_missing');
+  if (!(await sameFile(input.preview.path, input.preview.sizeBytes, input.preview.sha256))) {
+    throw new RuleError(422, 'preview_file_missing');
   }
   const props = job.props as JobInput;
   const now = deps.now?.() ?? new Date();
@@ -258,6 +276,24 @@ export async function completeJob(deps: RenderDeps, id: string, input: CompleteI
           license: 'vídeo gerado (Remotion, licença gratuita)',
           mimeType: 'video/mp4',
           sizeBytes: input.sizeBytes,
+          durationMs: input.durationMs,
+        })
+        .returning({ id: media.id });
+    }
+    const livePv = and(eq(media.productId, job.productId), isNull(media.deletedAt), eq(media.sha256, input.preview.sha256));
+    let [pv] = await tx.select({ id: media.id }).from(media).where(livePv);
+    if (!pv) {
+      [pv] = await tx
+        .insert(media)
+        .values({
+          productId: job.productId,
+          kind: 'preview',
+          path: input.preview.path,
+          sha256: input.preview.sha256,
+          origin: 'render',
+          license: 'prévia 720p do vídeo gerado (Remotion + ffmpeg)',
+          mimeType: 'video/mp4',
+          sizeBytes: input.preview.sizeBytes,
           durationMs: input.durationMs,
         })
         .returning({ id: media.id });
@@ -283,9 +319,9 @@ export async function completeJob(deps: RenderDeps, id: string, input: CompleteI
     )[0];
     await tx
       .update(renderJobs)
-      .set({ status: 'done', mediaId: m!.id, creativeId: c!.id, renderMs: input.renderMs, finishedAt: now, error: null })
+      .set({ status: 'done', mediaId: m!.id, previewMediaId: pv!.id, creativeId: c!.id, renderMs: input.renderMs, finishedAt: now, error: null })
       .where(eq(renderJobs.id, job.id));
-    return { mediaId: m!.id, creativeId: c!.id };
+    return { mediaId: m!.id, previewMediaId: pv!.id, creativeId: c!.id };
   });
 }
 
