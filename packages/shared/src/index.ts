@@ -1,2 +1,4 @@
-// Regras puras da Fuçô. Preenchido na Task P03.
-export {};
+// Regras puras da Fuçô (Task P03).
+export * from './links.js';
+export * from './price.js';
+export * from './text.js';

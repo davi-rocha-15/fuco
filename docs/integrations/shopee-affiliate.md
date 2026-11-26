@@ -34,6 +34,7 @@ mutation { generateShortLink(input: {originUrl: "<url do produto>", subIds: ["s1
 ```
 - Até 5 `subIds`.
 - **Formato do link gerado: desconhecido** (`s.shopee.com.br/...`? `shope.ee/...`?). Vai sair dos 2 links reais que o Davi mandar.
+- **Formato visto nos 2 links reais do Davi (P03, 2026-11-26):** `https://s.shopee.com.br/<código>`, código de 9 ou 10 letras e números, sem query. É o que `config/link-rules.json` aceita (`^/[A-Za-z0-9]+$`). **Não verificado:** se o `generateShortLink` da API devolve esse mesmo formato (a P05b confirma), `shope.ee`, `www.shopee.com.br` e qualquer parâmetro de afiliado na query (nenhuma fonte define um).
 
 ### `conversionReport` (terceiro)
 - Argumentos vistos: `purchaseTimeStart`, `purchaseTimeEnd` (Unix s), `scrollId`, `limit` (500), `orderStatus` (`ALL`, `COMPLETE`).

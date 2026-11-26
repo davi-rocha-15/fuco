@@ -26,7 +26,13 @@ Ficam para as fases em que entram: YouTube (teste público/privado), TikTok Cont
 1. Colocar o AppId e o Secret da Shopee no `.env` do servidor (`SHOPEE_APP_ID`, `SHOPEE_SECRET`) → destrava a P05b.
 2. Criar a chave do Gemini num projeto **sem faturamento vinculado**.
 3. Se a P15 adotar o login do Facebook: criar uma Página do Facebook (grátis) ligada à conta profissional do Instagram.
-4. Os 2 links reais de afiliado por plataforma (já previsto).
+4. ~~Os 2 links reais de afiliado por plataforma.~~ Recebidos (fora do git, em `~/fuco-local/links-reais.txt`) e usados na P03.
+
+## Formatos de link de afiliado (P03, 2026-11-26)
+Regras em `config/link-rules.json`, tiradas **só** dos 2 links reais por plataforma:
+- **Shopee:** `https://s.shopee.com.br/<código alfanumérico>`. Página de produto: host `shopee.com.br` (recusada com "isso é o link do produto, não o seu link de afiliado").
+- **Mercado Livre:** `https://meli.la/<código alfanumérico>`.
+- **Não verificado:** parâmetro de afiliado na query (nenhum doc define; os links reais não têm query, o identificador está no caminho), host de página de produto do ML, `www.shopee.com.br`, `shope.ee`, formato do `generateShortLink` (P05b) e TikTok Shop (recusa tudo até existir `tiktok-shop.md`).
 
 ## Pendência nova (pós-P01)
 5. Ouvir as amostras de TTS (`spikes/medicao/tts/out/`) e dar a nota de 1 a 5 ao Kokoro. Abaixo de 3, o Piper vira o principal.
