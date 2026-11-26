@@ -11,6 +11,7 @@ import { createTtsHttpClient } from './tts/client.js';
 import { createTts, type Tts, type TtsLogEvent } from './tts/index.js';
 import { loadPronuncia } from './tts/normalize.js';
 import { loadRoteiroRules } from './tts/roteiro.js';
+import { loadReviewRules } from './review/rules.js';
 
 const config = loadConfig();
 const { db, sql } = createDb(config.DATABASE_URL);
@@ -30,6 +31,7 @@ const app = buildServer({
   shopee,
   categorias: loadCategorias(config.CATEGORIAS_PATH),
   media: { root: config.MEDIA_ROOT, rules: loadMediaRules(config.MEDIA_RULES_PATH) },
+  reviewRules: loadReviewRules(config.REVISOR_PATH),
   llmModels: loadLlmModels(config.LLM_MODELS_PATH),
   llmDailyRequests: config.LLM_DAILY_REQUESTS,
 });

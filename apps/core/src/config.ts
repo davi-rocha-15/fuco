@@ -6,6 +6,7 @@ import { DEFAULT_LINK_RULES_PATH } from './rules.js';
 import { parseEngineSpec } from './tts/index.js';
 import { DEFAULT_PRONUNCIA_PATH } from './tts/normalize.js';
 import { DEFAULT_ROTEIRO_PATH } from './tts/roteiro.js';
+import { DEFAULT_REVISOR_PATH } from './review/rules.js';
 
 const optionalSecret = z
   .string()
@@ -57,6 +58,7 @@ const env = z.object({
   TTS_SPEED: z.coerce.number().min(0.7).max(1.4).default(1),
   TTS_PRONUNCIA_PATH: z.string().default(DEFAULT_PRONUNCIA_PATH),
   TTS_ROTEIRO_PATH: z.string().default(DEFAULT_ROTEIRO_PATH),
+  REVISOR_PATH: z.string().default(DEFAULT_REVISOR_PATH),
   PORT: z.coerce.number().int().default(8080),
   HOST: z.string().default('0.0.0.0'),
   MIGRATE_ON_START: z.enum(['true', 'false']).default('true'),

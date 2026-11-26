@@ -12,6 +12,8 @@ import type { MediaDeps } from './extract/media.js';
 import { registerBudgetRoutes } from './routes/budget.js';
 import { registerExtractRoutes } from './routes/extract.js';
 import { registerRenderRoutes } from './routes/render.js';
+import { registerReviewRoutes } from './routes/review.js';
+import { loadReviewRules, type ReviewRules } from './review/rules.js';
 import { registerShopeeRoutes } from './routes/shopee.js';
 import { registerTtsRoutes } from './routes/tts.js';
 import type { Tts } from './tts/index.js';
@@ -42,6 +44,8 @@ export interface ServerDeps {
   media?: MediaDeps | undefined;
   /** Narração (P08). Sem ela, POST /v1/tts responde 503. Aceita função para montar depois do servidor. */
   tts?: Tts | (() => Tts | undefined) | undefined;
+  /** config/revisor.json (P10). Padrão: o arquivo do repositório. */
+  reviewRules?: Omit<ReviewRules, 'links'>;
 }
 
 /** Nada que possa ter chave ou senha vai para o log. */
@@ -96,6 +100,7 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     const tts = deps.tts;
     registerTtsRoutes(app, typeof tts === 'function' ? tts : () => tts);
     registerRenderRoutes(app, deps.db, deps.media);
+    registerReviewRoutes(app, deps.db, { ...(deps.reviewRules ?? loadReviewRules()), links: deps.linkRules }, deps.now ?? (() => new Date()));
     const budget = createBudgetController({
       db: deps.db,
       now: deps.now ?? (() => new Date()),
