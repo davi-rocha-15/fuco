@@ -1,0 +1,57 @@
+@import url("https://fonts.googleapis.com/css2?family=Anton&family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;600&display=swap");
+body { margin: 0; font-family: var(--font-sans); background: var(--surface); color: var(--ink); }
+.fc-row { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; padding: var(--space-4); }
+
+/* Logo */
+.fc-logo { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ink); text-decoration: none; }
+.fc-logo svg { display: block; }
+.fc-logo-word { font-family: var(--font-display); text-transform: uppercase; line-height: .9; letter-spacing: .01em; }
+.fc-logo-amarelo { background: var(--amarelo); color: var(--on-amarelo); padding: var(--space-2) var(--space-4) var(--space-2) var(--space-2); border-radius: var(--radius-md); }
+
+/* Selo DE/POR */
+.fc-selo { display: inline-flex; flex-direction: column; border: 3px solid var(--preto); border-radius: var(--radius-none); box-shadow: var(--carimbo); background: var(--creme); min-width: 200px; }
+.fc-selo-torto { transform: rotate(-3deg); }
+.fc-selo-de { font-family: var(--font-condensed); font-weight: 600; font-size: 20px; line-height: 1.2; color: #4A4A4A; padding: var(--space-2) var(--space-4) var(--space-1); text-transform: uppercase; }
+.fc-selo-de s { text-decoration-thickness: 2px; }
+.fc-selo-por { background: var(--laranja); color: var(--on-laranja); padding: var(--space-2) var(--space-4) var(--space-3); border-top: 3px solid var(--preto); }
+.fc-selo-por small { display: block; font-family: var(--font-condensed); font-weight: 800; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; }
+.fc-selo-por strong { display: block; font-family: var(--font-display); font-weight: 400; font-size: 56px; line-height: .9; }
+.fc-selo-off { align-self: flex-start; margin: calc(var(--space-2) * -1) 0 0 var(--space-4); }
+
+/* Botão */
+.fc-btn { font-family: var(--font-condensed); font-weight: 800; font-size: 17px; letter-spacing: .04em; text-transform: uppercase; min-height: 48px; padding: 0 var(--space-6); border-radius: var(--radius-md); border: 2px solid var(--ink); background: var(--surface-raised); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); text-decoration: none; transition: transform .08s ease, box-shadow .08s ease; }
+.fc-btn-primario { background: var(--amarelo); color: var(--on-amarelo); border-color: var(--preto); box-shadow: var(--carimbo); }
+.fc-btn-primario:hover { transform: translate(-1px, -1px); }
+.fc-btn-primario:active { transform: translate(4px, 4px); box-shadow: none; }
+.fc-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.fc-btn[disabled] { opacity: .5; cursor: not-allowed; box-shadow: none; }
+.fc-btn-largo { width: 100%; }
+
+/* Etiqueta */
+.fc-tag { display: inline-flex; align-items: center; font-family: var(--font-condensed); font-weight: 700; font-size: 13px; line-height: 1.25; letter-spacing: .06em; text-transform: uppercase; padding: 3px var(--space-2); border-radius: var(--radius-sm); border: 1.5px solid var(--ink); color: var(--ink); background: transparent; white-space: nowrap; }
+.fc-tag-publi { background: var(--preto); color: var(--creme); border-color: var(--preto); }
+.fc-tag-ia { background: var(--creme); color: var(--preto); border-color: var(--preto); }
+.fc-tag-desconto { background: var(--laranja); color: var(--on-laranja); border-color: var(--preto); }
+.fc-tag-ok { color: var(--verde-ok); border-color: var(--verde-ok); }
+.fc-tag-encerrada { color: var(--vermelho-alerta); border-color: var(--vermelho-alerta); }
+.fc-tag-categoria { border-radius: var(--radius-pill); padding: 4px var(--space-3); }
+.fc-tag-categoria[aria-selected="true"] { background: var(--amarelo); color: var(--on-amarelo); border-color: var(--preto); }
+
+/* Cartão de produto */
+.fc-card { position: relative; width: 300px; background: var(--surface-raised); border: 2px solid var(--ink); border-radius: var(--radius-md); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
+.fc-card-num { position: absolute; top: calc(var(--space-3) * -1); left: calc(var(--space-3) * -1); width: 40px; height: 40px; border-radius: var(--radius-pill); background: var(--amarelo); color: var(--on-amarelo); border: 2px solid var(--preto); font-family: var(--font-display); font-size: 20px; display: flex; align-items: center; justify-content: center; }
+.fc-card-foto { aspect-ratio: 1 / 1; border-radius: var(--radius-md); background: var(--amarelo-claro); overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.fc-card-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fc-card-tags { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.fc-card-titulo { margin: 0; font-family: var(--font-condensed); font-weight: 800; font-size: 22px; line-height: 1.1; color: var(--ink); }
+.fc-card-precos { display: flex; align-items: baseline; gap: var(--space-2); flex-wrap: wrap; }
+.fc-card-de { font-family: var(--font-condensed); font-weight: 600; font-size: 16px; color: var(--ink-muted); }
+.fc-card-por { font-family: var(--font-display); font-size: 36px; line-height: 1; color: var(--ink); }
+.fc-card-por mark { background: var(--laranja); color: var(--on-laranja); padding: 0 var(--space-1); }
+.fc-card-hora { font-size: 12px; font-weight: 600; line-height: 1.35; color: var(--ink-muted); margin: 0; }
+
+/* Fecho */
+.fc-fecho { background: var(--amarelo); color: var(--on-amarelo); padding: var(--space-8) var(--space-6); display: flex; align-items: center; gap: var(--space-6); border-radius: var(--radius-md); position: relative; overflow: hidden; }
+.fc-fecho-txt { font-family: var(--font-display); text-transform: uppercase; font-size: 56px; line-height: .92; margin: 0; }
+.fc-fecho-txt span { display: block; }
+.fc-fecho-listras { position: absolute; right: 0; top: 0; bottom: 0; width: 24px; background: repeating-linear-gradient(180deg, var(--preto) 0 8px, transparent 8px 24px); }
