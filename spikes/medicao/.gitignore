@@ -1,0 +1,11 @@
+tts/out/
+tts/models/
+tts/hf/
+remotion/node_modules/
+remotion/out/
+remotion/package-lock.json
+v1/*.err
+v1/*.jsonl
+v1/*.json
+v1/*.out
+v1/filme*/

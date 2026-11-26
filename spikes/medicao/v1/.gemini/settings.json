@@ -1,0 +1,9 @@
+{
+  "skills": {
+    "disabled": [
+      "complain",
+      "suggestion-box",
+      "paperclip"
+    ]
+  }
+}

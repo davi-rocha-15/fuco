@@ -39,6 +39,10 @@
 | Gemini 4 Hydrogen | 1,50 | 7,50 | sim |
 | Gemini 4 Carbon (mais capaz) | 2,00 (4,00 a partir de 01/12/2026) | 10,00 (20,00) | **não** |
 
+## Medido na P01 (2026-11-26), com a chave do `.env`
+- **Limite real do plano gratuito: 20 requisições/dia por modelo** (`generate_content_free_tier_requests, limit: 20`), em `gemini-3.8-flash` e `gemini-3.6-flash`. **Tentativas com 503 contam.** Detalhes em [`medicoes-p01.md`](medicoes-p01.md).
+- O Gemini CLI 0.68.0 promove `-m gemini-3.5-flash` para `gemini-3.8-flash`. `gemini-3.7-flash` e `gemini-flash-latest` contam na cota do 3.8. `gemini-2.5-flash` dá 404 ("no longer available to new users").
+
 ## Gemini CLI
 - ⚠️ **Mudança:** o README diz que, em **18/06/2026**, o acesso gratuito individual (login Google) e os planos AI Pro/Ultra **passaram para o Antigravity CLI**. O Gemini CLI segue para Code Assist Standard/Enterprise e para **chaves de API** ("legacy paid API / Vertex keys").
 - Página de cota do CLI: com **chave de API do plano gratuito**, são **250 requisições/dia, só modelos Flash**. Com chave paga, cobra por token.

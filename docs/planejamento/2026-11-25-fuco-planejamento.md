@@ -152,12 +152,12 @@ erDiagram
 | Função | Escolha | Roda neste servidor sem GPU? | Custo |
 |---|---|---|---|
 | Orquestração | Paperclip | Sim | R$ 0 |
-| Cérebro dos agentes | Gemini. **Modo zero: só modelos Flash**; o modelo melhor (roteiro e revisão) só entra pela escada de desbloqueio | API | Plano gratuito no modo zero: 250 requisições/dia pelo Gemini CLI, chave num projeto **sem faturamento vinculado** (garantia de R$ 0). O Google usa os dados do plano gratuito para melhorar os produtos dele. Pago: pré-pago mínimo de US$ 5, sem recarga automática |
+| Cérebro dos agentes | Gemini. **Modo zero: só modelos Flash**; o modelo melhor (roteiro e revisão) só entra pela escada de desbloqueio | API | Plano gratuito no modo zero: **20 requisições/dia por modelo Flash** (medido na P01; a doc do CLI dizia 250, e tentativas com erro 503 também contam), chave num projeto **sem faturamento vinculado** (garantia de R$ 0). O Google usa os dados do plano gratuito para melhorar os produtos dele. Pago: pré-pago mínimo de US$ 5, sem recarga automática |
 | Automações | n8n self-hosted | Sim | R$ 0 |
 | WhatsApp | Evolution API **2.3.8** (presa; a 2.4+ exige licença) | Sim | R$ 0 (chip já existe) |
-| TTS PT-BR | **Kokoro-82M** (Apache-2.0; vozes `pf_dora`, `pm_alex`, `pm_santa`) como primeira opção. A P01 compara com mais 1 engine de licença comercial e PT-BR e escolhe. espeak-ng é GPLv3 (uso interno, sem distribuição) | Sim **[medir]** | R$ 0 |
+| TTS PT-BR | **Kokoro-82M** (Apache-2.0), voz `pf_dora`, como principal; **Piper** `pt_BR-cadu-medium` (GPLv3 no código, voz com dados CC0) como reserva (P01, `docs/integrations/tts.md`). espeak-ng é GPLv3 (uso interno, sem distribuição) | Sim (P01: ~0,6× o tempo real, 1,6 GB de pico) | R$ 0 |
 | Vídeo 2 | Remotion. **Licença confirmada na P00:** grátis para empresa de 1 pessoa, automação incluída | Sim | R$ 0 |
-| Vídeo 1 | Agente + lemo-opuscar, render no navegador | Sim, lento (render por software) | R$ 2,50–8 por filme em IA **[medir]** |
+| Vídeo 1 | Agente + lemo-opuscar, render no navegador | Sim, lento (render por software) | R$ 2,50–8 por filme em IA **[não medido: na P01 a cota grátis de 20 req/dia acabou antes do 1º filme]** |
 | Vídeo 3 | fal: 2–3 imagens + clipe de 5 s em 480p | Não (API) | R$ 2–3 por vídeo |
 | Tendências | last30days (só fontes gratuitas no modo zero) | Sim | R$ 0 |
 | SEO | OpenSEO (DataForSEO) | API | Pago por uso; desligado até liberar |
@@ -185,11 +185,11 @@ O controlador de orçamento faz o volume caber no teto. O teto do mês é a meno
 | Paperclip + 1–2 Gemini CLI | 0,8 GB | 2 GB |
 | Evolution | 0,3 GB | 0,5 GB |
 | Core + Painel | 0,3 GB | 0,5 GB |
-| TTS (Kokoro-82M carregado) **[medir na P01]** | 0,5 GB | 1,5 GB |
+| TTS (Kokoro-82M carregado) | 0,5 GB (não medido) | **1,6 GB** (medido na P01) |
 | Render (Chromium, Remotion ou lemo) | 1,5 GB | 3 GB |
 | Playwright (ML) | 0,5 GB | 1 GB |
 
-- **Regra:** a fila de trabalhos pesados (TTS, render, Playwright) roda **um por vez**, com `nice`. Assim o pico fica abaixo de 10 GB, dentro dos 16 GB. (Com o Kokoro no lugar do VoiceStudio, o TTS cai de ~4 GB para ~1,5 GB de pico; o número final sai da P01.)
+- **Regra:** a fila de trabalhos pesados (TTS, render, Playwright) roda **um por vez**, com `nice`. Assim o pico fica abaixo de 10 GB. **A máquina mostra 13 GiB de RAM ao Linux** (+ 3 GiB de swap), não 16 GB (medido na P01). (Com o Kokoro no lugar do VoiceStudio, o TTS caiu de ~4 GB para 1,6 GB de pico, medido na P01. O render de um V2 "hello world" de 30 s no Remotion deu 1,4 GB de pico e ~37 s.)
 - **CPU:** o vídeo 2 (30 s, 1080×1920) leva em torno de 5–15 min, e o vídeo 1, 30–60 min **[medir]**. Para 3 produtos por dia, a fila cabe na madrugada.
 - **Disco:** uns 60 MB por produto (fotos, áudio, 3 vídeos). Com 3 por dia, dá cerca de 5,4 GB por mês.
 - **Limpeza:** os vídeos são apagados 60 dias depois da publicação, e as fotos e miniaturas ficam. Assim o uso estabiliza perto de 12 GB, bem abaixo de 1,5 TB. A limpeza apaga só o arquivo, nunca o post.
@@ -206,7 +206,7 @@ O controlador de orçamento faz o volume caber no teto. O teto do mês é a meno
 | Conta de afiliado do ML afetada pela automação | Baixa a média | Perde comissões do ML | Playwright com baixo volume e ritmo humano, sem contornar CAPTCHA, fallback manual automático. O Davi aceitou o risco |
 | App do TikTok não aprovado para `video.upload` | Média | TikTok semiautomático | Plano C: vídeo pelo Telegram e upload manual |
 | YouTube deixa vídeos privados | Média | Shorts semiautomático | Teste no P00/Fase 3. Se privado, vira modo aviso |
-| Plano gratuito do Gemini estoura o limite (250 requisições/dia, só Flash) | Alta | Esteira atrasa | O controlador conta as requisições do dia e segura os agentes antes do limite; fila com retry no dia seguinte, prioridade para v2 e legendas. Chave sem faturamento: estourar nunca vira cobrança |
+| Plano gratuito do Gemini estoura o limite (**20 requisições/dia por modelo Flash**, medido na P01; erros 503 também contam) | **Muito alta** (na P01 a cota acabou antes de terminar 1 filme V1) | Esteira atrasa | O controlador conta as requisições do dia e segura os agentes antes do limite; fila com retry no dia seguinte, prioridade para v2 e legendas. Chave sem faturamento: estourar nunca vira cobrança |
 | Dados enviados ao Gemini gratuito usados pelo Google | Certa | Privacidade | Não mandar dados sensíveis aos agentes (só dados públicos de produto) |
 | Custo real do vídeo 1 acima do estimado | Média | Menos produtos por dia | Teste descartável (P01) antes de construir; controlador corta o v1 primeiro |
 | Preço muda depois da aprovação | Alta | Post com preço errado | Rechecagem antes de cada post; mudou → re-render + nova aprovação |

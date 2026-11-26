@@ -1,0 +1,11 @@
+Use a skill lemo-opuscar. Este é um teste automático sem pessoa do outro lado: NÃO faça perguntas e NÃO espere aprovação; o brief abaixo responde a rodada de perguntas, e o resto você decide com padrões sensatos.
+A biblioteca já está instalada em LIB=/home/davi/lemo-opuscar (tiers core e voice prontos). Não instale software de sistema.
+Brief:
+- Idioma do filme: português do Brasil (narração e textos na tela).
+- Formato: vertical 9:16, 1080x1920, 24 fps, entre 20 e 30 segundos. Estrutura "problema → solução" para um produto de afiliado.
+- Voz: narração com o Kokoro offline da biblioteca (core/tts/tts.py), "lang": "pt-br", voz "pf_dora". NÃO use edge-tts nem nenhum serviço online de voz.
+- Música: só sintetizada pela biblioteca, sem baixar bancos de samples.
+- Sem storyboard para aprovação. Sem material do usuário (sem fotos, logos ou fontes próprias). Não cite marca real; o produto é genérico.
+- Não mostre preço nem prometa desconto.
+- Pasta do projeto: ./%NOME%/ dentro desta pasta. Entregue o filme final em ./%NOME%/out/ como .mp4.
+- Ao terminar, responda numa linha só com o caminho do .mp4 final.
