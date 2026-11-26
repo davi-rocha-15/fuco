@@ -178,8 +178,9 @@ Só o corpo da resposta GraphQL. Mascarados: AppId, Secret, assinatura, `gads_t_
 | `erros.json` | 14 erros reais, por rótulo |
 
 ## Divergências do spec e do plano
-1. **Busca por palavra-chave não funciona** no `productOfferV2` (`10000`). O `searchOffers({keyword})` da P06 não tem como funcionar hoje. Sem `keyword`, funciona por lista geral, `productCatId` e `itemId`.
-2. **`sortType` não muda a ordem**. O `sortBy: 'sales'|'commission'` da P06 vira ordenação local (por `sales` e `commissionRate`) sobre as páginas buscadas.
+1. **Busca por palavra-chave não funciona** no `productOfferV2` (`10000`). Sem `keyword`, funciona por lista geral, `productCatId` e `itemId`. **Decisão do Davi (2026-11-26):** a P06 busca **por categoria** (`productCatId`) ou pela lista geral, sem `keyword`.
+2. **`sortType` não muda a ordem**. **Decisão do Davi:** o `sortBy: 'sales'|'commission'` da P06 é **ordenação local** (por `sales` e `commissionRate`) sobre as páginas buscadas (até 50 por página).
+   ❌ Não existe consulta que liste as categorias. Os ids vêm do `productCatIds` das ofertas (ex.: `100632`). Não verificado se o `categoryId` do `shopeeOfferV2` (ex.: `100001` = Health) é o mesmo espaço de ids do `productCatId`.
 3. **Preço cheio:** o `Offer.originalPriceCents` da P06 fica `null` vindo do `productOfferV2`. Só o feed tem `price`/`sale_price`.
 4. **Imagens:** o spec fala em "1 a 3 imagens da API". O real é **1** (`productOfferV2`) ou **até 2** (feed).
 5. **Detalhe do produto:** não existe como consulta, mas **o feed tem descrição**. O Extrator (P07) só a terá se o produto estiver no feed, e achar exige varrer o feed.
