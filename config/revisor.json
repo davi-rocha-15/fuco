@@ -1,0 +1,27 @@
+{
+  "fonte": "Task P10. Regras do Revisor (apps/core/src/review/rules.ts). Promessas proibidas e emoji: docs/marca/MARCA.md (Voz e Essência). Preço: MARCA.md regras 3 e 4 + plano (recheck ≤ 60 min). Limite do Instagram: docs/integrations/instagram.md (2.200, ainda suposição até a P15). Demais redes: sem limite documentado, então sem checagem.",
+  "precoMaxIdadeMin": 60,
+  "rotuloIa": "Feito com IA",
+  "redesComVideo": ["instagram", "youtube", "tiktok"],
+  "maxEmojis": 1,
+  "limiteLegenda": { "instagram": 2200 },
+  "whatsapp": { "links": 1 },
+  "promessasProibidas": [
+    { "texto": "menor preço do brasil", "motivo": "superlativo que não dá para provar" },
+    { "texto": "menor preço", "motivo": "superlativo que não dá para provar" },
+    { "texto": "mais barato do brasil", "motivo": "superlativo que não dá para provar" },
+    { "texto": "o mais barato", "motivo": "superlativo que não dá para provar" },
+    { "texto": "melhor preço", "motivo": "superlativo que não dá para provar" },
+    { "texto": "preço mais baixo", "motivo": "superlativo que não dá para provar" },
+    { "texto": "últimas unidades", "motivo": "urgência falsa" },
+    { "texto": "só hoje", "motivo": "urgência falsa" },
+    { "texto": "acaba hoje", "motivo": "urgência falsa" },
+    { "texto": "corre que acaba", "motivo": "urgência falsa" },
+    { "texto": "estoque acabando", "motivo": "urgência falsa" },
+    { "texto": "por tempo limitado", "motivo": "urgência falsa" },
+    { "texto": "frete grátis", "motivo": "o Core não confere frete" },
+    { "texto": "garantido", "motivo": "promessa que o Core não confere" },
+    { "texto": "cura", "motivo": "promessa de saúde" },
+    { "texto": "emagrece", "motivo": "promessa de saúde" }
+  ]
+}
