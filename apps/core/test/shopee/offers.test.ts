@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { createShopeeClient } from '../../src/integrations/shopee/client.js';
-import { decimalToCents, getOffer, rateToBp, searchOffers } from '../../src/integrations/shopee/offers.js';
+import { decimalToCents, getOffer, parseRating, rateToBp, searchOffers } from '../../src/integrations/shopee/offers.js';
 import { fakeFetch, fakeSleep, fixture, TEST_APP_ID, TEST_SECRET } from './support.js';
 
 const PO = fixture('productOfferV2');
@@ -36,6 +36,19 @@ describe('conversões de valor', () => {
     ['0.035', 350],
     ['x', null],
   ])('rateToBp(%s) = %s', (s, bp) => expect(rateToBp(s)).toBe(bp));
+
+  test.each([
+    ['4.5', 4.5],
+    ['4.9', 4.9],
+    ['5', 5],
+    ['0', 0],
+    ['4.75', 4.75],
+    ['5.1', null],
+    ['4,5', null],
+    ['', null],
+    [null, null],
+    [4.5, null], // a API manda string; número não é o formato visto
+  ])('parseRating(%s) = %s', (s, r) => expect(parseRating(s as string)).toBe(r));
 });
 
 describe('searchOffers', () => {
@@ -54,6 +67,7 @@ describe('searchOffers', () => {
       productUrl: 'https://shopee.com.br/product/383864148/26444674638',
       offerLink: 'https://s.shopee.com.br/FICTsh01xx',
       sales: 405,
+      rating: 4.5,
       commissionRateBp: 1100,
       productCatIds: [100632, 100684, 101014],
     });

@@ -8,7 +8,9 @@ import { RuleError } from './errors.js';
 import { loadCategorias, type Categorias } from './integrations/shopee/categorias.js';
 import { ShopeeApiError, type ShopeeAdapter } from './integrations/shopee/index.js';
 import { loadLlmModels, type LlmModels } from './llm/models.js';
+import type { MediaDeps } from './extract/media.js';
 import { registerBudgetRoutes } from './routes/budget.js';
+import { registerExtractRoutes } from './routes/extract.js';
 import { registerShopeeRoutes } from './routes/shopee.js';
 import { registerV1 } from './routes/v1.js';
 
@@ -33,6 +35,8 @@ export interface ServerDeps {
   shopee?: ShopeeAdapter | undefined;
   /** config/categorias.json (abas da vitrine → productCatId). */
   categorias?: Categorias;
+  /** MEDIA_ROOT e config/media.json (P07). Sem isso, POST /v1/extract responde 503. */
+  media?: MediaDeps | undefined;
 }
 
 /** Nada que possa ter chave ou senha vai para o log. */
@@ -81,7 +85,9 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     if (!deps.linkRules) throw new Error('linkRules é obrigatório junto com db');
     registerAuth(app, deps.db, deps.adminKey);
     registerV1(app, deps.db, deps.linkRules);
-    registerShopeeRoutes(app, deps.db, deps.linkRules, deps.shopee, deps.categorias ?? loadCategorias());
+    const categorias = deps.categorias ?? loadCategorias();
+    registerShopeeRoutes(app, deps.db, deps.linkRules, deps.shopee, categorias);
+    registerExtractRoutes(app, deps.db, deps.shopee, categorias, deps.media);
     const budget = createBudgetController({
       db: deps.db,
       now: deps.now ?? (() => new Date()),

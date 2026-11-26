@@ -1,6 +1,7 @@
 import { loadConfig } from './config.js';
 import { createDb } from './db/client.js';
 import { runMigrations } from './db/migrate.js';
+import { loadMediaRules } from './extract/media.js';
 import { loadCategorias } from './integrations/shopee/categorias.js';
 import { createShopeeAdapter, type ShopeeLogEvent } from './integrations/shopee/index.js';
 import { loadLlmModels } from './llm/models.js';
@@ -22,6 +23,7 @@ const app = buildServer({
   linkRules,
   shopee,
   categorias: loadCategorias(config.CATEGORIAS_PATH),
+  media: { root: config.MEDIA_ROOT, rules: loadMediaRules(config.MEDIA_RULES_PATH) },
   llmModels: loadLlmModels(config.LLM_MODELS_PATH),
   llmDailyRequests: config.LLM_DAILY_REQUESTS,
 });

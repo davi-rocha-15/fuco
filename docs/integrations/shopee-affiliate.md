@@ -177,6 +177,13 @@ Total: 6 requisições HTTP (5 leituras e 1 geração). A última leitura e a ge
 
 **Retry:** `10000`, código desconhecido, erro de rede, corpo inválido, HTTP 429 e 5xx fazem até **3 retries** com backoff de 1 s, 2 s e 4 s. Os erros documentados (`10010`, `10020`, `10031`, `10035`, `11001`) e os outros 4xx falham na hora. O cliente faz uma chamada por vez, com pelo menos 1 s entre elas. O retry da 1ª chamada acima pode ter sido de rate limit ou não: ❌ continua não verificado.
 
+## P07: extrator e mídia (2026-11-26)
+
+- **Imagens por produto:** `searchOffers` e `getOffer` (`productOfferV2`, lista e `itemId`) dão **1** (`imageUrl`). Nenhuma das duas traz mais. O feed tem até 2, mas sem busca por id (fora, como na P06). O extrator aceita até 3 e grava o que vier. **Com 1 só, o v2 fica para a P09.**
+- **Avaliação:** `ratingStar` (string, `"4.5"`) passou a ser pedido na query do adaptador. Vira `rating` (número de 0 a 5, ou `null`).
+- **CDN de imagem ✅:** `https://cf.shopee.com.br/file/<id>`, o único host visto em `imageUrl` e `image_link`. `HEAD` e `GET` reais em 2026-11-26 (imagem da fixture): `HTTP/2 200`, `content-type: image/jpeg`, `content-length: 345428`, **sem redirecionamento** e sem cookie. É o único host da allowlist (`config/media.json`). ❌ Não verificado: se alguma `imageUrl` aponta para outro host (`susercontent` e afins) ou se o CDN às vezes manda webp ou png.
+- **Página do produto:** nunca é buscada. O `itemId` sai do texto do `productLink`/`sourceUrl`, e `shopee.com.br` fica fora da allowlist.
+
 ## O que NÃO existe
 - **Consulta de detalhe do produto com galeria.** O mais perto: `productOfferV2(itemId:)` (1 imagem, sem descrição) e o feed (descrição e até 2 imagens, sem busca por id).
 - **Preço cheio no `productOfferV2`** (só `priceDiscountRate`). Existe no feed.

@@ -9,6 +9,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   primaryKey,
   text,
@@ -24,6 +25,8 @@ export const NETWORKS = ['instagram', 'youtube', 'tiktok', 'whatsapp'] as const;
 export const LINK_SOURCES = ['generated', 'manual'] as const;
 export const PRODUCT_STATUSES = ['researched', 'linked', 'extracted', 'creatives', 'approval', 'scheduled', 'published', 'archived'] as const;
 export const MEDIA_KINDS = ['photo', 'audio', 'video', 'thumbnail', 'preview'] as const;
+/** De onde veio o arquivo de mídia (P07). `shopee_api` = imageUrl devolvida pela API de afiliados. */
+export const MEDIA_ORIGINS = ['shopee_api', 'generated'] as const;
 export const CREATIVE_KINDS = ['photo', 'v1', 'v2', 'v3'] as const;
 export const CREATIVE_STATUSES = ['pending', 'rendering', 'ready', 'failed', 'discarded'] as const;
 export const APPROVAL_STATUSES = ['pending', 'approved', 'rejected', 'redo'] as const;
@@ -82,6 +85,16 @@ export const listings = pgTable(
     priceCents: cents('price_cents'),
     originalPriceCents: cents('original_price_cents'),
     priceCheckedAt: ts('price_checked_at'),
+    /** Dados do anúncio gravados pelo Extrator (P07). Só o que a API devolve; o resto fica null. */
+    title: text('title'),
+    normalizedTitle: text('normalized_title'),
+    description: text('description'),
+    /** Nota média do anúncio (0 a 5), como a API devolve. */
+    rating: numeric('rating', { precision: 3, scale: 2, mode: 'number' }),
+    salesCount: integer('sales_count'),
+    /** Aba da vitrine (config/categorias.json) achada pelos ids de categoria da API. */
+    fucoCategory: text('fuco_category'),
+    extractedAt: ts('extracted_at'),
     createdAt: createdAt(),
     updatedAt: ts('updated_at').notNull().defaultNow(),
   },
@@ -92,6 +105,8 @@ export const listings = pgTable(
     check('listings_link_source_ck', oneOf(t.linkSource, LINK_SOURCES)),
     check('listings_affiliate_https_ck', sql`${t.affiliateUrl} like 'https://%'`),
     check('listings_price_ck', sql`${t.priceCents} is null or ${t.priceCents} >= 0`),
+    check('listings_rating_ck', sql`${t.rating} is null or (${t.rating} >= 0 and ${t.rating} <= 5)`),
+    check('listings_sales_ck', sql`${t.salesCount} is null or ${t.salesCount} >= 0`),
     check(
       'listings_original_price_ck',
       sql`${t.originalPriceCents} is null or (${t.priceCents} is not null and ${t.originalPriceCents} >= ${t.priceCents})`,
@@ -123,12 +138,21 @@ export const media = pgTable(
     path: text('path').notNull(),
     sha256: text('sha256').notNull(),
     sourceUrl: text('source_url'),
+    /** Origem e licença/uso (P07): ex. shopee_api + "imagem do anúncio, uso afiliado". */
+    origin: text('origin', { enum: MEDIA_ORIGINS }),
+    license: text('license'),
+    mimeType: text('mime_type'),
+    sizeBytes: integer('size_bytes'),
     createdAt: createdAt(),
     deletedAt: ts('deleted_at'),
   },
   (t) => [
     index('media_product_idx').on(t.productId),
+    /** Mesmo arquivo (sha256) não entra duas vezes no mesmo produto. */
+    uniqueIndex('media_product_sha_uq').on(t.productId, t.sha256).where(sql`${t.deletedAt} is null`),
     check('media_kind_ck', oneOf(t.kind, MEDIA_KINDS)),
+    check('media_origin_ck', sql`${t.origin} is null or ${oneOf(t.origin, MEDIA_ORIGINS)}`),
+    check('media_size_ck', sql`${t.sizeBytes} is null or ${t.sizeBytes} > 0`),
     check('media_sha256_ck', sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
   ],
 );
