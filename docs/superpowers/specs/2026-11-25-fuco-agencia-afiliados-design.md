@@ -47,9 +47,9 @@
 - **Controlador de orçamento [proposta]:** serviço que lê a receita e o gasto, define o teto do dia e desliga recursos pagos ao atingir o teto, avisando no Telegram. **Também conta requisições de IA [decisão do Davi]:** no modo zero, o limite é de **20 requisições/dia por modelo Flash** (medido na P01; a doc do CLI dizia 250), e **tentativas que voltam 503 também consomem cota**. O controlador conta separado por modelo e segura os agentes em 18 de 20.
 
 ### 3.2 Infraestrutura
-- **Servidor:** Ubuntu, AMD Athlon Gold 3150G (4 threads), **13 GiB de RAM visíveis + 3 GiB de swap** (medido na P01; antes constava 16 GB), **sem GPU**, disco de 1,5 TB só para mídia. Acesso via SSH.
+- **Servidor:** Ubuntu, AMD Athlon Gold 3150G (4 threads), **13 GiB de RAM visíveis + 3 GiB de swap** (medido na P01; antes constava 16 GB), **sem GPU**, mídia no SSD de 480 GB em `/mnt/ssd480/fuco-midia` [decisão do Davi, 2026-11-26; antes constava um disco de 1,5 TB, que não existe no host]. Acesso via SSH.
 - **Raspberry Pi 3 (1 GB)** — papel **[proposta]**: vigia externo (ping do servidor e containers, alerta no Telegram), disparo do backup noturno do Postgres para o Google Drive via rclone, Wake-on-LAN. **Não roda:** render, IA, navegador/Playwright, banco de dados, n8n.
-- **Docker Compose**, com volumes de mídia no disco de 1,5 TB.
+- **Docker Compose**, com volumes de mídia em `/mnt/ssd480/fuco-midia`.
 - Sem domínio próprio no modo zero.
 - **Nenhuma entrada pública no servidor [decisão do Davi]:** nada de webhook vindo da internet. Ver §5.10.
 - **Claude Pro** é usado para **construir** o sistema (Claude Code), **não** para rodar os agentes [proposta aceita implicitamente — Davi pediu APIs por uso para a IA do sistema].

@@ -41,7 +41,7 @@ ssh -L 15678:127.0.0.1:15678 -L 13100:127.0.0.1:13100 -L 18081:127.0.0.1:18081 d
 
 ## Mídia
 
-`${MEDIA_ROOT}` é montado em `/midia` no `core`, `n8n`, `paperclip`, `tts` e `render-worker`.
+`${MEDIA_ROOT}` (`/mnt/ssd480/fuco-midia`, decisão do Davi) é montado em `/midia` no `core`, `n8n`, `paperclip`, `tts` e `render-worker`.
 
 ## Gemini CLI dos agentes
 

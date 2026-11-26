@@ -33,7 +33,7 @@ flowchart LR
     VS["TTS local<br/>Kokoro-82M (ou a escolhida na P01)"]
     RQ["Fila de render<br/>Remotion / lemo-opuscar"]
     PAINEL["Painel Fuçô<br/>(só na rede local)"]
-    MIDIA[("Disco de mídia 1,5 TB")]
+    MIDIA[("Mídia: SSD 480 GB")]
   end
   PI["Raspberry Pi<br/>vigia + backup"]
   TG["Bot Telegram<br/>aprovações e alertas<br/>(long polling)"]
@@ -197,7 +197,7 @@ O controlador de orçamento faz o volume caber no teto. O teto do mês é a meno
   - por produto: TTS + 1 ou 2 renders de v2 + prévias de 720p ≈ **1–2 min**. Para 3 produtos por dia, **menos de 10 min de fila**, que cabe com folga na madrugada;
   - vídeo 1: **não medido** (adiado; a estimativa de 30–60 min fica para o Step 0 da P22).
 - **Disco:** uns 60 MB por produto (fotos, áudio, 3 vídeos). Com 3 por dia, dá cerca de 5,4 GB por mês.
-- **Limpeza:** os vídeos são apagados 60 dias depois da publicação, e as fotos e miniaturas ficam. Assim o uso estabiliza perto de 12 GB, bem abaixo de 1,5 TB. A limpeza apaga só o arquivo, nunca o post.
+- **Limpeza:** os vídeos são apagados 60 dias depois da publicação, e as fotos e miniaturas ficam. Assim o uso estabiliza perto de 12 GB, bem abaixo dos ~417 GB livres do SSD de mídia. A limpeza apaga só o arquivo, nunca o post.
 
 ## 7. Riscos e mitigação
 
