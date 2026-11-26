@@ -8,7 +8,7 @@ import type { BudgetController, CoreEvent } from '../../src/budget/guard.js';
 import { DEFAULT_LLM_MODELS_PATH, loadLlmModels } from '../../src/llm/models.js';
 import { createEsteiraKey } from '../../src/services/keys.js';
 import { ensureDefaultFlags } from '../../src/services/flags.js';
-import { buildServer } from '../../src/server.js';
+import { buildServer, type ServerDeps } from '../../src/server.js';
 import { testDatabaseUrl } from './db-url.js';
 
 export const FIX = JSON.parse(
@@ -44,7 +44,7 @@ const TABLES_SQL = `
   select string_agg(format('%I.%I', schemaname, tablename), ', ') as list
   from pg_tables where schemaname = 'public'`;
 
-export async function setupTestApp(): Promise<TestCtx> {
+export async function setupTestApp(extra: Pick<ServerDeps, 'shopee' | 'categorias'> = {}): Promise<TestCtx> {
   const { db, sql } = createDb(testDatabaseUrl());
   const logs: string[] = [];
   const stream = new Writable({
@@ -65,6 +65,7 @@ export async function setupTestApp(): Promise<TestCtx> {
     now: () => now,
     onEvent: (e) => events.push(e),
     logger: { level: 'info', stream },
+    ...extra,
   });
   await app.ready();
 

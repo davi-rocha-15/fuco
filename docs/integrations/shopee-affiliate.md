@@ -155,6 +155,28 @@ conversionReport(purchaseTimeStart: Int64, purchaseTimeEnd: Int64, completeTimeS
 - `shopOfferV2(keyword, shopType, sortType, sellerCommCoveRatio, page, limit, shopId, isKeySeller)`: ofertas de loja (`shopName`, `commissionRate`, `ratingStar`, `offerLink`, `originalLink` = `shopee.com.br/shop/<id>`, `remainingBudget`, `sellerCommCoveRatio`, `bannerInfo`). `imageUrl` pode vir `""`.
 - Não servem para produto individual, mas o link é do mesmo formato.
 
+## P06: adaptador e chamadas reais (2026-11-26)
+
+Código em `apps/core/src/integrations/shopee/` (`client`, `sign`, `offers`, `links`, `conversions`, `categorias`) e rotas em `apps/core/src/routes/shopee.ts`. Testes em `apps/core/test/shopee/` com as fixtures desta página.
+
+**Achado novo ✅:** variável `Int64` (`itemId`) enviada como **número JSON** dá `10010 wrong type`. Como **string** (`"58203576008"`), funciona. O adaptador manda todo `Int64` como string (no `conversionReport` também, ❌ não testado lá).
+
+**Teste de categoria ✅:** `productOfferV2(productCatId: 100001, page: 1, limit: 50)`, com o `100001` = `categoryId` "Health" do `shopeeOfferV2`. Voltaram 50 ofertas, **todas com `100001` em `productCatIds[0]`** (suplementos e vitaminas). Os ids do `shopeeOfferV2` **valem** como `productCatId` (nível 1). Mapa das abas em `config/categorias.json`.
+
+**Chamadas reais da P06** (todas com as chaves do `.env`, nenhuma impressa; gasto R$ 0):
+
+| Hora (UTC) | Consulta | Resultado |
+|---|---|---|
+| 21:05:03 | `productOfferV2(productCatId: 100001, limit: 50)` | 1ª tentativa com erro "retentável" (tipo não registrado: o smoke ainda não guardava o código) → retry depois de 1 s → ✅ 50 ofertas |
+| 21:05:38 | `productOfferV2(itemId: 58203576008)` (número) | `10010` (mensagem não capturada) |
+| 21:06:00 | idem | `10010 wrong type` (repetida só para ler a mensagem) |
+| 21:06:25 | `productOfferV2(itemId: "58203576008")` (string) | ✅ 1 oferta (R$ 27,90, 1 imagem) |
+| 21:06:27 | `generateShortLink` de `shopee.com.br/product/1525354941/58203576008` | ✅ `https://s.shopee.com.br/BVgnaZucg`. **Geração 1 de no máximo 3** |
+
+Total: 6 requisições HTTP (5 leituras e 1 geração). A última leitura e a geração rodaram pelo fluxo inteiro do Core (`POST /v1/products` → `POST /v1/shopee/listings`) contra o Postgres de teste local.
+
+**Retry:** `10000`, código desconhecido, erro de rede, corpo inválido, HTTP 429 e 5xx fazem até **3 retries** com backoff de 1 s, 2 s e 4 s. Os erros documentados (`10010`, `10020`, `10031`, `10035`, `11001`) e os outros 4xx falham na hora. O cliente faz uma chamada por vez, com pelo menos 1 s entre elas. O retry da 1ª chamada acima pode ter sido de rate limit ou não: ❌ continua não verificado.
+
 ## O que NÃO existe
 - **Consulta de detalhe do produto com galeria.** O mais perto: `productOfferV2(itemId:)` (1 imagem, sem descrição) e o feed (descrição e até 2 imagens, sem busca por id).
 - **Preço cheio no `productOfferV2`** (só `priceDiscountRate`). Existe no feed.

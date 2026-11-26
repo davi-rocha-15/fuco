@@ -60,6 +60,9 @@ services:
       ADMIN_KEY: ${ADMIN_KEY:-}
       # Cota do plano gratuito do Gemini por modelo e dia do Pacífico (P01/P05). Bloqueia em 90%.
       LLM_DAILY_REQUESTS: ${LLM_DAILY_REQUESTS:-20}
+      # Shopee Affiliate Open API (P06). Só no .env do servidor; vazias = adaptador desligado.
+      SHOPEE_APP_ID: ${SHOPEE_APP_ID:-}
+      SHOPEE_SECRET: ${SHOPEE_SECRET:-}
     volumes:
       - ${MEDIA_ROOT:?defina MEDIA_ROOT}:/midia
     ports:

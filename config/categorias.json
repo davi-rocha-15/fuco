@@ -1,0 +1,151 @@
+{
+  "fonte": "Abas da vitrine da Fuçô (achadinhos geral, spec §3.5) mapeadas para o productCatId do productOfferV2. A API não tem consulta que liste categorias (P05b). Ids e nomes tirados de respostas reais: global_catid1..3/global_category1..3 do feed (fixtures getItemFeedData*), productCatIds das ofertas (fixtures productOfferV2*) e categoryId/offerName do shopeeOfferV2. Teste real da P06: productOfferV2(productCatId: 100001) devolveu 50 ofertas, todas com 100001 como 1º id de productCatIds. Logo, o categoryId do shopeeOfferV2 vale como productCatId (nível 1). status: verificado = filtro testado na API real e as ofertas voltaram com o id em productCatIds; nao_verificado = id visto em resposta real, mas o filtro com ele não foi testado (ou o nome foi inferido); sem_id = nenhum id visto ainda.",
+  "verificadoEm": "2026-11-26 (P06: 1 chamada real productOfferV2(productCatId: 100001, limit: 50))",
+  "abas": [
+    {
+      "slug": "achadinhos",
+      "nome": "Achadinhos",
+      "shopee": {
+        "productCatId": null,
+        "geral": true,
+        "status": "verificado",
+        "fonte": "Lista geral do productOfferV2, sem filtro (P05b, várias chamadas)."
+      }
+    },
+    {
+      "slug": "saude",
+      "nome": "Saúde",
+      "shopee": {
+        "productCatId": 100001,
+        "nomeShopee": "Health",
+        "nivel": 1,
+        "status": "verificado",
+        "fonte": "categoryId do shopeeOfferV2 (offerName '- - Health'). Testado na P06 (2026-11-26): productOfferV2(productCatId: 100001) → 50 de 50 ofertas com 100001 em productCatIds[0] (suplementos, vitaminas)."
+      }
+    },
+    {
+      "slug": "casa",
+      "nome": "Casa",
+      "shopee": {
+        "productCatId": 100636,
+        "nomeShopee": "Home & Living",
+        "nivel": 1,
+        "status": "nao_verificado",
+        "fonte": "global_catid1 = 100636 'Home & Living' no feed; 1º id de productCatIds de 3 ofertas (luzes, copo térmico, parafusadeira). Nível 1, como o 100001 testado na P06; o filtro com este id não foi testado."
+      }
+    },
+    {
+      "slug": "cozinha",
+      "nome": "Cozinha",
+      "shopee": {
+        "productCatId": 100717,
+        "nomeShopee": "Kitchenware",
+        "nivel": 2,
+        "status": "nao_verificado",
+        "fonte": "global_catid2 = 100717 'Kitchenware' (abaixo de Home & Living) no feed. Filtro com id de nível 2 não testado."
+      }
+    },
+    {
+      "slug": "eletrodomesticos",
+      "nome": "Eletrodomésticos",
+      "shopee": {
+        "productCatId": 100010,
+        "nomeShopee": "Home Appliances",
+        "nivel": 1,
+        "status": "nao_verificado",
+        "fonte": "categoryId do shopeeOfferV2 (offerName '- - Home Appliances'). Mesmo espaço de ids do 100001, que foi testado na P06; o filtro com este id não foi testado."
+      }
+    },
+    {
+      "slug": "beleza",
+      "nome": "Beleza",
+      "shopee": {
+        "productCatId": 100630,
+        "nomeShopee": "Beauty",
+        "nivel": 1,
+        "status": "nao_verificado",
+        "fonte": "global_catid1 = 100630 'Beauty' no feed. Nível 1, como o 100001 testado na P06; o filtro com este id não foi testado."
+      }
+    },
+    {
+      "slug": "acessorios",
+      "nome": "Acessórios",
+      "shopee": {
+        "productCatId": 100009,
+        "nomeShopee": "Fashion Accessories",
+        "nivel": 1,
+        "status": "nao_verificado",
+        "fonte": "categoryId do shopeeOfferV2 (offerName '- - Fashion Accessories'). Mesmo espaço de ids do 100001, que foi testado na P06; o filtro com este id não foi testado."
+      }
+    },
+    {
+      "slug": "pets",
+      "nome": "Pets",
+      "shopee": {
+        "productCatId": 100631,
+        "nivel": 1,
+        "status": "nao_verificado",
+        "fonte": "1º id de productCatIds do 'Comedouro e Bebedouro Automático para Gatos e Cães'. Nome da categoria não visto: inferido do produto."
+      }
+    },
+    {
+      "slug": "bebes-e-brinquedos",
+      "nome": "Bebês e brinquedos",
+      "shopee": {
+        "productCatId": 100632,
+        "nivel": 1,
+        "status": "nao_verificado",
+        "fonte": "1º id de productCatIds do 'Brinquedo Criativo Do Alívio Estresse'. Nome da categoria não visto: inferido do produto."
+      }
+    },
+    {
+      "slug": "papelaria",
+      "nome": "Papelaria",
+      "shopee": {
+        "productCatId": 100638,
+        "nomeShopee": "Stationery",
+        "nivel": 1,
+        "status": "nao_verificado",
+        "fonte": "global_catid1 = 100638 'Stationery' no feed. Nível 1, como o 100001 testado na P06; o filtro com este id não foi testado."
+      }
+    },
+    {
+      "slug": "automotivo",
+      "nome": "Automotivo",
+      "shopee": {
+        "productCatId": 102187,
+        "nomeShopee": "Spare Parts and Accessories for Vehicles",
+        "nivel": 1,
+        "status": "nao_verificado",
+        "fonte": "global_catid1 = 102187 no feed. Nível 1, como o 100001 testado na P06; o filtro com este id não foi testado."
+      }
+    },
+    {
+      "slug": "eletronicos",
+      "nome": "Eletrônicos",
+      "shopee": {
+        "productCatId": null,
+        "status": "sem_id",
+        "fonte": "Nenhum id de celular, áudio ou informática apareceu nas respostas reais da P05b. Não chutar."
+      }
+    },
+    {
+      "slug": "moda",
+      "nome": "Moda",
+      "shopee": {
+        "productCatId": null,
+        "status": "sem_id",
+        "fonte": "Nenhum id de roupa ou calçado apareceu nas respostas reais da P05b. Não chutar."
+      }
+    },
+    {
+      "slug": "esporte",
+      "nome": "Esporte",
+      "shopee": {
+        "productCatId": null,
+        "status": "sem_id",
+        "fonte": "Nenhum id de esporte apareceu nas respostas reais da P05b. Não chutar."
+      }
+    }
+  ]
+}

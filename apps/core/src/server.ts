@@ -5,8 +5,11 @@ import { registerAuth } from './auth.js';
 import { createBudgetController, type BudgetController, type CoreEvent } from './budget/guard.js';
 import type { Db } from './db/client.js';
 import { RuleError } from './errors.js';
+import { loadCategorias, type Categorias } from './integrations/shopee/categorias.js';
+import { ShopeeApiError, type ShopeeAdapter } from './integrations/shopee/index.js';
 import { loadLlmModels, type LlmModels } from './llm/models.js';
 import { registerBudgetRoutes } from './routes/budget.js';
+import { registerShopeeRoutes } from './routes/shopee.js';
 import { registerV1 } from './routes/v1.js';
 
 declare module 'fastify' {
@@ -26,6 +29,10 @@ export interface ServerDeps {
   now?: () => Date;
   /** Recebe os eventos do Core (budget.cap_reached, llm.quota_reached); todos também vão para o log. */
   onEvent?: (e: CoreEvent) => void;
+  /** Adaptador da Shopee. Sem ele (chaves fora do .env), as rotas /v1/shopee respondem 503. */
+  shopee?: ShopeeAdapter | undefined;
+  /** config/categorias.json (abas da vitrine → productCatId). */
+  categorias?: Categorias;
 }
 
 /** Nada que possa ter chave ou senha vai para o log. */
@@ -44,6 +51,14 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
   app.setErrorHandler((err, req, reply) => {
     if (err instanceof RuleError) {
       return reply.code(err.status).send(err.detail ? { reason: err.reason, message: err.detail } : { reason: err.reason });
+    }
+    if (err instanceof ShopeeApiError) {
+      // apiMessage já vem mascarada e cortada pelo cliente (AppId, Secret, assinatura, an_<id>, gads_t_sig).
+      req.log.warn(
+        { shopee: { op: err.op, kind: err.kind, code: err.code, attempts: err.attempts, apiMessage: err.apiMessage } },
+        'falha na API da Shopee',
+      );
+      return reply.code(502).send({ reason: 'shopee_error', kind: err.kind, code: err.code });
     }
     if (err instanceof RangeError) {
       return reply.code(400).send({ reason: 'invalid_body', message: err.message });
@@ -66,6 +81,7 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     if (!deps.linkRules) throw new Error('linkRules é obrigatório junto com db');
     registerAuth(app, deps.db, deps.adminKey);
     registerV1(app, deps.db, deps.linkRules);
+    registerShopeeRoutes(app, deps.db, deps.linkRules, deps.shopee, deps.categorias ?? loadCategorias());
     const budget = createBudgetController({
       db: deps.db,
       now: deps.now ?? (() => new Date()),

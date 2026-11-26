@@ -1,20 +1,33 @@
 import { loadConfig } from './config.js';
 import { createDb } from './db/client.js';
 import { runMigrations } from './db/migrate.js';
+import { loadCategorias } from './integrations/shopee/categorias.js';
+import { createShopeeAdapter, type ShopeeLogEvent } from './integrations/shopee/index.js';
 import { loadLlmModels } from './llm/models.js';
 import { loadLinkRules } from './rules.js';
 import { buildServer } from './server.js';
 
 const config = loadConfig();
 const { db, sql } = createDb(config.DATABASE_URL);
+const linkRules = loadLinkRules(config.LINK_RULES_PATH);
+// O log do adaptador só recebe eventos com campos fechados (op, tentativa, tipo, código, espera).
+let shopeeLog: (e: ShopeeLogEvent) => void = () => {};
+const shopee =
+  config.SHOPEE_APP_ID && config.SHOPEE_SECRET
+    ? createShopeeAdapter({ appId: config.SHOPEE_APP_ID, secret: config.SHOPEE_SECRET, linkRules, log: (e) => shopeeLog(e) })
+    : undefined;
 const app = buildServer({
   db,
   adminKey: config.ADMIN_KEY,
-  linkRules: loadLinkRules(config.LINK_RULES_PATH),
+  linkRules,
+  shopee,
+  categorias: loadCategorias(config.CATEGORIAS_PATH),
   llmModels: loadLlmModels(config.LLM_MODELS_PATH),
   llmDailyRequests: config.LLM_DAILY_REQUESTS,
 });
 
+shopeeLog = (e) => (e.type === 'shopee.retry' ? app.log.warn({ shopee: e }, e.type) : app.log.debug({ shopee: e }, e.type));
+if (!shopee) app.log.warn('SHOPEE_APP_ID/SHOPEE_SECRET vazias: adaptador da Shopee desligado');
 if (!config.ADMIN_KEY) app.log.warn('ADMIN_KEY vazia: nenhuma chave de admin aceita');
 
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
