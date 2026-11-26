@@ -35,7 +35,7 @@ Regras em `config/link-rules.json`, tiradas **só** dos 2 links reais por plataf
 - **Não verificado:** parâmetro de afiliado na query (nenhum doc define; os links reais não têm query, o identificador está no caminho), host de página de produto do ML, `www.shopee.com.br`, `shope.ee`, e TikTok Shop (recusa tudo até existir `tiktok-shop.md`).
 
 ## Pendência nova (pós-P01)
-5. Ouvir as amostras de TTS (`spikes/medicao/tts/out/`) e dar a nota de 1 a 5 ao Kokoro. Abaixo de 3, o Piper vira o principal.
+5. Ouvir as amostras de TTS (`spikes/medicao/tts/out/`; frase da P08 em `~/fuco-local/amostras-tts/p08/`) e dar a nota de 1 a 5 ao Kokoro. Abaixo de 3, o Piper vira o principal.
 
 ## Decisões pós-P01 (2026-11-26)
 - Cota do Gemini: 20 req/dia **por modelo** Flash, e 503 consome cota. Ver `gemini.md` e P05.

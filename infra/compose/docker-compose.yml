@@ -63,6 +63,12 @@ services:
       # Shopee Affiliate Open API (P06). Só no .env do servidor; vazias = adaptador desligado.
       SHOPEE_APP_ID: ${SHOPEE_APP_ID:-}
       SHOPEE_SECRET: ${SHOPEE_SECRET:-}
+      # Narração (P08): o Core chama o `tts` pela rede interna. Principal e reserva = "engine:voz".
+      # Trocar os papéis (se o Kokoro levar < 3/5 na audição) é só inverter no .env.
+      TTS_URL: http://tts:8000
+      TTS_PRIMARY: ${TTS_PRIMARY:-kokoro:pf_dora}
+      TTS_FALLBACK: ${TTS_FALLBACK-piper:pt_BR-cadu-medium}
+      TTS_TIMEOUT_MS: ${TTS_TIMEOUT_MS:-60000}
     volumes:
       - ${MEDIA_ROOT:?defina MEDIA_ROOT}:/midia
     ports:
@@ -203,21 +209,23 @@ services:
     image: fuco/tts:dev
     environment:
       TTS_PRIMARY: ${TTS_PRIMARY:-kokoro:pf_dora}
-      TTS_FALLBACK: ${TTS_FALLBACK:-piper:pt_BR-cadu-medium}
+      TTS_FALLBACK: ${TTS_FALLBACK-piper:pt_BR-cadu-medium}
+      TTS_NICE: "10"
       HF_HOME: /models/hf
       PIPER_VOICES_DIR: /models/piper
       TZ: America/Bahia
     volumes:
       - tts-models:/models
       - ${MEDIA_ROOT}:/midia
-    # Sem porta publicada: só o Core chama (rede interna).
+    # Sem porta publicada: só o Core chama (rede interna). Os modelos baixam no boot para o volume
+    # tts-models (só na primeira vez); enquanto isso /synthesize responde 503 models_not_ready.
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3).status==200 else 1)"]
       interval: 15s
       timeout: 5s
       retries: 6
       start_period: 15s
-    # Kokoro mediu 1,6 GB de pico na P01.
+    # Kokoro mediu 1,6 GB de pico na P01. Uma síntese por vez e uma engine carregada por vez (P08).
     mem_limit: 2g
     memswap_limit: 2g
 

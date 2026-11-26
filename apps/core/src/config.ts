@@ -3,6 +3,8 @@ import { DEFAULT_CATEGORIAS_PATH } from './integrations/shopee/categorias.js';
 import { DEFAULT_MEDIA_RULES_PATH } from './extract/media.js';
 import { DEFAULT_LLM_MODELS_PATH } from './llm/models.js';
 import { DEFAULT_LINK_RULES_PATH } from './rules.js';
+import { parseEngineSpec } from './tts/index.js';
+import { DEFAULT_PRONUNCIA_PATH } from './tts/normalize.js';
 
 const optionalSecret = z
   .string()
@@ -27,6 +29,30 @@ const env = z.object({
   SHOPEE_SECRET: optionalSecret,
   /** Limite de requisições de LLM por modelo e dia do Pacífico (medido na P01: 20). Bloqueia em 90%. */
   LLM_DAILY_REQUESTS: z.coerce.number().int().min(1).default(20),
+  /** Narração (P08). Serviço `tts` só na rede interna. Principal e reserva = "engine:voz"; reserva vazia = sem reserva. */
+  TTS_URL: z.url().default('http://tts:8000'),
+  TTS_PRIMARY: z.string().default('kokoro:pf_dora').transform((v, c) => {
+    try {
+      return parseEngineSpec(v);
+    } catch (e) {
+      c.addIssue({ code: 'custom', message: (e as Error).message });
+      return z.NEVER;
+    }
+  }),
+  TTS_FALLBACK: z
+    .string()
+    .default('piper:pt_BR-cadu-medium')
+    .transform((v, c) => {
+      if (v.trim() === '') return null;
+      try {
+        return parseEngineSpec(v);
+      } catch (e) {
+        c.addIssue({ code: 'custom', message: (e as Error).message });
+        return z.NEVER;
+      }
+    }),
+  TTS_TIMEOUT_MS: z.coerce.number().int().min(1000).default(60_000),
+  TTS_PRONUNCIA_PATH: z.string().default(DEFAULT_PRONUNCIA_PATH),
   PORT: z.coerce.number().int().default(8080),
   HOST: z.string().default('0.0.0.0'),
   MIGRATE_ON_START: z.enum(['true', 'false']).default('true'),

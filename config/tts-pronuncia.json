@@ -1,0 +1,15 @@
+{
+  "fonte": "Task P08. Dicionário da normalização de texto antes do TTS (apps/core/src/tts/normalize.ts). Editável sem código; o Core relê no boot.",
+  "siglas": {
+    "ML": "Mercado Livre"
+  },
+  "palavras": {
+    "fuçô": "Fuçô"
+  },
+  "femininos": [
+    "unidade", "unidades", "peça", "peças", "cor", "cores", "parcela", "parcelas",
+    "estrela", "estrelas", "hora", "horas", "semana", "semanas", "polegada", "polegadas",
+    "camada", "camadas", "velocidade", "velocidades", "vez", "vezes", "pilha", "pilhas",
+    "lâmina", "lâminas", "bateria", "baterias", "saída", "saídas", "entrada", "entradas"
+  ]
+}

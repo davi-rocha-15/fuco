@@ -18,7 +18,7 @@ infra/compose/tests/test-check-ports.sh   # prova que a checagem de portas recus
 | `n8n` | `n8nio/n8n:2.49.6` | `127.0.0.1:${N8N_PORT:-15678}` → 5678 | 1g | `N8N_WEBHOOK_URL=http://n8n:5678/` (interno), fuso `America/Bahia`, telemetria desligada |
 | `paperclip` | `ghcr.io/paperclipai/paperclip:2026.1117.0` | `127.0.0.1:${PAPERCLIP_PORT:-13100}` → 3100 | 2g | Banco no Postgres da Fuçô. Workspace dos agentes em `/fuco/paperclip` (pasta `paperclip/` do repo). Telemetria desligada. "Claim this instance" é manual (P12) |
 | `evolution` | `evoapicloud/evolution-api:v2.3.8` | `127.0.0.1:${EVOLUTION_PORT:-18081}` → 8080 | 768m | Sem Redis (cache local). Telemetria desligada. Aviso de uso no rodapé do Painel (P17) |
-| `tts` | build `infra/tts` (`python:3.12.16-slim-trixie`, Kokoro 0.9.4 + Piper 1.8.0) | nenhuma | 2g | Esqueleto: só `/health`. Síntese na P08. **Não distribuir a imagem** (GPLv3) |
+| `tts` | build `infra/tts` (`python:3.12.16-slim-trixie`, Kokoro 0.9.4 + Piper 1.8.0) | nenhuma | 2g | P08: `POST /synthesize` (só rede interna), 1 síntese e 1 engine carregada por vez, modelos no volume `tts-models`. **Não distribuir a imagem** (GPLv3) |
 | `render-worker` | build `infra/render-worker` (`node:22.23.4-bookworm-slim` + fontes) | nenhuma | 3g | Esqueleto: só `/health`. Remotion e fila na P09 |
 
 Soma dos limites: 9,75 GiB (serviços fixos: 4,75 GiB). Os limites são teto, não reserva. `memswap_limit` = `mem_limit`: nenhum container usa swap.
@@ -41,7 +41,7 @@ ssh -L 15678:127.0.0.1:15678 -L 13100:127.0.0.1:13100 -L 18081:127.0.0.1:18081 d
 
 ## Mídia
 
-`${MEDIA_ROOT}` (`/mnt/ssd480/fuco-midia`, decisão do Davi) é montado em `/midia` no `core`, `n8n`, `paperclip`, `tts` e `render-worker`.
+`${MEDIA_ROOT}` (`/mnt/ssd480/fuco-midia`, decisão do Davi) é montado em `/midia` no `core`, `n8n`, `paperclip`, `tts` e `render-worker`. O `smoke.sh` confere `core`, `tts` e `render-worker` (`check-media.py`).
 
 ## Gemini CLI dos agentes
 

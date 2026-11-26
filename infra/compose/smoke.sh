@@ -3,6 +3,7 @@
 # 1. `docker compose config -q` (o compose é válido e o .env tem o obrigatório).
 # 2. Nenhuma porta publicada fora de 127.0.0.1. Exceção única: o serviço `painel`
 #    pode usar o IP da LAN (LAN_IP), nunca 0.0.0.0/::. `network_mode: host` é proibido.
+# 2b. core, tts e render-worker montam MEDIA_ROOT (do .env) em /midia.
 # 3. Sobe `postgres` e `core`, espera o healthcheck e faz `curl /health`.
 # 4. Confere de novo as portas nos containers que estão rodando.
 # Sai com código != 0 na primeira falha. No fim imprime `ok`.
@@ -37,6 +38,10 @@ dc config -q || fail "docker compose config -q"
 echo "== 2. portas publicadas (estático)"
 dc config --format json | LAN_IP="$LAN_IP" python3 -I "$DIR/check-ports.py" config \
   || fail "porta publicada fora de 127.0.0.1"
+
+echo "== 2b. MEDIA_ROOT montado em /midia"
+dc config --format json | MEDIA_ROOT="$(env_get MEDIA_ROOT)" python3 -I "$DIR/check-media.py" \
+  || fail "MEDIA_ROOT não montado em /midia"
 
 if [ "${SMOKE_SKIP_UP:-}" = "1" ]; then echo ok; exit 0; fi
 

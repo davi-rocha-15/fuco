@@ -44,7 +44,7 @@ const TABLES_SQL = `
   select string_agg(format('%I.%I', schemaname, tablename), ', ') as list
   from pg_tables where schemaname = 'public'`;
 
-export async function setupTestApp(extra: Pick<ServerDeps, 'shopee' | 'categorias' | 'media'> = {}): Promise<TestCtx> {
+export async function setupTestApp(extra: Pick<ServerDeps, 'shopee' | 'categorias' | 'media' | 'tts'> = {}): Promise<TestCtx> {
   const { db, sql } = createDb(testDatabaseUrl());
   const logs: string[] = [];
   const stream = new Writable({

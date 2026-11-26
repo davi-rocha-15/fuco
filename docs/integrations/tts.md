@@ -42,6 +42,26 @@ Não há imagem oficial do Kokoro nem do Piper verificada. A P01 usou uma imagem
 - Piper: ~0,08× tempo real (25–28 s de áudio em ~2 s), RAM de pico **~0,25 GB**.
 - `mem_limit` sugerido para o serviço `tts`: **2g** (cabe o Kokoro com folga).
 
+## Serviço da P08 (2026-11-26)
+**Fluxo:** Core `POST /v1/tts {productId, text, voice?}` → normaliza o texto (`apps/core/src/tts/normalize.ts`, dicionário em `config/tts-pronuncia.json`) → serviço `tts` `POST /synthesize {engine, voice, text, timeoutMs}` (só na rede `fuco`, **sem porta publicada**) → WAV → `${MEDIA_ROOT}/produtos/<id>/audio/<sha256>.wav` e linha em `media` (`kind=audio`, `origin=tts`, `tts_engine`, `tts_voice`, `duration_ms`, `mime_type=audio/wav`).
+
+- **Principal e reserva** no `.env`: `TTS_PRIMARY` e `TTS_FALLBACK` (`engine:voz`; reserva vazia = sem reserva). `TTS_TIMEOUT_MS=60000`. Se a principal falha (fora do ar, erro HTTP, WAV inválido) ou passa do prazo, o Core usa a reserva e loga `tts.fallback {from, to, reason}`; se as duas falham, `tts.failed` e `503 tts_failed`.
+- **Fila:** uma síntese por vez no Core e no serviço (trava). Quem espera na fila do serviço mais que o próprio prazo leva `503 queue_timeout`.
+- **Memória:** cada engine roda num subprocesso com `nice 10`; **só uma engine carregada por vez** (trocar de engine descarrega a outra). No timeout o subprocesso é morto. Medido: pico do cgroup **1,83 GiB** com o Kokoro (inclui cache de página), **410 MiB** depois de trocar para o Piper; limite 2 GiB.
+- **Vozes aceitas:** Kokoro `pf_dora`, `pm_alex`, `pm_santa`; Piper só `pt_BR-cadu-medium` (faber e jeff ficam de fora, ver licenças acima).
+- **Modelos:** baixados no boot para o volume `tts-models` (Kokoro do repo `hexgrad/Kokoro-82M`, Piper pelo `piper.download_voices`); o worker roda com `HF_HUB_OFFLINE=1`. Primeira vez: Kokoro 33 s, Piper 7 s; depois ~1 s. **Revisão do repo não presa** (usa `main`).
+- **Determinismo:** o Kokoro devolve os mesmos bytes para o mesmo texto (o `sha256` deduplica); o Piper não.
+- **GPLv3 (espeak-ng e piper-tts):** uso interno no servidor da Fuçô, **imagem `fuco/tts` não distribuída** (aviso também no `Dockerfile` e no `server.py`).
+
+**Tempos medidos na P08** (frase de amostra, 202 caracteres falados; CPU de 4 threads):
+
+| Engine | Áudio | Carga do modelo | Síntese | Total pelo Core |
+|---|---|---|---|---|
+| Kokoro `pf_dora` (frio) | 11,5 s | 6,1–7,8 s | 6,5–6,9 s | 13,6 s |
+| Kokoro `pf_dora` (quente) | 11,5 s | 0 | 6,6 s | — |
+| Piper `cadu` (frio) | 13,1 s | 0,4 s | 0,8–1,5 s | — |
+| Reserva real (Core com prazo de 3 s, Kokoro frio) | 2,7 s | — | — | 3,9 s (`tts.fallback reason=timeout`) |
+
 ## O que NÃO existe / não verificado
 - Nota de qualidade das vozes PT-BR do Kokoro (nem no cartão, nem medida aqui: falta ouvir).
 - Imagem Docker oficial de Kokoro ou Piper.
