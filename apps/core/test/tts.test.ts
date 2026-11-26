@@ -286,9 +286,11 @@ describe('synthesize', () => {
     const srv = fakeTtsServer({ kokoro: () => (++n === 1 ? { status: 400 } : { wav: makeWav(300) }) });
     const tts = make(srv, { fallback: null });
     const productId = await newProduct(ctx);
-    const [a, b] = await Promise.allSettled([tts.synthesize({ productId, text: 'um' }), tts.synthesize({ productId, text: 'dois' })]);
-    expect(a.status).toBe('rejected');
-    expect(b.status).toBe('fulfilled');
+    // As duas consultam o banco antes de entrar na fila: com a máquina carregada a ordem pode inverter.
+    // O que importa: a que pegou a falha não trava a outra.
+    const r = await Promise.allSettled([tts.synthesize({ productId, text: 'um' }), tts.synthesize({ productId, text: 'dois' })]);
+    expect(r.map((x) => x.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(srv.calls).toHaveLength(2);
   });
 
   test('o mesmo áudio de novo não duplica arquivo nem linha', async () => {
