@@ -1,7 +1,7 @@
 // Segunda opinião do Revisor (P10): sempre pelo contador do Core; aqui só com juiz falso (mock).
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { loadReviewRules } from '../src/review/rules.js';
-import { buildJudgePrompt, parseJudgeReply, REVIEW_AGENT, secondOpinion, type LlmGate, type LlmJudge } from '../src/review/llm.js';
+import { buildJudgePrompt, parseGeminiStream, parseJudgeReply, REVIEW_AGENT, secondOpinion, type LlmGate, type LlmJudge } from '../src/review/llm.js';
 import { setupTestApp, type TestCtx } from './support/app.js';
 
 const RULES = loadReviewRules();
@@ -124,5 +124,22 @@ describe('com o contador real do Core (banco de teste)', () => {
     expect(j.prompts).toHaveLength(18);
     const q = await ctx.get('/v1/llm/quota');
     expect(q.body.models).toContainEqual(expect.objectContaining({ model: M, used: 18 }));
+  });
+});
+
+describe('parseGeminiStream (formato visto no Gemini CLI 0.68.0)', () => {
+  const OK = [
+    '{"type":"init","session_id":"x","model":"gemini-3.5-flash-lite"}',
+    '{"type":"message","role":"user","content":"prompt"}',
+    '{"type":"message","role":"assistant","content":"{\\"flags\\":[{\\"trecho","delta":true}',
+    '{"type":"message","role":"assistant","content":"\\":\\"a\\",\\"motivo\\":\\"b\\"}]}","delta":true}',
+    '{"type":"result","status":"success","stats":{"total_tokens":11557,"input_tokens":8998,"output_tokens":85}}',
+  ].join('\n');
+  test('junta os pedaços da resposta e lê os tokens', () => {
+    expect(parseGeminiStream(OK)).toEqual({ text: '{"flags":[{"trecho":"a","motivo":"b"}]}', tokens: { input: 8998, output: 85 } });
+  });
+  test('sem result de sucesso → null', () => {
+    expect(parseGeminiStream(OK.replace('"status":"success"', '"status":"error"'))).toBeNull();
+    expect(parseGeminiStream('Warning: 256-color support not detected.\n')).toBeNull();
   });
 });

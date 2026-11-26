@@ -110,48 +110,56 @@ export async function secondOpinion(deps: { gate: LlmGate; judge: LlmJudge; mode
 // Juiz pelo Gemini CLI headless (docs/integrations/gemini.md: `gemini -p "..." --output-format json`,
 // auth por GEMINI_API_KEY). Só onde o CLI existe (host, Paperclip); o container do Core não tem.
 
-const cliOut = z.object({
-  response: z.string().optional(),
-  stats: z
-    .object({
-      models: z.record(
-        z.string(),
-        z.object({
-          api: z.object({ totalRequests: z.number().int().min(0), totalErrors: z.number().int().min(0).optional() }).partial(),
-          tokens: z.object({ prompt: z.number(), candidates: z.number() }).partial().optional(),
-        }).partial(),
-      ),
-    })
-    .partial()
-    .optional(),
-  error: z.unknown().optional(),
-});
+// Formato do `-o stream-json` visto no CLI 0.68.0 (P10): uma linha JSON por evento; "message" com
+// role=assistant traz pedaços da resposta (delta) e "result" traz status e stats de tokens. O CLI não
+// informa quantas tentativas fez (ele repete sozinho em 503): contamos 1.
+const streamLine = z.union([
+  z.object({ type: z.literal('message'), role: z.string(), content: z.string() }),
+  z.object({ type: z.literal('result'), status: z.string(), stats: z.object({ input_tokens: z.number(), output_tokens: z.number() }).partial().optional() }),
+  z.object({ type: z.string() }),
+]);
+
+/** Saída do `gemini -o stream-json` → resposta e tokens; null se não terminou com sucesso. */
+export function parseGeminiStream(out: string): { text: string; tokens: { input: number; output: number } } | null {
+  let text = '';
+  let done: { input: number; output: number } | null = null;
+  for (const line of out.split('\n')) {
+    if (!line.startsWith('{')) continue;
+    let raw: unknown;
+    try {
+      raw = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const ev = streamLine.safeParse(raw);
+    if (!ev.success) continue;
+    const e = ev.data;
+    if ('role' in e && e.type === 'message' && e.role === 'assistant') text += e.content;
+    if ('status' in e && e.type === 'result') {
+      if (e.status !== 'success') return null;
+      done = { input: e.stats?.input_tokens ?? 0, output: e.stats?.output_tokens ?? 0 };
+    }
+  }
+  return done ? { text, tokens: done } : null;
+}
 
 export function createGeminiCliJudge(opts: { bin?: string; timeoutMs?: number } = {}): LlmJudge {
   return {
     ask(model, prompt) {
       return new Promise((resolve, reject) => {
         // Prompt pelo stdin (não aparece na lista de processos) e pasta vazia: o CLI não lê nenhum arquivo.
+        // --skip-trust: sem ele o CLI 0.68 recusa rodar headless fora de pasta confiável (mensagem do próprio CLI).
         const cwd = mkdtempSync(join(tmpdir(), 'fuco-revisor-'));
-        const p = spawn(opts.bin ?? 'gemini', ['-m', model, '-o', 'json', '-p', ' '], { cwd, stdio: ['pipe', 'pipe', 'pipe'], timeout: opts.timeoutMs ?? 120_000 });
+        const p = spawn(opts.bin ?? 'gemini', ['-m', model, '-o', 'stream-json', '--skip-trust', '-p', ' '], { cwd, stdio: ['pipe', 'pipe', 'pipe'], timeout: opts.timeoutMs ?? 120_000 });
         let out = '';
         p.stdout.on('data', (d: Buffer) => (out += d.toString()));
         p.stderr.resume();
         p.on('error', (err) => reject(Object.assign(err, { requests: 1 })));
         p.on('close', (code) => {
           rmSync(cwd, { recursive: true, force: true });
-          let j: z.infer<typeof cliOut> | null = null;
-          try {
-            const parsed = cliOut.safeParse(JSON.parse(out.slice(out.indexOf('{'))));
-            j = parsed.success ? parsed.data : null;
-          } catch {
-            j = null;
-          }
-          const models = Object.values(j?.stats?.models ?? {});
-          const requests = Math.max(1, models.reduce((n, m) => n + (m.api?.totalRequests ?? 0), 0));
-          const tokens = models.reduce((t, m) => ({ input: t.input + (m.tokens?.prompt ?? 0), output: t.output + (m.tokens?.candidates ?? 0) }), { input: 0, output: 0 });
-          if (code !== 0 || !j || typeof j.response !== 'string') return reject(Object.assign(new Error(`gemini saiu com ${code}`), { requests }));
-          resolve({ text: j.response, requests, tokens });
+          const r = code === 0 ? parseGeminiStream(out) : null;
+          if (!r) return reject(Object.assign(new Error(`gemini saiu com ${code}`), { requests: 1 }));
+          resolve({ text: r.text, requests: 1, tokens: r.tokens });
         });
         p.stdin.end(prompt);
       });
