@@ -108,3 +108,31 @@ describe('CLI fuco contra a API real', () => {
     expect(r.out + r.err).not.toContain('chave-secreta-errada');
   });
 });
+
+describe('CLI P05 contra a API real', () => {
+  test('flags: esteira lê, só admin liga', async () => {
+    expect((await runCli(['flags', 'ver'])).json.flags.zero_mode).toBe(true);
+    expect((await runCli(['flags', 'desligar', 'zero_mode'])).code).toBe(2);
+    expect((await runCli(['flags', 'ligar', 'v3'], ctx.KEY.admin)).json).toEqual({ key: 'v3', enabled: true });
+  });
+
+  test('receita e estorno do mês anterior mudam o teto', async () => {
+    const now = new Date();
+    const prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15));
+    ctx.clock.set(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 15, 15)));
+    const mes = prev.toISOString().slice(0, 7);
+    expect((await runCli(['receita', 'lancar', '--plataforma', 'shopee', '--mes', mes, '--valor', 'R$ 100,00', '--status', 'confirmed'], ctx.KEY.admin)).code).toBe(0);
+    expect((await runCli(['estorno', 'lancar', '--plataforma', 'shopee', '--mes', mes, '--valor', 'R$ 25,00'], ctx.KEY.admin)).code).toBe(0);
+    expect((await runCli(['receita', 'lancar', '--plataforma', 'shopee', '--mes', mes, '--valor', '10', '--status', 'pending'])).code).toBe(2);
+    expect((await runCli(['orcamento', 'ver'])).json.capCents).toBe(7_500);
+  });
+
+  test('llm: autoriza Flash e recusa modelo pago no modo zero', async () => {
+    expect((await runCli(['llm', 'autorizar', '--agente', 'criativos', '--modelo', 'gemini-3.7-flash'])).code).toBe(0);
+    const pago = await runCli(['llm', 'autorizar', '--agente', 'criativos', '--modelo', 'gemini-4-carbon']);
+    expect(pago.code).toBe(2);
+    expect(pago.json.reason).toBe('zero_mode_flash_only');
+    const cota = await runCli(['llm', 'cota']);
+    expect(cota.json.models).toContainEqual({ model: 'gemini-3.8-flash', used: 1, remaining: 17 });
+  });
+});

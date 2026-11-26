@@ -2,15 +2,30 @@ import type { LinkRules } from '@fuco/shared';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { ZodError } from 'zod';
 import { registerAuth } from './auth.js';
+import { createBudgetController, type BudgetController, type CoreEvent } from './budget/guard.js';
 import type { Db } from './db/client.js';
 import { RuleError } from './errors.js';
+import { loadLlmModels, type LlmModels } from './llm/models.js';
+import { registerBudgetRoutes } from './routes/budget.js';
 import { registerV1 } from './routes/v1.js';
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    budget: BudgetController;
+  }
+}
 
 export interface ServerDeps {
   db?: Db;
   adminKey?: string | undefined;
   linkRules?: LinkRules;
   logger?: FastifyServerOptions['logger'];
+  llmModels?: LlmModels;
+  /** LLM_DAILY_REQUESTS (padrão 20, medido na P01). */
+  llmDailyRequests?: number;
+  now?: () => Date;
+  /** Recebe os eventos do Core (budget.cap_reached, llm.quota_reached); todos também vão para o log. */
+  onEvent?: (e: CoreEvent) => void;
 }
 
 /** Nada que possa ter chave ou senha vai para o log. */
@@ -30,6 +45,9 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     if (err instanceof RuleError) {
       return reply.code(err.status).send(err.detail ? { reason: err.reason, message: err.detail } : { reason: err.reason });
     }
+    if (err instanceof RangeError) {
+      return reply.code(400).send({ reason: 'invalid_body', message: err.message });
+    }
     if (err instanceof ZodError) {
       return reply.code(400).send({
         reason: 'invalid_body',
@@ -48,6 +66,18 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     if (!deps.linkRules) throw new Error('linkRules é obrigatório junto com db');
     registerAuth(app, deps.db, deps.adminKey);
     registerV1(app, deps.db, deps.linkRules);
+    const budget = createBudgetController({
+      db: deps.db,
+      now: deps.now ?? (() => new Date()),
+      llmModels: deps.llmModels ?? loadLlmModels(),
+      llmDailyRequests: deps.llmDailyRequests ?? 20,
+      onEvent: (e) => {
+        app.log.warn({ event: e }, e.type);
+        deps.onEvent?.(e);
+      },
+    });
+    app.decorate('budget', budget);
+    registerBudgetRoutes(app, deps.db, budget);
   }
 
   return app;

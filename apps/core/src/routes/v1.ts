@@ -8,7 +8,7 @@ import { createListing, getListing, listListings, updatePrice } from '../service
 import { createProduct, getProduct } from '../services/products.js';
 import { listQuery, newKeyBody, newListingBody, newProductBody, priceBody, uuidParam } from './schemas.js';
 
-function requireAdmin(p: Principal): void {
+export function requireAdmin(p: Principal): void {
   if (p.role !== 'admin') throw new RuleError(403, 'admin_only');
 }
 

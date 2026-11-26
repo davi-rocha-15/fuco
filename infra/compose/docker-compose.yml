@@ -58,6 +58,8 @@ services:
       MEDIA_ROOT: /midia
       # Chave do Painel e do n8n (P04). Vazia = nenhum acesso de admin. As migrações rodam no boot.
       ADMIN_KEY: ${ADMIN_KEY:-}
+      # Cota do plano gratuito do Gemini por modelo e dia do Pacífico (P01/P05). Bloqueia em 90%.
+      LLM_DAILY_REQUESTS: ${LLM_DAILY_REQUESTS:-20}
     volumes:
       - ${MEDIA_ROOT:?defina MEDIA_ROOT}:/midia
     ports:

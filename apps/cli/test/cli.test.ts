@@ -131,3 +131,92 @@ describe('uso e ambiente', () => {
     expect(f.calls[0]!.body).toEqual({ title: 'Fone', category: 'som', researchReason: 'alta' });
   });
 });
+
+describe('P05: orçamento, flags, receita e LLM', () => {
+  test('orcamento ver → GET /v1/budget/today', async () => {
+    const f = fakeFetch({ 'GET /v1/budget/today': { status: 200, body: { capCents: 0 } } });
+    const r = await cli(['orcamento', 'ver'], f.fetch);
+    expect(r.code).toBe(0);
+    expect(r.json).toEqual({ capCents: 0 });
+  });
+
+  test('flags ver / ligar / desligar', async () => {
+    const f = fakeFetch({
+      'GET /v1/flags': { status: 200, body: { flags: { zero_mode: true } } },
+      'PUT /v1/flags/v3': { status: 200, body: { key: 'v3', enabled: true } },
+    });
+    expect((await cli(['flags', 'ver'], f.fetch)).code).toBe(0);
+    expect((await cli(['flags', 'ligar', 'v3'], f.fetch)).code).toBe(0);
+    expect((await cli(['flags', 'desligar', 'v3'], f.fetch)).code).toBe(0);
+    expect(f.calls.slice(1).map((c) => [c.method, c.url, c.body])).toEqual([
+      ['PUT', '/v1/flags/v3', { enabled: true }],
+      ['PUT', '/v1/flags/v3', { enabled: false }],
+    ]);
+  });
+
+  test('flags ligar sem chave → uso (exit 1)', async () => {
+    expect((await cli(['flags', 'ligar'], fakeFetch({}).fetch)).code).toBe(1);
+  });
+
+  test('receita lancar: valor em formato brasileiro vira centavos', async () => {
+    const f = fakeFetch({ 'POST /v1/revenue': { status: 201, body: { id: 'r1' } } });
+    const r = await cli(['receita', 'lancar', '--plataforma', 'shopee', '--mes', '2026-10', '--valor', 'R$ 1.299,90', '--status', 'confirmed', '--id-externo', 'c-1'], f.fetch);
+    expect(r.code).toBe(0);
+    expect(f.calls[0]!.body).toEqual({ platform: 'shopee', month: '2026-10', amountCents: 129_990, status: 'confirmed', source: 'manual', externalId: 'c-1' });
+  });
+
+  test('receita lancar: status só pending|confirmed (estorno tem comando próprio)', async () => {
+    const r = await cli(['receita', 'lancar', '--plataforma', 'shopee', '--mes', '2026-10', '--valor', '10', '--status', 'reversed'], fakeFetch({}).fetch);
+    expect(r.code).toBe(2);
+    expect(r.json.reason).toBe('invalid_status');
+  });
+
+  test('estorno lancar → status reversed', async () => {
+    const f = fakeFetch({ 'POST /v1/revenue': { status: 201, body: { id: 'r2' } } });
+    const r = await cli(['estorno', 'lancar', '--plataforma', 'ml', '--mes', '2026-10', '--valor', 'R$ 30,00'], f.fetch);
+    expect(r.code).toBe(0);
+    expect(f.calls[0]!.body).toEqual({ platform: 'ml', month: '2026-10', amountCents: 3_000, status: 'reversed', source: 'manual', externalId: null });
+  });
+
+  test('valor inválido ou grátis → exit 2 sem chamar a API', async () => {
+    for (const valor of ['abc', 'grátis', 'R$ 0,00']) {
+      const f = fakeFetch({});
+      const r = await cli(['estorno', 'lancar', '--plataforma', 'ml', '--mes', '2026-10', '--valor', valor], f.fetch);
+      expect(r.code).toBe(2);
+      expect(f.calls).toEqual([]);
+    }
+  });
+
+  test('chave de esteira lançando receita: 403 da API → exit 2', async () => {
+    const f = fakeFetch({ 'POST /v1/revenue': { status: 403, body: { reason: 'admin_only' } } });
+    const r = await cli(['receita', 'lancar', '--plataforma', 'shopee', '--mes', '2026-10', '--valor', '10', '--status', 'pending'], f.fetch);
+    expect(r.code).toBe(2);
+    expect(r.json.reason).toBe('admin_only');
+  });
+
+  test('llm cota / autorizar / registrar', async () => {
+    const f = fakeFetch({
+      'GET /v1/llm/quota': { status: 200, body: { models: [] } },
+      'POST /v1/llm/authorize': { status: 200, body: { allowed: true } },
+      'POST /v1/llm/requests': { status: 201, body: { used: 2 } },
+    });
+    expect((await cli(['llm', 'cota'], f.fetch)).code).toBe(0);
+    expect((await cli(['llm', 'autorizar', '--agente', 'criativos', '--modelo', 'gemini-3.8-flash'], f.fetch)).code).toBe(0);
+    expect((await cli(['llm', 'registrar', '--agente', 'criativos', '--modelo', 'gemini-3.8-flash', '--qtd', '2', '--status', '503'], f.fetch)).code).toBe(0);
+    expect(f.calls[1]!.body).toEqual({ agent: 'criativos', model: 'gemini-3.8-flash' });
+    expect(f.calls[2]!.body).toEqual({ agent: 'criativos', model: 'gemini-3.8-flash', count: 2, status: 503 });
+  });
+
+  test('llm autorizar negado → exit 2', async () => {
+    const f = fakeFetch({ 'POST /v1/llm/authorize': { status: 200, body: { allowed: false, reason: 'daily_requests' } } });
+    const r = await cli(['llm', 'autorizar', '--agente', 'a', '--modelo', 'gemini-3.8-flash'], f.fetch);
+    expect(r.code).toBe(2);
+    expect(r.json).toEqual({ ok: false, allowed: false, reason: 'daily_requests' });
+  });
+
+  test('llm registrar: --qtd precisa ser inteiro ≥ 1', async () => {
+    for (const q of ['0', '1.5', 'x']) {
+      expect((await cli(['llm', 'registrar', '--agente', 'a', '--modelo', 'm', '--qtd', q], fakeFetch({}).fetch)).code).toBe(1);
+    }
+  });
+});

@@ -1,0 +1,41 @@
+import { sql } from 'drizzle-orm';
+import type { Db, Exec } from '../db/client.js';
+import { FLAG_KEYS, featureFlags } from '../db/schema.js';
+
+export type FlagKey = (typeof FLAG_KEYS)[number];
+export type Flags = Record<FlagKey, boolean>;
+
+export const DEFAULT_FLAGS: Readonly<Flags> = Object.freeze({
+  zero_mode: true,
+  v1: false,
+  v3: false,
+  openseo: false,
+  tiktok_shop: false,
+  esteira_ml: false,
+});
+
+export const isFlagKey = (k: string): k is FlagKey => (FLAG_KEYS as readonly string[]).includes(k);
+
+/** Padrões sobrepostos pelo banco: sem linha, vale o padrão (modo zero ligado = falha segura). */
+export async function getFlags(db: Exec): Promise<Flags> {
+  const rows = await db.select().from(featureFlags);
+  const flags: Flags = { ...DEFAULT_FLAGS };
+  for (const r of rows) flags[r.key] = r.enabled;
+  return flags;
+}
+
+export async function setFlag(db: Db, key: FlagKey, enabled: boolean): Promise<{ key: FlagKey; enabled: boolean }> {
+  await db
+    .insert(featureFlags)
+    .values({ key, enabled })
+    .onConflictDoUpdate({ target: featureFlags.key, set: { enabled, updatedAt: sql`now()` } });
+  return { key, enabled };
+}
+
+/** Recria as linhas padrão que faltarem (a migração 0001 já grava; usado depois de truncar nos testes). */
+export async function ensureDefaultFlags(db: Db): Promise<void> {
+  await db
+    .insert(featureFlags)
+    .values(FLAG_KEYS.map((key) => ({ key, enabled: DEFAULT_FLAGS[key] })))
+    .onConflictDoNothing();
+}

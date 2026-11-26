@@ -1,0 +1,14 @@
+{
+  "_comment": "Modelos do Gemini que a Fuçô pode chamar (P05). 'flash' = permitido no modo zero. 'aliases' aponta o nome pedido para o modelo que consome a cota (medido na P01, docs/integrations/gemini.md).",
+  "models": {
+    "gemini-3.8-flash": { "flash": true },
+    "gemini-3.6-flash": { "flash": true },
+    "gemini-3.5-flash-lite": { "flash": true },
+    "gemini-4-carbon": { "flash": false }
+  },
+  "aliases": {
+    "gemini-3.7-flash": "gemini-3.8-flash",
+    "gemini-flash-latest": "gemini-3.8-flash",
+    "gemini-3.5-flash": "gemini-3.6-flash"
+  }
+}

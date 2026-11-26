@@ -1,12 +1,19 @@
 import { loadConfig } from './config.js';
 import { createDb } from './db/client.js';
 import { runMigrations } from './db/migrate.js';
+import { loadLlmModels } from './llm/models.js';
 import { loadLinkRules } from './rules.js';
 import { buildServer } from './server.js';
 
 const config = loadConfig();
 const { db, sql } = createDb(config.DATABASE_URL);
-const app = buildServer({ db, adminKey: config.ADMIN_KEY, linkRules: loadLinkRules(config.LINK_RULES_PATH) });
+const app = buildServer({
+  db,
+  adminKey: config.ADMIN_KEY,
+  linkRules: loadLinkRules(config.LINK_RULES_PATH),
+  llmModels: loadLlmModels(config.LLM_MODELS_PATH),
+  llmDailyRequests: config.LLM_DAILY_REQUESTS,
+});
 
 if (!config.ADMIN_KEY) app.log.warn('ADMIN_KEY vazia: nenhuma chave de admin aceita');
 

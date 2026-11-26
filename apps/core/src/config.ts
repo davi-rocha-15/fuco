@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_LLM_MODELS_PATH } from './llm/models.js';
 import { DEFAULT_LINK_RULES_PATH } from './rules.js';
 
 const env = z.object({
@@ -9,6 +10,9 @@ const env = z.object({
     .transform((v) => (v === '' ? undefined : v))
     .refine((v) => v === undefined || v.length >= 32, 'ADMIN_KEY precisa de 32+ caracteres (openssl rand -hex 32)'),
   LINK_RULES_PATH: z.string().default(DEFAULT_LINK_RULES_PATH),
+  LLM_MODELS_PATH: z.string().default(DEFAULT_LLM_MODELS_PATH),
+  /** Limite de requisições de LLM por modelo e dia do Pacífico (medido na P01: 20). Bloqueia em 90%. */
+  LLM_DAILY_REQUESTS: z.coerce.number().int().min(1).default(20),
   PORT: z.coerce.number().int().default(8080),
   HOST: z.string().default('0.0.0.0'),
   MIGRATE_ON_START: z.enum(['true', 'false']).default('true'),

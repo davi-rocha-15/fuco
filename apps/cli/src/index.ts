@@ -33,6 +33,11 @@ const USAGE = `uso:
   fuco produto ver <id>
   fuco link gravar --produto <id> --link <url> --origem generated|manual [--fonte <url do produto>] [--plataforma shopee|ml|tiktok]
   fuco preco gravar --listing <id> --preco "R$ 1.299,90" [--preco-cheio "R$ 1.599,90"]
+  fuco orcamento ver
+  fuco flags ver | ligar <flag> | desligar <flag>                          (alterar: só admin)
+  fuco receita lancar --plataforma <p> --mes AAAA-MM --valor "R$ 12,34" --status pending|confirmed [--origem manual|api] [--id-externo <id>]
+  fuco estorno lancar --plataforma <p> --mes AAAA-MM --valor "R$ 12,34" [--origem manual|api] [--id-externo <id>]   (receita/estorno: só admin)
+  fuco llm cota | autorizar --agente <a> --modelo <m> | registrar --agente <a> --modelo <m> --qtd <n> [--status 503]
 ambiente: FUCO_URL, FUCO_KEY (opcional: FUCO_LINK_RULES)`;
 
 class Exit extends Error {
@@ -169,6 +174,87 @@ async function preco(api: Api, sub: string | undefined, args: string[]): Promise
   return api.call('PATCH', `/v1/listings/${encodeURIComponent(id)}/price`, { priceCents, originalPriceCents });
 }
 
+async function orcamento(api: Api, sub: string | undefined): Promise<unknown> {
+  if (sub !== 'ver') throw usage(`subcomando desconhecido: orcamento ${sub ?? ''}`);
+  return api.call('GET', '/v1/budget/today');
+}
+
+async function flags(api: Api, sub: string | undefined, args: string[]): Promise<unknown> {
+  if (sub === 'ver') return api.call('GET', '/v1/flags');
+  if (sub === 'ligar' || sub === 'desligar') {
+    const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
+    const key = positionals[0];
+    if (!key) throw usage(`falta a flag: fuco flags ${sub} <flag>`);
+    return api.call('PUT', `/v1/flags/${encodeURIComponent(key)}`, { enabled: sub === 'ligar' });
+  }
+  throw usage(`subcomando desconhecido: flags ${sub ?? ''}`);
+}
+
+const REVENUE_SOURCES = ['manual', 'api'] as const;
+
+/** Receita (`pending`/`confirmed`) ou estorno (`reversed`). Valor em formato brasileiro, sempre > 0. */
+async function lancamento(api: Api, kind: 'receita' | 'estorno', sub: string | undefined, args: string[]): Promise<unknown> {
+  if (sub !== 'lancar') throw usage(`subcomando desconhecido: ${kind} ${sub ?? ''}`);
+  const { values } = parseArgs({
+    args,
+    options: {
+      plataforma: { type: 'string' },
+      mes: { type: 'string' },
+      valor: { type: 'string' },
+      status: { type: 'string' },
+      origem: { type: 'string' },
+      'id-externo': { type: 'string' },
+    },
+  });
+  const platform = need(values.plataforma, 'plataforma');
+  if (!PLATFORMS.includes(platform as Platform)) throw usage(`plataforma inválida: ${platform}`);
+  const month = need(values.mes, 'mes');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw usage('use --mes AAAA-MM');
+  let status = 'reversed';
+  if (kind === 'receita') {
+    status = need(values.status, 'status');
+    if (status !== 'pending' && status !== 'confirmed') {
+      throw rule({ reason: 'invalid_status', message: 'receita: --status pending ou confirmed (estorno: fuco estorno lancar)' });
+    }
+  }
+  const source = values.origem ?? 'manual';
+  if (!REVENUE_SOURCES.includes(source as never)) throw usage('use --origem manual ou --origem api');
+  const amountCents = cents(need(values.valor, 'valor'), 'valor');
+  if (amountCents < 1) throw rule({ field: 'valor', reason: 'invalid_amount', message: 'o valor precisa ser maior que zero' });
+  return api.call('POST', '/v1/revenue', { platform, month, amountCents, status, source, externalId: values['id-externo'] ?? null });
+}
+
+async function llm(api: Api, sub: string | undefined, args: string[]): Promise<unknown> {
+  if (sub === 'cota') return api.call('GET', '/v1/llm/quota');
+  const { values } = parseArgs({
+    args,
+    options: { agente: { type: 'string' }, modelo: { type: 'string' }, qtd: { type: 'string' }, status: { type: 'string' } },
+  });
+  if (sub === 'autorizar') {
+    const r = (await api.call('POST', '/v1/llm/authorize', { agent: need(values.agente, 'agente'), model: need(values.modelo, 'modelo') })) as {
+      allowed: boolean;
+    };
+    if (!r.allowed) throw rule({ ...r });
+    return r;
+  }
+  if (sub === 'registrar') {
+    const agent = need(values.agente, 'agente');
+    const model = need(values.modelo, 'modelo');
+    const count = Number(need(values.qtd, 'qtd'));
+    if (!/^\d+$/.test(values.qtd ?? '') || !Number.isSafeInteger(count) || count < 1) throw usage('--qtd precisa ser inteiro ≥ 1');
+    const body: Record<string, unknown> = { agent, model, count };
+    if (values.status !== undefined) {
+      const st = Number(values.status);
+      if (!/^\d{3}$/.test(values.status)) throw usage('--status precisa ser um código HTTP (ex.: 503)');
+      body.status = st;
+    }
+    return api.call('POST', '/v1/llm/requests', body);
+  }
+  throw usage(`subcomando desconhecido: llm ${sub ?? ''}`);
+}
+
+const COMMANDS = ['produto', 'link', 'preco', 'orcamento', 'flags', 'receita', 'estorno', 'llm'];
+
 export async function run(argv: string[], deps: CliDeps): Promise<number> {
   const print = (o: unknown) => deps.stdout(`${JSON.stringify(o, null, 2)}\n`);
   try {
@@ -177,7 +263,7 @@ export async function run(argv: string[], deps: CliDeps): Promise<number> {
       deps.stderr(`${USAGE}\n`);
       return cmd === undefined ? 1 : 0;
     }
-    if (!['produto', 'link', 'preco'].includes(cmd)) throw usage(`comando desconhecido: ${cmd}`);
+    if (!COMMANDS.includes(cmd)) throw usage(`comando desconhecido: ${cmd}`);
 
     const base = deps.env.FUCO_URL;
     const key = deps.env.FUCO_KEY;
@@ -185,7 +271,19 @@ export async function run(argv: string[], deps: CliDeps): Promise<number> {
     const api = new Api(base, key, deps.fetch ?? globalThis.fetch);
 
     const out =
-      cmd === 'produto' ? await produto(api, sub, rest) : cmd === 'link' ? await link(api, deps, sub, rest) : await preco(api, sub, rest);
+      cmd === 'produto'
+        ? await produto(api, sub, rest)
+        : cmd === 'link'
+          ? await link(api, deps, sub, rest)
+          : cmd === 'preco'
+            ? await preco(api, sub, rest)
+            : cmd === 'orcamento'
+              ? await orcamento(api, sub)
+              : cmd === 'flags'
+                ? await flags(api, sub, rest)
+                : cmd === 'receita' || cmd === 'estorno'
+                  ? await lancamento(api, cmd, sub, rest)
+                  : await llm(api, sub, rest);
     print(out);
     return 0;
   } catch (err) {

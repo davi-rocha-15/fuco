@@ -10,6 +10,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -30,6 +31,10 @@ export const SCHEDULE_MODES = ['auto', 'semi'] as const;
 export const SCHEDULE_STATUSES = ['scheduled', 'paused', 'publishing', 'published', 'failed', 'cancelled'] as const;
 export const REVENUE_STATUSES = ['pending', 'confirmed', 'reversed'] as const;
 export const REVENUE_SOURCES = ['api', 'manual'] as const;
+/** Flags da Fase 1 (P05). Padrão: zero_mode ligado, o resto desligado. */
+export const FLAG_KEYS = ['zero_mode', 'v1', 'v3', 'openseo', 'tiktok_shop', 'esteira_ml'] as const;
+/** O que pode gastar reais (P05). `llm_paid` = LLM fora do plano gratuito. */
+export const SPEND_FEATURES = ['v1', 'v3', 'openseo', 'llm_paid'] as const;
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 const createdAt = () => ts('created_at').notNull().defaultNow();
@@ -303,18 +308,61 @@ export const spendLedger = pgTable(
     id: id(),
     month: date('month', { mode: 'string' }).notNull().references(() => budgetMonths.month),
     provider: text('provider').notNull(),
-    feature: text('feature').notNull(),
+    feature: text('feature', { enum: SPEND_FEATURES }).notNull(),
     amountCents: cents('amount_cents').notNull(),
+    /** Referência livre do gasto (job, pedido). */
+    ref: text('ref'),
     createdAt: createdAt(),
   },
-  (t) => [index('spend_ledger_month_idx').on(t.month), check('spend_ledger_amount_ck', sql`${t.amountCents} >= 0`)],
+  (t) => [
+    index('spend_ledger_month_idx').on(t.month),
+    check('spend_ledger_amount_ck', sql`${t.amountCents} >= 0`),
+    check('spend_ledger_feature_ck', oneOf(t.feature, SPEND_FEATURES)),
+  ],
 );
 
-export const featureFlags = pgTable('feature_flags', {
-  key: text('key').primaryKey(),
-  enabled: boolean('enabled').notNull().default(false),
-  updatedAt: ts('updated_at').notNull().defaultNow(),
-});
+export const featureFlags = pgTable(
+  'feature_flags',
+  {
+    key: text('key', { enum: FLAG_KEYS }).primaryKey(),
+    enabled: boolean('enabled').notNull().default(false),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [check('feature_flags_key_ck', oneOf(t.key, FLAG_KEYS))],
+);
+
+/** Contador de requisições de LLM por dia do Pacífico e modelo que consome a cota (P05). */
+export const llmUsage = pgTable(
+  'llm_usage',
+  {
+    /** Dia em America/Los_Angeles (a cota do Gemini zera à meia-noite de lá). */
+    day: date('day', { mode: 'string' }).notNull(),
+    quotaModel: text('quota_model').notNull(),
+    used: integer('used').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.quotaModel] }), check('llm_usage_used_ck', sql`${t.used} >= 0`)],
+);
+
+/** Auditoria de cada tentativa (autorizada pelo Core ou registrada depois, inclusive 503). */
+export const llmRequests = pgTable(
+  'llm_requests',
+  {
+    id: id(),
+    day: date('day', { mode: 'string' }).notNull(),
+    agent: text('agent').notNull(),
+    requestedModel: text('requested_model').notNull(),
+    quotaModel: text('quota_model').notNull(),
+    count: integer('count').notNull(),
+    kind: text('kind', { enum: ['authorized', 'recorded'] }).notNull(),
+    httpStatus: integer('http_status'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('llm_requests_day_idx').on(t.day, t.quotaModel),
+    check('llm_requests_count_ck', sql`${t.count} >= 1`),
+    check('llm_requests_kind_ck', sql`${t.kind} in ('authorized', 'recorded')`),
+  ],
+);
 
 export const conversations = pgTable(
   'conversations',
