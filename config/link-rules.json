@@ -1,0 +1,23 @@
+{
+  "shopee": {
+    "fonte": "Host e caminho: os 2 links reais do Davi (s.shopee.com.br/<código de 9 ou 10 letras e números>). productHosts: shopee.com.br (domínio da loja, citado pelo Davi no prompt da P03). Formato do generateShortLink: não verificado na API (P05b). Parâmetro de afiliado: não verificado (nenhum doc define; o link real é curto, sem query). www.shopee.com.br e shope.ee: não verificados.",
+    "affiliateHosts": ["s.shopee.com.br"],
+    "affiliatePathRegex": "^/[A-Za-z0-9]+$",
+    "productHosts": ["shopee.com.br"],
+    "requiredParams": []
+  },
+  "ml": {
+    "fonte": "Host e caminho: os 2 links reais do Davi (meli.la/<código de 7 letras e números>). productHosts: não verificado (nenhum doc em docs/integrations/ cobre o ML; fica para a doc do portal). Parâmetro de afiliado: não verificado.",
+    "affiliateHosts": ["meli.la"],
+    "affiliatePathRegex": "^/[A-Za-z0-9]+$",
+    "productHosts": [],
+    "requiredParams": []
+  },
+  "tiktok": {
+    "fonte": "Não verificado: docs/integrations/tiktok-shop.md ainda não existe. Recusa todos os links.",
+    "affiliateHosts": [],
+    "affiliatePathRegex": "^$",
+    "productHosts": [],
+    "requiredParams": []
+  }
+}
