@@ -34,12 +34,15 @@ export function makeWav(ms: number, sampleRate = 24000, seed = 1): Buffer {
   return Buffer.concat([h, data]);
 }
 
-type Behaviour = { wav: Buffer } | { status: number; body?: unknown } | 'down' | 'hang' | { garbage: true };
+type Timed = { wav: Buffer; words: { text: string; startMs: number; endMs: number }[]; timing: 'tts' | 'estimated' };
+type Behaviour = { wav: Buffer } | Timed | { status: number; body?: unknown } | 'down' | 'hang' | { garbage: true } | { badJson: true };
 interface Call {
   engine: string;
   voice: string;
   text: string;
   timeoutMs: number;
+  speed?: number;
+  timings?: boolean;
 }
 
 /** Servidor TTS falso: responde por engine; conta chamadas e quantas estavam ao mesmo tempo. */
@@ -65,6 +68,11 @@ function fakeTtsServer(by: Record<string, Behaviour | (() => Behaviour)>, delayM
       }
       if ('garbage' in b) return new Response(new Uint8Array(Buffer.from('isso não é wav')), { headers: { 'content-type': 'audio/wav' } });
       if ('status' in b) return Response.json(b.body ?? { error: 'synthesis_failed' }, { status: b.status });
+      if ('badJson' in b) return Response.json({ wav: 'não é base64', words: [], timing: 'tts' });
+      if ('words' in b) {
+        const t = b as Timed;
+        return Response.json({ wav: t.wav.toString('base64'), words: t.words, timing: t.timing });
+      }
       return new Response(new Uint8Array(b.wav), { headers: { 'content-type': 'audio/wav' } });
     } finally {
       inFlight--;
@@ -192,6 +200,43 @@ describe('synthesize', () => {
     expect(r.scriptWarnings).toEqual([]);
   });
 
+  test('tempo por palavra e ritmo ficam gravados em media (P10)', async () => {
+    const words = [
+      { text: 'Achadinho', startMs: 100, endMs: 600 },
+      { text: 'do', startMs: 625, endMs: 700 },
+      { text: 'dia!', startMs: 725, endMs: 1100 },
+    ];
+    const srv = fakeTtsServer({ kokoro: { wav: makeWav(1200), words, timing: 'tts' } });
+    const productId = await newProduct(ctx);
+    const r = await make(srv, { speed: 1.1 }).synthesize({ productId, text: 'Achadinho do dia!' });
+    expect(srv.calls[0]).toMatchObject({ speed: 1.1, timings: true });
+    expect(r).toMatchObject({ words, wordTiming: 'tts', speed: 1.1, durationMs: 1200 });
+    const [row] = await ctx.db.select().from(media).where(eq(media.id, r.mediaId));
+    expect(row).toMatchObject({ ttsEngine: 'kokoro', ttsVoice: 'pf_dora', ttsParams: { speed: 1.1 }, wordTimings: { source: 'tts', words } });
+  });
+
+  test('serviço antigo (só WAV): sem tempos, media com word_timings null', async () => {
+    const srv = fakeTtsServer({ kokoro: { wav: makeWav(800) } });
+    const productId = await newProduct(ctx);
+    const r = await make(srv).synthesize({ productId, text: 'Oi.' });
+    expect(r).toMatchObject({ words: null, wordTiming: null, speed: 1 });
+    const [row] = await ctx.db.select().from(media).where(eq(media.id, r.mediaId));
+    expect(row).toMatchObject({ ttsParams: { speed: 1 }, wordTimings: null });
+  });
+
+  test('JSON inválido do serviço conta como falha da engine (vai para a reserva)', async () => {
+    const srv = fakeTtsServer({ kokoro: { badJson: true }, piper: { wav: makeWav(900), words: [{ text: 'Oi.', startMs: 0, endMs: 900 }], timing: 'estimated' } });
+    const productId = await newProduct(ctx);
+    const r = await make(srv).synthesize({ productId, text: 'Oi.' });
+    expect(r).toMatchObject({ engine: 'piper', fallbackUsed: true, wordTiming: 'estimated' });
+    expect(logs).toContainEqual(expect.objectContaining({ type: 'tts.fallback', reason: 'invalid_wav' }));
+  });
+
+  test('ritmo fora da faixa é recusado na criação', () => {
+    const srv = fakeTtsServer({});
+    expect(() => make(srv, { speed: 2 })).toThrow(RangeError);
+  });
+
   test('o servidor recebe o texto já normalizado, a voz e o timeout', async () => {
     const srv = fakeTtsServer({ kokoro: { wav: makeWav(500) } });
     const productId = await newProduct(ctx);
@@ -202,6 +247,8 @@ describe('synthesize', () => {
         voice: 'pf_dora',
         text: 'De cento e vinte e nove reais e noventa centavos por setenta e nove reais e noventa centavos no Mercado Livre publi',
         timeoutMs: 60_000,
+        speed: 1,
+        timings: true,
       },
     ]);
     expect(r.spokenText).toBe(srv.calls[0]!.text);

@@ -43,6 +43,13 @@
       "when": 1795734648107,
       "tag": "0005_render_preview",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795736407811,
+      "tag": "0006_tts_params_words",
+      "breakpoints": true
     }
   ]
 }

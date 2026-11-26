@@ -53,6 +53,8 @@ const env = z.object({
       }
     }),
   TTS_TIMEOUT_MS: z.coerce.number().int().min(1000).default(60_000),
+  /** Ritmo da voz (P10): 1 = padrão. Kokoro `speed`; Piper `length_scale` = 1/speed. */
+  TTS_SPEED: z.coerce.number().min(0.7).max(1.4).default(1),
   TTS_PRONUNCIA_PATH: z.string().default(DEFAULT_PRONUNCIA_PATH),
   TTS_ROTEIRO_PATH: z.string().default(DEFAULT_ROTEIRO_PATH),
   PORT: z.coerce.number().int().default(8080),

@@ -69,6 +69,7 @@ services:
       TTS_PRIMARY: ${TTS_PRIMARY:-kokoro:pf_dora}
       TTS_FALLBACK: ${TTS_FALLBACK-piper:pt_BR-cadu-medium}
       TTS_TIMEOUT_MS: ${TTS_TIMEOUT_MS:-60000}
+      TTS_SPEED: ${TTS_SPEED:-1}
     volumes:
       - ${MEDIA_ROOT:?defina MEDIA_ROOT}:/midia
     ports:

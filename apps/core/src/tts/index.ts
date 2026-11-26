@@ -10,12 +10,16 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { media, products } from '../db/schema.js';
 import { isUniqueViolation } from '../errors.js';
-import { ENGINES, TtsEngineError, type EngineName, type EngineSpec, type TtsClient, type TtsEngineErrorReason } from './client.js';
+import { ENGINES, TtsEngineError, type EngineName, type EngineSpec, type TimingSource, type TtsClient, type TtsEngineErrorReason, type WordTiming } from './client.js';
 import { normalizeForSpeech, type Pronuncia } from './normalize.js';
 import { prepareSpokenScript, type RoteiroRules, type RoteiroWarning } from './roteiro.js';
 import { parseWav, WavError } from './wav.js';
 
-export { ENGINES, type EngineName, type EngineSpec } from './client.js';
+export { ENGINES, type EngineName, type EngineSpec, type TimingSource, type WordTiming } from './client.js';
+
+/** Faixa de ritmo aceita pelo serviço (infra/tts/server.py). */
+export const MIN_SPEED = 0.7;
+export const MAX_SPEED = 1.4;
 
 /** Limite de caracteres por síntese (P01: ~78 palavras ≈ 23 s de áudio; 5000 dá folga para qualquer roteiro). */
 export const MAX_TEXT_CHARS = 5000;
@@ -63,6 +67,8 @@ export interface TtsDeps {
   /** null = sem reserva. */
   fallback: EngineSpec | null;
   timeoutMs?: number;
+  /** Ritmo da voz (P10): 1 = padrão da engine. Vale para principal e reserva. */
+  speed?: number;
   pronuncia: Pronuncia;
   /** Regras do roteiro falado (P10), aplicadas antes da normalização. Sem regras, o texto vai como veio. */
   roteiro?: RoteiroRules;
@@ -85,6 +91,10 @@ export interface SynthesizeResult {
   engine: EngineName;
   voice: string;
   fallbackUsed: boolean;
+  speed: number;
+  /** Tempo por palavra (palavras do texto falado). null = o serviço não mandou. */
+  words: WordTiming[] | null;
+  wordTiming: TimingSource | null;
   /** Texto que foi de fato falado (depois do roteiro falado e da normalização). */
   spokenText: string;
   /** O que as regras do roteiro falado não conseguiram arrumar (frase longa, sigla solta...). */
@@ -117,6 +127,8 @@ async function writeAtomic(abs: string, dir: string, bytes: Buffer): Promise<voi
 
 export function createTts(deps: TtsDeps): Tts {
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const speed = deps.speed ?? 1;
+  if (!(speed >= MIN_SPEED && speed <= MAX_SPEED)) throw new RangeError(`ritmo do TTS fora de ${MIN_SPEED}..${MAX_SPEED}: ${speed}`);
   const log = deps.log ?? (() => {});
   // Fila: cada síntese espera a anterior terminar (com sucesso ou não).
   let tail: Promise<unknown> = Promise.resolve();
@@ -126,10 +138,11 @@ export function createTts(deps: TtsDeps): Tts {
     return run;
   };
 
-  async function tryEngine(spec: EngineSpec, text: string): Promise<{ wav: Buffer; durationMs: number }> {
-    const wav = await deps.client.synthesize({ ...spec, text, timeoutMs });
+  type Got = { wav: Buffer; durationMs: number; words: WordTiming[] | null; timing: TimingSource | null };
+  async function tryEngine(spec: EngineSpec, text: string): Promise<Got> {
+    const { wav, words, timing } = await deps.client.synthesize({ ...spec, text, timeoutMs, speed });
     try {
-      return { wav, durationMs: parseWav(wav).durationMs };
+      return { wav, durationMs: parseWav(wav).durationMs, words, timing };
     } catch (err) {
       if (err instanceof WavError) throw new TtsEngineError('invalid_wav', err.message);
       throw err;
@@ -141,7 +154,7 @@ export function createTts(deps: TtsDeps): Tts {
     const primary: EngineSpec = input.voice ? { engine: deps.primary.engine, voice: input.voice } : deps.primary;
     const chain = deps.fallback ? [primary, deps.fallback] : [primary];
     const attempts: { engine: string; reason: TtsEngineErrorReason; status?: number }[] = [];
-    let got: { spec: EngineSpec; wav: Buffer; durationMs: number } | null = null;
+    let got: ({ spec: EngineSpec } & Got) | null = null;
     const t0 = Date.now();
     for (const [i, spec] of chain.entries()) {
       const ti = Date.now();
@@ -185,6 +198,9 @@ export function createTts(deps: TtsDeps): Tts {
       engine: got.spec.engine,
       voice: got.spec.voice,
       fallbackUsed,
+      speed,
+      words: got.words,
+      wordTiming: got.timing,
       spokenText,
       scriptWarnings,
     });
@@ -206,6 +222,8 @@ export function createTts(deps: TtsDeps): Tts {
             sizeBytes: got.wav.length,
             ttsEngine: got.spec.engine,
             ttsVoice: got.spec.voice,
+            ttsParams: { speed },
+            wordTimings: got.words && got.timing ? { source: got.timing, words: got.words } : null,
             durationMs: got.durationMs,
           })
           .returning({ id: media.id });

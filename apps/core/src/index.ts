@@ -42,11 +42,12 @@ tts = createTts({
   primary: config.TTS_PRIMARY,
   fallback: config.TTS_FALLBACK,
   timeoutMs: config.TTS_TIMEOUT_MS,
+  speed: config.TTS_SPEED,
   pronuncia: loadPronuncia(config.TTS_PRONUNCIA_PATH),
   roteiro: loadRoteiroRules(config.TTS_ROTEIRO_PATH),
   log: ttsLog,
 });
-app.log.info({ primary: config.TTS_PRIMARY, fallback: config.TTS_FALLBACK }, 'tts configurado');
+app.log.info({ primary: config.TTS_PRIMARY, fallback: config.TTS_FALLBACK, speed: config.TTS_SPEED }, 'tts configurado');
 
 shopeeLog = (e) => (e.type === 'shopee.retry' ? app.log.warn({ shopee: e }, e.type) : app.log.debug({ shopee: e }, e.type));
 if (!shopee) app.log.warn('SHOPEE_APP_ID/SHOPEE_SECRET vazias: adaptador da Shopee desligado');

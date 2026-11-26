@@ -149,6 +149,10 @@ export const media = pgTable(
     /** Narração (P08): engine e voz que de fato falaram (a reserva, se a principal falhou) e a duração. */
     ttsEngine: text('tts_engine'),
     ttsVoice: text('tts_voice'),
+    /** Parâmetros da síntese (P10), ex. {"speed": 1}. */
+    ttsParams: jsonb('tts_params').$type<{ speed: number }>(),
+    /** Tempo por palavra da narração (P10): legenda com destaque da palavra atual. */
+    wordTimings: jsonb('word_timings').$type<{ source: 'tts' | 'estimated'; words: { text: string; startMs: number; endMs: number }[] }>(),
     durationMs: integer('duration_ms'),
     createdAt: createdAt(),
     deletedAt: ts('deleted_at'),
