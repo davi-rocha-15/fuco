@@ -15,10 +15,10 @@ RUN pnpm --filter "@fuco/core..." build \
 
 FROM node:22.23.4-alpine
 RUN apk add --no-cache tzdata
-ENV NODE_ENV=production TZ=America/Bahia LINK_RULES_PATH=/app/config/link-rules.json LLM_MODELS_PATH=/app/config/llm-models.json CATEGORIAS_PATH=/app/config/categorias.json MEDIA_RULES_PATH=/app/config/media.json TTS_PRONUNCIA_PATH=/app/config/tts-pronuncia.json
+ENV NODE_ENV=production TZ=America/Bahia LINK_RULES_PATH=/app/config/link-rules.json LLM_MODELS_PATH=/app/config/llm-models.json CATEGORIAS_PATH=/app/config/categorias.json MEDIA_RULES_PATH=/app/config/media.json TTS_PRONUNCIA_PATH=/app/config/tts-pronuncia.json TTS_ROTEIRO_PATH=/app/config/roteiro-falado.json
 WORKDIR /app
 COPY --from=build --chown=node:node /out ./
-COPY --chown=node:node config/link-rules.json config/llm-models.json config/categorias.json config/media.json config/tts-pronuncia.json config/
+COPY --chown=node:node config/link-rules.json config/llm-models.json config/categorias.json config/media.json config/tts-pronuncia.json config/roteiro-falado.json config/
 USER node
 EXPOSE 8080
 CMD ["node", "dist/index.js"]

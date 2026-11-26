@@ -8,6 +8,7 @@ import { media } from '../src/db/schema.js';
 import { createTtsHttpClient, TtsEngineError } from '../src/tts/client.js';
 import { createTts, parseEngineSpec, TtsError, type Tts, type TtsLogEvent } from '../src/tts/index.js';
 import { loadPronuncia } from '../src/tts/normalize.js';
+import { loadRoteiroRules } from '../src/tts/roteiro.js';
 import { parseWav } from '../src/tts/wav.js';
 import { newProduct, setupTestApp, type TestCtx } from './support/app.js';
 
@@ -181,6 +182,14 @@ describe('synthesize', () => {
     });
     // Sem temporários sobrando.
     expect(await readdir(join(root, 'produtos', productId, 'audio'))).toEqual([`${sha}.wav`]);
+  });
+
+  test('com regras do roteiro falado: unidade por extenso e preço no fim antes da normalização', async () => {
+    const srv = fakeTtsServer({ kokoro: { wav: makeWav(500) } });
+    const productId = await newProduct(ctx);
+    const r = await make(srv, { roteiro: loadRoteiroRules() }).synthesize({ productId, text: 'Vidro de 100ml. Tá por R$ 10,99 na Shopee.' });
+    expect(srv.calls[0]!.text).toBe('Vidro de cem mililitros. Na Shopee, tá por dez reais e noventa e nove centavos.');
+    expect(r.scriptWarnings).toEqual([]);
   });
 
   test('o servidor recebe o texto já normalizado, a voz e o timeout', async () => {

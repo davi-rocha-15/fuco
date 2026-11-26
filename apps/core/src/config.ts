@@ -5,6 +5,7 @@ import { DEFAULT_LLM_MODELS_PATH } from './llm/models.js';
 import { DEFAULT_LINK_RULES_PATH } from './rules.js';
 import { parseEngineSpec } from './tts/index.js';
 import { DEFAULT_PRONUNCIA_PATH } from './tts/normalize.js';
+import { DEFAULT_ROTEIRO_PATH } from './tts/roteiro.js';
 
 const optionalSecret = z
   .string()
@@ -53,6 +54,7 @@ const env = z.object({
     }),
   TTS_TIMEOUT_MS: z.coerce.number().int().min(1000).default(60_000),
   TTS_PRONUNCIA_PATH: z.string().default(DEFAULT_PRONUNCIA_PATH),
+  TTS_ROTEIRO_PATH: z.string().default(DEFAULT_ROTEIRO_PATH),
   PORT: z.coerce.number().int().default(8080),
   HOST: z.string().default('0.0.0.0'),
   MIGRATE_ON_START: z.enum(['true', 'false']).default('true'),

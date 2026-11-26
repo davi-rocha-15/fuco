@@ -12,6 +12,7 @@ import { media, products } from '../db/schema.js';
 import { isUniqueViolation } from '../errors.js';
 import { ENGINES, TtsEngineError, type EngineName, type EngineSpec, type TtsClient, type TtsEngineErrorReason } from './client.js';
 import { normalizeForSpeech, type Pronuncia } from './normalize.js';
+import { prepareSpokenScript, type RoteiroRules, type RoteiroWarning } from './roteiro.js';
 import { parseWav, WavError } from './wav.js';
 
 export { ENGINES, type EngineName, type EngineSpec } from './client.js';
@@ -63,6 +64,8 @@ export interface TtsDeps {
   fallback: EngineSpec | null;
   timeoutMs?: number;
   pronuncia: Pronuncia;
+  /** Regras do roteiro falado (P10), aplicadas antes da normalização. Sem regras, o texto vai como veio. */
+  roteiro?: RoteiroRules;
   log?: (e: TtsLogEvent) => void;
 }
 
@@ -82,8 +85,10 @@ export interface SynthesizeResult {
   engine: EngineName;
   voice: string;
   fallbackUsed: boolean;
-  /** Texto que foi de fato falado (depois da normalização). */
+  /** Texto que foi de fato falado (depois do roteiro falado e da normalização). */
   spokenText: string;
+  /** O que as regras do roteiro falado não conseguiram arrumar (frase longa, sigla solta...). */
+  scriptWarnings: RoteiroWarning[];
 }
 
 export interface Tts {
@@ -131,7 +136,7 @@ export function createTts(deps: TtsDeps): Tts {
     }
   }
 
-  async function run(input: SynthesizeInput, spokenText: string): Promise<SynthesizeResult> {
+  async function run(input: SynthesizeInput, spokenText: string, scriptWarnings: RoteiroWarning[]): Promise<SynthesizeResult> {
     const { productId } = input;
     const primary: EngineSpec = input.voice ? { engine: deps.primary.engine, voice: input.voice } : deps.primary;
     const chain = deps.fallback ? [primary, deps.fallback] : [primary];
@@ -181,6 +186,7 @@ export function createTts(deps: TtsDeps): Tts {
       voice: got.spec.voice,
       fallbackUsed,
       spokenText,
+      scriptWarnings,
     });
     const live = and(eq(media.productId, productId), isNull(media.deletedAt), eq(media.sha256, sha256));
     const findExisting = async () => (await deps.db.select({ id: media.id }).from(media).where(live))[0];
@@ -229,7 +235,8 @@ export function createTts(deps: TtsDeps): Tts {
     },
     async synthesize(input) {
       // Checagens baratas antes de entrar na fila.
-      const spokenText = normalizeForSpeech(input.text ?? '', deps.pronuncia);
+      const script = deps.roteiro ? prepareSpokenScript(input.text ?? '', deps.roteiro) : { text: input.text ?? '', warnings: [] };
+      const spokenText = normalizeForSpeech(script.text, deps.pronuncia);
       if (!spokenText) throw new TtsError('empty_text');
       if (spokenText.length > MAX_TEXT_CHARS) throw new TtsError('text_too_long', `${spokenText.length} > ${MAX_TEXT_CHARS}`);
       if (input.voice !== undefined && !VOICE_RE.test(input.voice)) throw new RangeError('voz inválida');
@@ -237,7 +244,7 @@ export function createTts(deps: TtsDeps): Tts {
       if (!UUID.test(input.productId)) throw new TtsError('product_not_found');
       const [p] = await deps.db.select({ id: products.id }).from(products).where(eq(products.id, input.productId));
       if (!p) throw new TtsError('product_not_found');
-      return enqueue(() => run(input, spokenText));
+      return enqueue(() => run(input, spokenText, script.warnings));
     },
   };
 }

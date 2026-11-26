@@ -10,6 +10,7 @@ import { buildServer } from './server.js';
 import { createTtsHttpClient } from './tts/client.js';
 import { createTts, type Tts, type TtsLogEvent } from './tts/index.js';
 import { loadPronuncia } from './tts/normalize.js';
+import { loadRoteiroRules } from './tts/roteiro.js';
 
 const config = loadConfig();
 const { db, sql } = createDb(config.DATABASE_URL);
@@ -42,6 +43,7 @@ tts = createTts({
   fallback: config.TTS_FALLBACK,
   timeoutMs: config.TTS_TIMEOUT_MS,
   pronuncia: loadPronuncia(config.TTS_PRONUNCIA_PATH),
+  roteiro: loadRoteiroRules(config.TTS_ROTEIRO_PATH),
   log: ttsLog,
 });
 app.log.info({ primary: config.TTS_PRIMARY, fallback: config.TTS_FALLBACK }, 'tts configurado');
