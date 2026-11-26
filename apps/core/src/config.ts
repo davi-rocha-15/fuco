@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DEFAULT_CATEGORIAS_PATH } from './integrations/shopee/categorias.js';
+import { DEFAULT_MEDIA_RULES_PATH } from './extract/media.js';
 import { DEFAULT_LLM_MODELS_PATH } from './llm/models.js';
 import { DEFAULT_LINK_RULES_PATH } from './rules.js';
 
@@ -18,6 +19,9 @@ const env = z.object({
   LINK_RULES_PATH: z.string().default(DEFAULT_LINK_RULES_PATH),
   LLM_MODELS_PATH: z.string().default(DEFAULT_LLM_MODELS_PATH),
   CATEGORIAS_PATH: z.string().default(DEFAULT_CATEGORIAS_PATH),
+  /** Disco de mídia (no container: /midia) e regras de download (P07). */
+  MEDIA_ROOT: z.string().min(1).default('/midia'),
+  MEDIA_RULES_PATH: z.string().default(DEFAULT_MEDIA_RULES_PATH),
   /** Shopee Affiliate Open API (P05b/P06). Vazias = adaptador desligado (rotas /v1/shopee → 503). */
   SHOPEE_APP_ID: optionalSecret,
   SHOPEE_SECRET: optionalSecret,

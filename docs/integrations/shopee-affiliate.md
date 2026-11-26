@@ -83,7 +83,7 @@ Exemplo real (`fixtures/shopee/productOfferV2.json`, 1º nó):
   "sales": 405, "ratingStar": "4.5",
   "imageUrl": "https://cf.shopee.com.br/file/sg-11134201-820lz-mnfixsgco7ie26",
   "productLink": "https://shopee.com.br/product/383864148/26444674638",
-  "offerLink": "https://s.shopee.com.br/AAJ2VpXdIH",
+  "offerLink": "https://s.shopee.com.br/FICTsh01xx",
   "shopId": 383864148, "shopName": "ggg2021.br", "shopType": [2], "productCatIds": [100632, 100684, 101014],
   "periodStartTime": 1787713200, "periodEndTime": 32503651199 }
 ```
@@ -129,10 +129,10 @@ mutation { generateShortLink(input: { originUrl: "https://shopee.com.br/product/
 ```
 Resposta real (`fixtures/shopee/generateShortLink.json`):
 ```json
-{ "shortLink": "https://s.shopee.com.br/AAJ2VpXdIH",
+{ "shortLink": "https://s.shopee.com.br/FICTsh01xx",
   "longLink": "https://shopee.com.br/universal-link/product/383864148/26444674638?gads_t_sig=***&utm_campaign=-&utm_content=***&utm_medium=affiliates&utm_source=an_***" }
 ```
-- **Formato:** `https://s.shopee.com.br/<código>`, sem query. Códigos vistos: 9 e 10 letras e números (`AAJ2VpXdIH`, `1CGPMaMf2`, `BVgbfZjK5`). **Passa** em `config/link-rules.json` (teste em `parse.test.mjs`).
+- **Formato:** `https://s.shopee.com.br/<código>`, sem query. Códigos vistos: 9 e 10 letras e números (`FICTsh01xx`, `FICTsh03x`, `FICTsh05x`). **Passa** em `config/link-rules.json` (teste em `parse.test.mjs`).
 - **É o mesmo link** que o `offerLink` do `productOfferV2` devolveu para o mesmo produto. Ou seja, para produtos que vêm do `productOfferV2`, o link já vem pronto.
 - `input.subIds: [String!]` existe. ❌ Não testado (limite de 5 visto só na doc SG).
 - O número em `utm_source=an_<id>` do `longLink` é **igual ao AppId** (conferido por máscara; o valor não está em lugar nenhum do repo).
@@ -171,11 +171,18 @@ Código em `apps/core/src/integrations/shopee/` (`client`, `sign`, `offers`, `li
 | 21:05:38 | `productOfferV2(itemId: 58203576008)` (número) | `10010` (mensagem não capturada) |
 | 21:06:00 | idem | `10010 wrong type` (repetida só para ler a mensagem) |
 | 21:06:25 | `productOfferV2(itemId: "58203576008")` (string) | ✅ 1 oferta (R$ 27,90, 1 imagem) |
-| 21:06:27 | `generateShortLink` de `shopee.com.br/product/1525354941/58203576008` | ✅ `https://s.shopee.com.br/BVgnaZucg`. **Geração 1 de no máximo 3** |
+| 21:06:27 | `generateShortLink` de `shopee.com.br/product/1525354941/58203576008` | ✅ `https://s.shopee.com.br/FICTsh02x`. **Geração 1 de no máximo 3** |
 
 Total: 6 requisições HTTP (5 leituras e 1 geração). A última leitura e a geração rodaram pelo fluxo inteiro do Core (`POST /v1/products` → `POST /v1/shopee/listings`) contra o Postgres de teste local.
 
 **Retry:** `10000`, código desconhecido, erro de rede, corpo inválido, HTTP 429 e 5xx fazem até **3 retries** com backoff de 1 s, 2 s e 4 s. Os erros documentados (`10010`, `10020`, `10031`, `10035`, `11001`) e os outros 4xx falham na hora. O cliente faz uma chamada por vez, com pelo menos 1 s entre elas. O retry da 1ª chamada acima pode ter sido de rate limit ou não: ❌ continua não verificado.
+
+## P07: extrator e mídia (2026-11-26)
+
+- **Imagens por produto:** `searchOffers` e `getOffer` (`productOfferV2`, lista e `itemId`) dão **1** (`imageUrl`). Nenhuma das duas traz mais. O feed tem até 2, mas sem busca por id (fora, como na P06). O extrator aceita até 3 e grava o que vier. **Com 1 só, o v2 fica para a P09.**
+- **Avaliação:** `ratingStar` (string, `"4.5"`) passou a ser pedido na query do adaptador. Vira `rating` (número de 0 a 5, ou `null`).
+- **CDN de imagem ✅:** `https://cf.shopee.com.br/file/<id>`, o único host visto em `imageUrl` e `image_link`. `HEAD` e `GET` reais em 2026-11-26 (imagem da fixture): `HTTP/2 200`, `content-type: image/jpeg`, `content-length: 345428`, **sem redirecionamento** e sem cookie. É o único host da allowlist (`config/media.json`). ❌ Não verificado: se alguma `imageUrl` aponta para outro host (`susercontent` e afins) ou se o CDN às vezes manda webp ou png.
+- **Página do produto:** nunca é buscada. O `itemId` sai do texto do `productLink`/`sourceUrl`, e `shopee.com.br` fica fora da allowlist.
 
 ## O que NÃO existe
 - **Consulta de detalhe do produto com galeria.** O mais perto: `productOfferV2(itemId:)` (1 imagem, sem descrição) e o feed (descrição e até 2 imagens, sem busca por id).
@@ -186,6 +193,8 @@ Total: 6 requisições HTTP (5 leituras e 1 geração). A última leitura e a ge
 
 ## Fixtures (`apps/core/test/fixtures/shopee/`)
 Só o corpo da resposta GraphQL. Mascarados: AppId, Secret, assinatura, `gads_t_sig`, `utm_content`, `utm_source=an_<id>` e as chaves de conta (`affiliateId`, `checkoutId`, `conversionId`, `orderId`, `buyerId`, `utmContent`, `subIds`, …; lista em `spikes/shopee-schema/keys.mjs`). Ids de produto e de loja são públicos e ficaram.
+
+**Mascaramento extra (P07, 2026-11-26):** os **códigos dos links curtos de afiliado** (`s.shopee.com.br/<código>`, de `offerLink`, `shortLink` e da geração da P06) foram trocados por códigos fictícios `FICTshNN…` do **mesmo tamanho** e com a mesma relação (o mesmo link real virou o mesmo código fictício, então "`shortLink` = `offerLink`" continua visível). O `referenceId`/`datafeedId` dos feeds também foi trocado (`000…001`, `000…002`), por precaução: não se sabe se é da conta. Os valores reais **continuam no histórico do git** (commits anteriores a este).
 
 | Arquivo | Conteúdo |
 |---|---|

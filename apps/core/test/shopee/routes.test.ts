@@ -98,7 +98,7 @@ describe('POST /v1/shopee/listings (link gerado só para produto que o Core pedi
       productId,
       platform: 'shopee',
       sourceUrl: 'https://shopee.com.br/product/383864148/26444674638',
-      affiliateUrl: 'https://s.shopee.com.br/AAJ2VpXdIH',
+      affiliateUrl: 'https://s.shopee.com.br/FICTsh01xx',
       linkSource: 'generated',
       priceCents: 950,
       originalPriceCents: null,

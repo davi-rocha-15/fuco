@@ -19,7 +19,7 @@ describe('generateShortLink', () => {
   test('devolve o link real da fixture, que passa em validateAffiliateLink', async () => {
     const { c, f } = setup([{ body: fixture('generateShortLink') }]);
     const link = await generateShortLink(c, URL_PRODUTO, RULES);
-    expect(link).toBe('https://s.shopee.com.br/AAJ2VpXdIH');
+    expect(link).toBe('https://s.shopee.com.br/FICTsh01xx');
     expect(validateAffiliateLink('shopee', link, RULES)).toEqual({ ok: true, url: link });
     // mesma forma da chamada verificada na P05b; só pede shortLink (o longLink carrega o id da conta)
     expect(f.sent[0]!.json).toEqual({
@@ -32,7 +32,7 @@ describe('generateShortLink', () => {
     ['https://evil.com/product/1/2'],
     ['https://shopee.com.br/product/1/2?x=1'],
     ['https://shopee.com.br/product/1/2"){x}'],
-    ['https://s.shopee.com.br/AAJ2VpXdIH'],
+    ['https://s.shopee.com.br/FICTsh01xx'],
     ['https://shopee.com.br/Health-cat.11059981'],
   ])('só aceita URL de produto da Shopee (%s), sem chamar a API', async (url) => {
     const { c, f } = setup([]);
@@ -42,7 +42,7 @@ describe('generateShortLink', () => {
 
   test.each([
     ['link de outro host', 'https://bit.ly/abc', 'third_party_shortener'],
-    ['link sem https', 'http://s.shopee.com.br/AAJ2VpXdIH', 'not_https'],
+    ['link sem https', 'http://s.shopee.com.br/FICTsh01xx', 'not_https'],
     ['URL do produto', URL_PRODUTO, 'product_url_not_affiliate'],
   ])('%s gerado pela API é recusado pelo validateAffiliateLink', async (_n, link, reason) => {
     const { c } = setup([{ body: short(link) }]);

@@ -15,6 +15,13 @@
       "when": 1795667723877,
       "tag": "0001_budget_flags_llm",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795727827309,
+      "tag": "0002_extract_media",
+      "breakpoints": true
     }
   ]
 }

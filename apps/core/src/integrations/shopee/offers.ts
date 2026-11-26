@@ -14,7 +14,10 @@ export interface Offer {
   productUrl: string;
   /** Link de afiliado que já vem na oferta. O listing usa o generateShortLink, não este. */
   offerLink: string;
-  sales: number;
+  /** Vendas como a API devolve; null se não vier (para ordenar, conta como 0). */
+  sales: number | null;
+  /** ratingStar da API (0 a 5, string decimal "4.5"). null se não vier ou vier em formato estranho. */
+  rating: number | null;
   /** commissionRate em pontos-base ("0.11" = 1100). */
   commissionRateBp: number;
   productCatIds: number[];
@@ -50,8 +53,17 @@ export function rateToBp(s: string | null | undefined): number | null {
   return Math.round(Number(`${m[1]}.${m[2] ?? '0'}`) * 10_000);
 }
 
+/** ratingStar "4.5" → 4.5 (0 a 5, até 2 casas). Qualquer outra coisa → null. */
+export function parseRating(s: string | null | undefined): number | null {
+  if (typeof s !== 'string') return null;
+  const m = /^(\d)(?:\.(\d{1,2}))?$/.exec(s.trim());
+  if (!m) return null;
+  const r = Number(`${m[1]}.${m[2] ?? '0'}`);
+  return r <= 5 ? r : null;
+}
+
 const FIELDS =
-  'itemId productName price priceDiscountRate commissionRate sales imageUrl productLink offerLink shopId productCatIds';
+  'itemId productName price priceDiscountRate commissionRate sales ratingStar imageUrl productLink offerLink shopId productCatIds';
 
 const PRODUCT_URL = /^https:\/\/shopee\.com\.br\/product\/(\d+)\/(\d+)$/;
 const OFFER_LINK = /^https:\/\/s\.shopee\.com\.br\/[A-Za-z0-9]+$/;
@@ -85,6 +97,7 @@ interface RawNode {
   priceDiscountRate?: unknown;
   commissionRate?: unknown;
   sales?: unknown;
+  ratingStar?: unknown;
   imageUrl?: unknown;
   productLink?: unknown;
   offerLink?: unknown;
@@ -121,7 +134,8 @@ export function toOffer(n: RawNode): Offer | null {
     imageUrls: image.slice(0, 3),
     productUrl,
     offerLink,
-    sales: typeof n.sales === 'number' && Number.isSafeInteger(n.sales) && n.sales >= 0 ? n.sales : 0,
+    sales: typeof n.sales === 'number' && Number.isSafeInteger(n.sales) && n.sales >= 0 ? n.sales : null,
+    rating: parseRating(typeof n.ratingStar === 'string' ? n.ratingStar : null),
     commissionRateBp,
     productCatIds: Array.isArray(n.productCatIds) ? n.productCatIds.filter((x): x is number => Number.isSafeInteger(x)) : [],
   };
@@ -130,7 +144,8 @@ export function toOffer(n: RawNode): Offer | null {
 function compare(sortBy: SortBy) {
   return (a: Offer, b: Offer) => {
     const [p, s] = sortBy === 'sales' ? (['sales', 'commissionRateBp'] as const) : (['commissionRateBp', 'sales'] as const);
-    return b[p] - a[p] || b[s] - a[s] || (a.itemId < b.itemId ? -1 : a.itemId > b.itemId ? 1 : 0);
+    const v = (o: Offer, k: typeof p) => o[k] ?? 0;
+    return v(b, p) - v(a, p) || v(b, s) - v(a, s) || (a.itemId < b.itemId ? -1 : a.itemId > b.itemId ? 1 : 0);
   };
 }
 
