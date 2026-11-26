@@ -83,7 +83,7 @@ Exemplo real (`fixtures/shopee/productOfferV2.json`, 1º nó):
   "sales": 405, "ratingStar": "4.5",
   "imageUrl": "https://cf.shopee.com.br/file/sg-11134201-820lz-mnfixsgco7ie26",
   "productLink": "https://shopee.com.br/product/383864148/26444674638",
-  "offerLink": "https://s.shopee.com.br/AAJ2VpXdIH",
+  "offerLink": "https://s.shopee.com.br/FICTsh01xx",
   "shopId": 383864148, "shopName": "ggg2021.br", "shopType": [2], "productCatIds": [100632, 100684, 101014],
   "periodStartTime": 1787713200, "periodEndTime": 32503651199 }
 ```
@@ -129,10 +129,10 @@ mutation { generateShortLink(input: { originUrl: "https://shopee.com.br/product/
 ```
 Resposta real (`fixtures/shopee/generateShortLink.json`):
 ```json
-{ "shortLink": "https://s.shopee.com.br/AAJ2VpXdIH",
+{ "shortLink": "https://s.shopee.com.br/FICTsh01xx",
   "longLink": "https://shopee.com.br/universal-link/product/383864148/26444674638?gads_t_sig=***&utm_campaign=-&utm_content=***&utm_medium=affiliates&utm_source=an_***" }
 ```
-- **Formato:** `https://s.shopee.com.br/<código>`, sem query. Códigos vistos: 9 e 10 letras e números (`AAJ2VpXdIH`, `1CGPMaMf2`, `BVgbfZjK5`). **Passa** em `config/link-rules.json` (teste em `parse.test.mjs`).
+- **Formato:** `https://s.shopee.com.br/<código>`, sem query. Códigos vistos: 9 e 10 letras e números (`FICTsh01xx`, `FICTsh03x`, `FICTsh05x`). **Passa** em `config/link-rules.json` (teste em `parse.test.mjs`).
 - **É o mesmo link** que o `offerLink` do `productOfferV2` devolveu para o mesmo produto. Ou seja, para produtos que vêm do `productOfferV2`, o link já vem pronto.
 - `input.subIds: [String!]` existe. ❌ Não testado (limite de 5 visto só na doc SG).
 - O número em `utm_source=an_<id>` do `longLink` é **igual ao AppId** (conferido por máscara; o valor não está em lugar nenhum do repo).
@@ -171,7 +171,7 @@ Código em `apps/core/src/integrations/shopee/` (`client`, `sign`, `offers`, `li
 | 21:05:38 | `productOfferV2(itemId: 58203576008)` (número) | `10010` (mensagem não capturada) |
 | 21:06:00 | idem | `10010 wrong type` (repetida só para ler a mensagem) |
 | 21:06:25 | `productOfferV2(itemId: "58203576008")` (string) | ✅ 1 oferta (R$ 27,90, 1 imagem) |
-| 21:06:27 | `generateShortLink` de `shopee.com.br/product/1525354941/58203576008` | ✅ `https://s.shopee.com.br/BVgnaZucg`. **Geração 1 de no máximo 3** |
+| 21:06:27 | `generateShortLink` de `shopee.com.br/product/1525354941/58203576008` | ✅ `https://s.shopee.com.br/FICTsh02x`. **Geração 1 de no máximo 3** |
 
 Total: 6 requisições HTTP (5 leituras e 1 geração). A última leitura e a geração rodaram pelo fluxo inteiro do Core (`POST /v1/products` → `POST /v1/shopee/listings`) contra o Postgres de teste local.
 
@@ -186,6 +186,8 @@ Total: 6 requisições HTTP (5 leituras e 1 geração). A última leitura e a ge
 
 ## Fixtures (`apps/core/test/fixtures/shopee/`)
 Só o corpo da resposta GraphQL. Mascarados: AppId, Secret, assinatura, `gads_t_sig`, `utm_content`, `utm_source=an_<id>` e as chaves de conta (`affiliateId`, `checkoutId`, `conversionId`, `orderId`, `buyerId`, `utmContent`, `subIds`, …; lista em `spikes/shopee-schema/keys.mjs`). Ids de produto e de loja são públicos e ficaram.
+
+**Mascaramento extra (P07, 2026-11-26):** os **códigos dos links curtos de afiliado** (`s.shopee.com.br/<código>`, de `offerLink`, `shortLink` e da geração da P06) foram trocados por códigos fictícios `FICTshNN…` do **mesmo tamanho** e com a mesma relação (o mesmo link real virou o mesmo código fictício, então "`shortLink` = `offerLink`" continua visível). O `referenceId`/`datafeedId` dos feeds também foi trocado (`000…001`, `000…002`), por precaução: não se sabe se é da conta. Os valores reais **continuam no histórico do git** (commits anteriores a este).
 
 | Arquivo | Conteúdo |
 |---|---|

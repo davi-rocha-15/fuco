@@ -52,7 +52,7 @@ describe('searchOffers', () => {
       discountPercent: 84,
       imageUrls: ['https://cf.shopee.com.br/file/sg-11134201-820lz-mnfixsgco7ie26'],
       productUrl: 'https://shopee.com.br/product/383864148/26444674638',
-      offerLink: 'https://s.shopee.com.br/AAJ2VpXdIH',
+      offerLink: 'https://s.shopee.com.br/FICTsh01xx',
       sales: 405,
       commissionRateBp: 1100,
       productCatIds: [100632, 100684, 101014],
