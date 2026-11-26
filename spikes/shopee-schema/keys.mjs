@@ -1,0 +1,1 @@
+export const SENSITIVE_KEYS = (process.env.MASK_KEYS ?? 'affiliateId,checkoutId,conversionId,orderId,buyerId,userId,shopeeAffiliateId,mcnId,linkedMcnName,mcnContractId,utmContent,subId,subIds,referrer,gclid,fbclid,clientId,deviceId,device,buyerType,affiliateName,affiliateUsername').split(',');

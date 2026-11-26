@@ -6,7 +6,7 @@ Legenda: ✅ confirmado · ⚠️ confirmado com ressalva ou lacuna · ❌ não 
 
 | Serviço | Verificado em | Status | Divergências do spec / plano | Decisão do Davi (2026-11-26) |
 |---|---|---|---|---|
-| [shopee-affiliate](shopee-affiliate.md) | 2026-11-26 | ❌ | Doc técnica só com login. `productOfferV2`, campos de preço/imagem, endpoint BR e formato do link **não confirmados**. Pode não existir detalhe do produto (descrição, galeria) → afeta o Extrator | Chaves no `.env` do servidor (`SHOPEE_APP_ID`, `SHOPEE_SECRET`). **Nova Task P05b** lê o schema real e completa este arquivo antes da P06. Sem galeria → v2 com 1 a 3 imagens da API. **Raspar a página é proibido** |
+| [shopee-affiliate](shopee-affiliate.md) | 2026-11-26 (P05b) | ⚠️ | **Lido na API real** (introspecção + chamadas; schema em `shopee-schema.graphql`). `productOfferV2` com `keyword` dá `10000` e `sortType` não ordena. Sem preço cheio e só 1 imagem na oferta; o **feed de itens** tem descrição, preço cheio e até 2 imagens, mas sem busca por id. Link: `s.shopee.com.br/<código>` (o `offerLink` já vem pronto). `conversionReport` vazio: campo da comissão confirmada não verificado. Erros com HTTP 200; rate limit não verificado | Chaves no `.env` do servidor (`SHOPEE_APP_ID`, `SHOPEE_SECRET`). Sem galeria → v2 com as imagens da API (1 a 2). **Raspar a página é proibido**. **P05b feita;** a P06 precisa da decisão do Davi sobre busca sem palavra-chave |
 | [paperclip](paperclip.md) | 2026-11-26 | ⚠️ | Orçamento em **USD**, não em BRL nem em tokens. Uso sem preço **bloqueia** trabalho, e não está confirmado que o `gemini_local` reporta custo. Engine padrão é ACP. `cwd` deprecated. Claim da instância é manual. Sem `setup.sh` oficial (via API, ok). Telemetria ligada por padrão | O orçamento do Paperclip **não é a trava de gasto** (a trava é a chave do Gemini sem faturamento). Valor simbólico em USD por agente. A P12 testa se o custo desconhecido pausa os agentes |
 | [gemini](gemini.md) | 2026-11-26 | ⚠️ | Pré-pago mínimo **US$ 5** (spec: US$ 10). **Nenhum modelo topo no plano gratuito**. Gemini CLI com chave grátis: **250 req/dia, só Flash** segundo a doc; **medido na P01: 20 req/dia por modelo Flash, e 503 consome cota**. Login Google grátis do CLI foi para o Antigravity CLI (18/06/2026). Dados do plano grátis são usados pelo Google | Modo zero **só com Flash**; o modelo melhor só pela escada de desbloqueio. O controlador conta requisições além de reais. **Pós-P01:** `LLM_DAILY_REQUESTS=20` por modelo, bloqueio em 18, contagem por modelo; a P12 mede 1 ciclo e, acima de 70%, lista alternativas para o Davi escolher. Chave num projeto **sem faturamento vinculado**. Aviso de uso dos dados no spec |
 | [instagram](instagram.md) | 2026-11-26 | ⚠️ | `is_ai_generated` existe ✅. **Login do Instagram exige `video_url` público** (sem upload resumable). Limite: 100 ou 50 posts/24 h (a doc se contradiz). Especificações de vídeo e de legenda **não confirmadas**. Private reply (Fase 3): janela de 7 dias e 1 mensagem por comentarista | A P15 começa confirmando se o **login do Facebook** (Página grátis) permite upload direto. Se não, URL temporária só durante a publicação, apagada depois. **50 posts/dia**. Usar `is_ai_generated`. Comentários e mensagens por polling |
@@ -23,16 +23,16 @@ Legenda: ✅ confirmado · ⚠️ confirmado com ressalva ou lacuna · ❌ não 
 Ficam para as fases em que entram: YouTube (teste público/privado), TikTok Content Posting, Mercado Livre (portal), fal, OpenSEO, last30days. Também fica para a P16: Cloudflare Workers com assets. Medições da P01 em [`medicoes-p01.md`](medicoes-p01.md).
 
 ## Pendências que dependem do Davi
-1. Colocar o AppId e o Secret da Shopee no `.env` do servidor (`SHOPEE_APP_ID`, `SHOPEE_SECRET`) → destrava a P05b.
+1. ~~Colocar o AppId e o Secret da Shopee no `.env`.~~ Feito; P05b concluída.
 2. Criar a chave do Gemini num projeto **sem faturamento vinculado**.
 3. Se a P15 adotar o login do Facebook: criar uma Página do Facebook (grátis) ligada à conta profissional do Instagram.
 4. ~~Os 2 links reais de afiliado por plataforma.~~ Recebidos (fora do git, em `~/fuco-local/links-reais.txt`) e usados na P03.
 
 ## Formatos de link de afiliado (P03, 2026-11-26)
-Regras em `config/link-rules.json`, tiradas **só** dos 2 links reais por plataforma:
+Regras em `config/link-rules.json`, tiradas **só** dos 2 links reais por plataforma (Shopee **confirmada pela API na P05b**: `generateShortLink` e `offerLink` devolvem `s.shopee.com.br/<9 ou 10 letras e números>`, sem query):
 - **Shopee:** `https://s.shopee.com.br/<código alfanumérico>`. Página de produto: host `shopee.com.br` (recusada com "isso é o link do produto, não o seu link de afiliado").
 - **Mercado Livre:** `https://meli.la/<código alfanumérico>`.
-- **Não verificado:** parâmetro de afiliado na query (nenhum doc define; os links reais não têm query, o identificador está no caminho), host de página de produto do ML, `www.shopee.com.br`, `shope.ee`, formato do `generateShortLink` (P05b) e TikTok Shop (recusa tudo até existir `tiktok-shop.md`).
+- **Não verificado:** parâmetro de afiliado na query (nenhum doc define; os links reais não têm query, o identificador está no caminho), host de página de produto do ML, `www.shopee.com.br`, `shope.ee`, e TikTok Shop (recusa tudo até existir `tiktok-shop.md`).
 
 ## Pendência nova (pós-P01)
 5. Ouvir as amostras de TTS (`spikes/medicao/tts/out/`) e dar a nota de 1 a 5 ao Kokoro. Abaixo de 3, o Piper vira o principal.

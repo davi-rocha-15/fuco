@@ -1,0 +1,12 @@
+query Introspection {
+  __schema {
+    queryType { name } mutationType { name } subscriptionType { name }
+    types { kind name description
+      fields(includeDeprecated: true) { name description isDeprecated deprecationReason args { name description type { ...T } defaultValue } type { ...T } }
+      inputFields { name description type { ...T } defaultValue }
+      enumValues(includeDeprecated: true) { name description isDeprecated }
+      possibleTypes { name }
+    }
+  }
+}
+fragment T on __Type { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name } } } } }

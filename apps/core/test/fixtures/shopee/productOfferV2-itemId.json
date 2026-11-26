@@ -1,0 +1,46 @@
+{
+  "data": {
+    "productOfferV2": {
+      "nodes": [
+        {
+          "itemId": 26444674638,
+          "productName": "Brinquedo Criativo Do Alívio Estresse Da Série Pão De 5.5cm , Coque Mole Simulação Com Expressão Facial , De Descompress",
+          "price": "9.5",
+          "priceMin": "9.5",
+          "priceMax": "37.99",
+          "priceDiscountRate": 84,
+          "commission": "1.045",
+          "commissionRate": "0.11",
+          "sellerCommissionRate": "0.08",
+          "shopeeCommissionRate": "0.03",
+          "appExistRate": "0.11",
+          "appNewRate": "0.11",
+          "webExistRate": "0.11",
+          "webNewRate": "0.11",
+          "sales": 405,
+          "ratingStar": "4.5",
+          "imageUrl": "https://cf.shopee.com.br/file/sg-11134201-820lz-mnfixsgco7ie26",
+          "productLink": "https://shopee.com.br/product/383864148/26444674638",
+          "offerLink": "https://s.shopee.com.br/AAJ2VpXdIH",
+          "shopId": 383864148,
+          "shopName": "ggg2021.br",
+          "shopType": [
+            2
+          ],
+          "productCatIds": [
+            100632,
+            100684,
+            101014
+          ],
+          "periodStartTime": 1787713200,
+          "periodEndTime": 32503651199
+        }
+      ],
+      "pageInfo": {
+        "page": 1,
+        "limit": 20,
+        "hasNextPage": false
+      }
+    }
+  }
+}
