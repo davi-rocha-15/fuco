@@ -1,0 +1,63 @@
+# Evolution API (WhatsApp não oficial)
+
+**Verificado em:** 2026-11-26 · **Versão-alvo:** `v2.3.8` (última estável; a spec OpenAPI da doc diz 2.3.7) · **Status:** ✅ endpoints principais; ⚠️ payload do evento de desconexão não confirmado
+
+> A doc antiga `doc.evolution-api.com` está fora do ar (404). A doc nova é `docs.evolutionfoundation.com.br`. O repositório mudou para `evolution-foundation/evolution-api`.
+
+## Fontes
+- https://docs.evolutionfoundation.com.br/llms.txt (índice)
+- https://docs.evolutionfoundation.com.br/evolution-api/send-media-message.md
+- https://docs.evolutionfoundation.com.br/api-reference/openapi/Evolution-API/message.yaml
+- https://docs.evolutionfoundation.com.br/api-reference/openapi/Evolution-API/group.yaml
+- https://docs.evolutionfoundation.com.br/api-reference/openapi/Evolution-API/events.yaml
+- https://docs.evolutionfoundation.com.br/evolution-api/get-connection-state.md
+- https://docs.evolutionfoundation.com.br/evolution-api/set-webhook.md e `get-webhook.md`
+- https://docs.evolutionfoundation.com.br/evolution-api/configuration/webhooks.md
+- https://docs.evolutionfoundation.com.br/licensing/index.md
+- https://raw.githubusercontent.com/evolution-foundation/evolution-api/main/LICENSE
+- https://github.com/evolution-foundation/evolution-api (README, releases, `docker-compose.yaml`, `.env.example`)
+
+## Instalação
+- Imagem: `evoapicloud/evolution-api:v2.3.8`. Porta `8080`.
+- Dependências: Postgres (o compose oficial usa 15) e Redis.
+- Variáveis essenciais: `AUTHENTICATION_API_KEY`, `DATABASE_PROVIDER=postgresql`, `DATABASE_CONNECTION_URI=postgresql://user:pass@postgres:5432/evolution?schema=evolution_api`, `SERVER_URL`, `CACHE_REDIS_ENABLED=true`, `CACHE_REDIS_URI`.
+- Telemetria ligada por padrão (`TELEMETRY_ENABLED=true`) → desligar.
+- ⚠️ **2.4.0+:** exige **ativação de licença** (tier community, grátis) no primeiro acesso. A ativação coleta e-mail, telefone, versão e UUID, e manda heartbeat com telemetria e IP. Sem ativação, as rotas de negócio respondem `503 LICENSE_REQUIRED` (notas do 2.4.0-rc1). A página de licenciamento diz que instalações antigas "continuam funcionando". **Ficar na 2.3.8 por enquanto.**
+
+## Enviar foto + legenda ao grupo
+```
+POST /message/sendMedia/{instanceName}
+apikey: <AUTHENTICATION_API_KEY ou token da instância>
+Content-Type: multipart/form-data
+  number    = <JID do grupo, ex. 120363123456789012@g.us>   (formato @g.us: provável, não explícito na spec)
+  mediatype = image
+  media     = <arquivo binário>
+  caption   = <legenda com o link>
+  fileName  = foto.jpg
+```
+- A spec 2.3.7 declara `media` como **arquivo binário (multipart)**. Não cita URL, base64 nem `mimetype`. Validar na P14 com uma instância real.
+
+## Grupos
+- `GET /group/findGroupInfos/{instanceName}?groupJid=...` e `GET /group/participants/{instanceName}?groupJid=...`. JID no campo `id` (ex.: `...@g.us`).
+- ⚠️ `fetchAllGroups` **não está documentado** na doc nova. Na prática, o JID do grupo é lido uma vez (pelo Manager ou por teste) e guardado no `.env` como `WHATSAPP_GROUP_JID`.
+
+## Estado da conexão
+- `GET /instance/connectionState/{instanceName}` → `{"instance": {"instanceName": "...", "state": "open|close|connecting"}}`.
+
+## Webhook (desconexão)
+- `POST /webhook/set/{instanceName}` com JSON `{enabled, url, events: ["CONNECTION_UPDATE", ...], headers, base64}`.
+  - A página de configuração usa `webhook_by_events` / `webhook_base64` (snake_case), e o `find` devolve `webhookByEvents` (camelCase). Testar qual o servidor aceita.
+- Evento `CONNECTION_UPDATE` existe. **O formato do payload (nome do campo do evento, `state`, `statusReason`) não está documentado.** Na P14: capturar 1 payload real (derrubar o chip de teste) e gravar como fixture.
+- `LOGOUT_INSTANCE` não aparece na lista da doc nova (só como variável `WEBHOOK_EVENTS_LOGOUT_INSTANCE` no `.env.example`).
+- Plano B independente do webhook: o n8n consulta `connectionState` a cada 5 min antes de cada disparo.
+
+## Licença
+- Apache 2.0 **com condições extras**. O uso comercial é permitido, desde que:
+  1. não se remova o logo/copyright **nos componentes de frontend** (Manager);
+  2. **"Usage Notification Requirement":** o sistema que usa a Evolution precisa **mostrar um aviso claro de que usa a Evolution API**, visível para os administradores (documentação ou página de configurações).
+- → **O Painel Fuçô precisa de um rodapé ou página "Sobre" dizendo que usa a Evolution API.**
+
+## O que NÃO existe
+- API para Canais ou Comunidades do WhatsApp: não documentada.
+- `fetchAllGroups` na doc nova.
+- Formato documentado do payload de `CONNECTION_UPDATE`.
