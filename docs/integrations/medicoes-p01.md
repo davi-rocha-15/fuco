@@ -73,7 +73,7 @@ Por modelo, a cota de hoje ficou assim: `gemini-3.8-flash` (com 3.7 e flash-late
 - A voz do lemo usa `kokoro-onnx` (MIT) com os pesos do Kokoro-82M (Apache-2.0), segundo `core/tts/KOKORO-SOURCES.md`. O `tts_zh.py` usa o edge-tts (serviço online da Microsoft): **não usar**.
 
 ## O que isto muda
-1. **O limite de 250/dia não vale para a chave da Fuçô hoje:** são **20/dia por modelo Flash**, e os 503 contam. Atualizei o planejamento. O plano da Fase 1 (P05: `LLM_DAILY_REQUESTS=250`, bloqueio em 225) e o spec (§3.3, §5.12) ainda dizem 250 e **precisam de decisão do Davi**.
-2. **O V1 via Gemini CLI grátis não cabe no modo zero** com esse limite. Precisa de outro caminho (escada de desbloqueio, outro provedor, ou o V1 só com crédito pago) ou de nova medição depois do reset, se o limite do painel for diferente.
+1. **O limite de 250/dia não vale para a chave da Fuçô hoje:** são **20/dia por modelo Flash**, e os 503 contam. Atualizei o planejamento. O plano da Fase 1 (P05: `LLM_DAILY_REQUESTS=250`, bloqueio em 225) e o spec (§3.3, §5.12) diziam 250. **Decidido pelo Davi (2026-11-26):** 20 por modelo, bloqueio em 18, contagem separada; spec e planos corrigidos.
+2. **O V1 via Gemini CLI grátis não cabe no modo zero** com esse limite. **Decidido pelo Davi:** V1 adiado para a escada de desbloqueio (P22), só com chave paga; a medição passa para o Step 0 da P22.
 3. **TTS:** o Kokoro chega a 1,6 GB de pico (o planejamento estimava 1,5 GB). O `mem_limit: 2g` da P02 serve.
 4. **Render V2:** 1,4 GB e ~37 s por vídeo de 30 s, dentro da estimativa de 1,5 GB típico e 3 GB de pico.

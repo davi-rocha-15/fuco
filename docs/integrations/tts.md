@@ -10,7 +10,7 @@ Substitui o VoiceStudio/OmniVoice (pesos CC-BY-NC, ver `voicestudio.md`). Mediç
 | **Principal** | Kokoro-82M (`kokoro==0.9.4`) | `pf_dora` (feminina); `pm_alex` como masculina | Melhor inteligibilidade medida (WER 2,6% nas 3 vozes). Apache-2.0 no código e nos pesos |
 | **Reserva** | Piper (`piper-tts==1.8.0`) | `pt_BR-cadu-medium` | ~7× mais rápido e ~6× menos RAM que o Kokoro. WER 5,1%. Dados de treino CC0 |
 
-Regra do plano: se o Davi der nota **< 3/5** ao Kokoro ao ouvir, o Piper vira o principal. Amostras em `spikes/medicao/tts/out/` (não versionadas; gerar de novo com o README da pasta).
+**Escolha final pendente da audição do Davi** [decisão do Davi, 2026-11-26]. Regra do plano: se ele der nota **< 3/5** ao Kokoro, o Piper vira o principal. Por isso, a P08 lê principal e reserva do `.env` (`TTS_PRIMARY`, `TTS_FALLBACK`). Amostras em `spikes/medicao/tts/out/` (não versionadas; gerar de novo com o README da pasta).
 
 ## Licenças (com fonte)
 | Item | Licença | Fonte |

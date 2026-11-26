@@ -45,7 +45,7 @@
 
 ## Gemini CLI
 - ⚠️ **Mudança:** o README diz que, em **18/06/2026**, o acesso gratuito individual (login Google) e os planos AI Pro/Ultra **passaram para o Antigravity CLI**. O Gemini CLI segue para Code Assist Standard/Enterprise e para **chaves de API** ("legacy paid API / Vertex keys").
-- Página de cota do CLI: com **chave de API do plano gratuito**, são **250 requisições/dia, só modelos Flash**. Com chave paga, cobra por token.
+- Página de cota do CLI: com **chave de API do plano gratuito**, são **250 requisições/dia, só modelos Flash**. ⚠️ **Desmentido na P01:** a chave da Fuçô bateu em 20/dia por modelo. Vale o número medido (P05: `LLM_DAILY_REQUESTS=20` por modelo). Com chave paga, cobra por token.
 - Auth: `export GEMINI_API_KEY=...`.
 - Headless: `gemini -p "..." --output-format json|stream-json`. Eventos do stream: `init`, `message`, `tool_use`, `tool_result`, `error`, `result`. Exit codes: `0` ok, `1` erro geral/API, `42` entrada inválida, `53` limite de turnos.
 

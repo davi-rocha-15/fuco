@@ -3,7 +3,7 @@
 **Data:** 2026-11-25 · **Base:** `docs/superpowers/specs/2026-11-25-fuco-agencia-afiliados-design.md` (design aprovado)
 **Prompts de construção:** `docs/superpowers/plans/2026-11-25-fuco-fase1.md` e `docs/superpowers/plans/2026-11-25-fuco-fases-2-4.md`
 
-> Números de custo, tempo e recursos são **estimativas** até o teste descartável (prompt P01) medir os valores reais. A verificação das integrações (P00) está em `docs/integrations/`, e as decisões do Davi sobre ela (2026-11-26) estão na §5.12 do spec e já aplicadas aqui.
+> Números de custo, tempo e recursos são **estimativas** até o teste descartável (prompt P01) medir os valores reais. A verificação das integrações (P00) está em `docs/integrations/`, e as decisões do Davi sobre ela (2026-11-26) estão na §5.12 do spec e já aplicadas aqui. **A P01 mediu** TTS, render do vídeo 2, RAM da máquina e cota do Gemini (`docs/integrations/medicoes-p01.md`); os números abaixo marcados "medido na P01" são reais, e os demais seguem como estimativa. O vídeo 1 foi adiado para a escada de desbloqueio (só com chave paga).
 
 ---
 
@@ -72,7 +72,7 @@ flowchart LR
 
 | Camada | Faz | Não faz |
 |---|---|---|
-| **Paperclip** (agentes no Gemini CLI) | Decide e cria: escolhe produtos, escreve roteiros e legendas, programa o vídeo 1, monta o pacote, conversa no Atendente. Cada agente tem um orçamento **simbólico em USD** no Paperclip, que não é a trava de gasto (a trava é a chave do Gemini sem faturamento) | Não grava no banco direto. Usa só a CLI `fuco`, que passa pelas regras do Core |
+| **Paperclip** (agentes no Gemini CLI) | Decide e cria: escolhe produtos, escreve roteiros e legendas, monta o pacote (o vídeo 1 só pela escada, com chave paga), conversa no Atendente. Cada agente tem um orçamento **simbólico em USD** no Paperclip, que não é a trava de gasto (a trava é a chave do Gemini sem faturamento) | Não grava no banco direto. Usa só a CLI `fuco`, que passa pelas regras do Core |
 | **Fuçô Core** | Guarda as regras que não podem falhar: validação de link por plataforma, isolamento por esteira, rechecagem de preço, teto de gasto **e de requisições de IA**, flags, rótulos obrigatórios. Expõe a API para agentes, n8n e Painel. Tem as integrações da Shopee e do ML, a extração e a fila de render | Não tem "criatividade" e não chama redes sociais |
 | **n8n** | Cron, polling do Telegram (um único workflow de entrada), Evolution (webhook só na rede interna do Docker), APIs do Instagram, YouTube e TikTok, coleta de métricas, polling de comentários e mensagens para o Atendente | Não aplica regras de negócio. Toda decisão passa pelo Core. Não recebe nada da internet |
 | **Painel Fuçô** | Links manuais, esteira, aprovação, edição, orçamento, flags, auditoria. Só na rede local; rodapé com o aviso de uso da Evolution API | Não fura regras do Core (usa a mesma API) |
@@ -155,9 +155,9 @@ erDiagram
 | Cérebro dos agentes | Gemini. **Modo zero: só modelos Flash**; o modelo melhor (roteiro e revisão) só entra pela escada de desbloqueio | API | Plano gratuito no modo zero: **20 requisições/dia por modelo Flash** (medido na P01; a doc do CLI dizia 250, e tentativas com erro 503 também contam), chave num projeto **sem faturamento vinculado** (garantia de R$ 0). O Google usa os dados do plano gratuito para melhorar os produtos dele. Pago: pré-pago mínimo de US$ 5, sem recarga automática |
 | Automações | n8n self-hosted | Sim | R$ 0 |
 | WhatsApp | Evolution API **2.3.8** (presa; a 2.4+ exige licença) | Sim | R$ 0 (chip já existe) |
-| TTS PT-BR | **Kokoro-82M** (Apache-2.0), voz `pf_dora`, como principal; **Piper** `pt_BR-cadu-medium` (GPLv3 no código, voz com dados CC0) como reserva (P01, `docs/integrations/tts.md`). espeak-ng é GPLv3 (uso interno, sem distribuição) | Sim (P01: ~0,6× o tempo real, 1,6 GB de pico) | R$ 0 |
+| TTS PT-BR | **Kokoro-82M** (Apache-2.0), voz `pf_dora`, como principal; **Piper** `pt_BR-cadu-medium` (GPLv3 no código, voz com dados CC0) como reserva (P01, `docs/integrations/tts.md`). **Escolha final pendente da audição do Davi.** espeak-ng é GPLv3 (uso interno, sem distribuição) | Sim (P01: ~0,6× o tempo real, 1,6 GB de pico) | R$ 0 |
 | Vídeo 2 | Remotion. **Licença confirmada na P00:** grátis para empresa de 1 pessoa, automação incluída | Sim | R$ 0 |
-| Vídeo 1 | Agente + lemo-opuscar, render no navegador | Sim, lento (render por software) | R$ 2,50–8 por filme em IA **[não medido: na P01 a cota grátis de 20 req/dia acabou antes do 1º filme]** |
+| Vídeo 1 | Agente + lemo-opuscar, render no navegador. **Adiado:** degrau da escada (P22), só com chave paga. Licença do lemo-opuscar **a confirmar** (filmes comerciais ok; docs CC BY-NC; permissão extra lida como cobrindo agente, sem confirmação) | Sim, lento (render por software) | R$ 2,50–8 por filme em IA **[não medido: na P01 a cota grátis acabou antes do 1º filme; mede no Step 0 da P22]** |
 | Vídeo 3 | fal: 2–3 imagens + clipe de 5 s em 480p | Não (API) | R$ 2–3 por vídeo |
 | Tendências | last30days (só fontes gratuitas no modo zero) | Sim | R$ 0 |
 | SEO | OpenSEO (DataForSEO) | API | Pago por uso; desligado até liberar |
@@ -176,7 +176,7 @@ erDiagram
 
 O controlador de orçamento faz o volume caber no teto. O teto do mês é a menor destas duas: a comissão confirmada do mês anterior ou R$ 1.000.
 
-## 6. Recursos do servidor (estimativa)
+## 6. Recursos do servidor (estimativa; RAM da máquina, TTS e render medidos na P01)
 
 | Serviço | RAM típica | Pico |
 |---|---|---|
@@ -189,8 +189,13 @@ O controlador de orçamento faz o volume caber no teto. O teto do mês é a meno
 | Render (Chromium, Remotion ou lemo) | 1,5 GB | 3 GB |
 | Playwright (ML) | 0,5 GB | 1 GB |
 
-- **Regra:** a fila de trabalhos pesados (TTS, render, Playwright) roda **um por vez**, com `nice`. Assim o pico fica abaixo de 10 GB. **A máquina mostra 13 GiB de RAM ao Linux** (+ 3 GiB de swap), não 16 GB (medido na P01). (Com o Kokoro no lugar do VoiceStudio, o TTS caiu de ~4 GB para 1,6 GB de pico, medido na P01. O render de um V2 "hello world" de 30 s no Remotion deu 1,4 GB de pico e ~37 s.)
-- **CPU:** o vídeo 2 (30 s, 1080×1920) leva em torno de 5–15 min, e o vídeo 1, 30–60 min **[medir]**. Para 3 produtos por dia, a fila cabe na madrugada.
+- **Memória disponível (medido na P01):** **13 GiB de RAM visíveis ao Linux + 3 GiB de swap**, não 16 GB (o resto deve ser a reserva do vídeo integrado, não verificado). No dia da medição, outros serviços do host (`agencia-postgres`, `fenix-farm`) já usavam ~5 GiB.
+- **Regra:** a fila de trabalhos pesados (TTS, render, Playwright) roda **um por vez**, com `nice`. Serviços fixos no pico: ~4,3 GB (Postgres, n8n, Paperclip, Evolution, Core). Somando o maior trabalho pesado (render, 3 GB) e o TTS carregado (0,5 GB), fica em **~8 GB**, dentro dos 13 GiB, mas com pouca folga se os outros ~5 GiB do host continuarem rodando. Não contar com o swap para o render. (Com o Kokoro, o TTS caiu de ~4 GB para 1,6 GB de pico, medido na P01. O render de um V2 "hello world" de 30 s no Remotion deu 1,4 GB de pico.)
+- **Tempos medidos na P01 (Athlon Gold 3150G, 4 threads), base da fila:**
+  - render do vídeo 2: **~37 s por 30 s de vídeo** (1080×1920, 30 fps, "hello world"; ~1,2× o tempo real, CPU médio de 2 threads). Um V2 real com fotos e legendas deve pesar mais; a fila usa timeout de 5 min por job;
+  - TTS: **~14 s por voz** no Kokoro (~23 s de áudio), mais ~7 s para carregar o modelo; o Piper (reserva) leva ~2 s;
+  - por produto: TTS + 1 ou 2 renders de v2 + prévias de 720p ≈ **1–2 min**. Para 3 produtos por dia, **menos de 10 min de fila**, que cabe com folga na madrugada;
+  - vídeo 1: **não medido** (adiado; a estimativa de 30–60 min fica para o Step 0 da P22).
 - **Disco:** uns 60 MB por produto (fotos, áudio, 3 vídeos). Com 3 por dia, dá cerca de 5,4 GB por mês.
 - **Limpeza:** os vídeos são apagados 60 dias depois da publicação, e as fotos e miniaturas ficam. Assim o uso estabiliza perto de 12 GB, bem abaixo de 1,5 TB. A limpeza apaga só o arquivo, nunca o post.
 
@@ -206,9 +211,10 @@ O controlador de orçamento faz o volume caber no teto. O teto do mês é a meno
 | Conta de afiliado do ML afetada pela automação | Baixa a média | Perde comissões do ML | Playwright com baixo volume e ritmo humano, sem contornar CAPTCHA, fallback manual automático. O Davi aceitou o risco |
 | App do TikTok não aprovado para `video.upload` | Média | TikTok semiautomático | Plano C: vídeo pelo Telegram e upload manual |
 | YouTube deixa vídeos privados | Média | Shorts semiautomático | Teste no P00/Fase 3. Se privado, vira modo aviso |
-| Plano gratuito do Gemini estoura o limite (**20 requisições/dia por modelo Flash**, medido na P01; erros 503 também contam) | **Muito alta** (na P01 a cota acabou antes de terminar 1 filme V1) | Esteira atrasa | O controlador conta as requisições do dia e segura os agentes antes do limite; fila com retry no dia seguinte, prioridade para v2 e legendas. Chave sem faturamento: estourar nunca vira cobrança |
+| Plano gratuito do Gemini estoura o limite (**20 requisições/dia por modelo Flash**, medido na P01; **erros 503 também consomem cota**) | **Muito alta** (na P01 a cota acabou só na leitura da skill do vídeo 1) | Esteira atrasa ou para | O controlador conta **por modelo** (`LLM_DAILY_REQUESTS=20`, bloqueio em 18) e registra toda tentativa, inclusive 503; no máximo 2 retries de 503 por chamada; retry depois do reset (meia-noite do Pacífico); prioridade para v2 e legendas. **A P12 mede o gasto real de 1 ciclo**: acima de 70% da cota, lista alternativas de LLM verificadas e o Davi escolhe. Chave sem faturamento: estourar nunca vira cobrança |
 | Dados enviados ao Gemini gratuito usados pelo Google | Certa | Privacidade | Não mandar dados sensíveis aos agentes (só dados públicos de produto) |
-| Custo real do vídeo 1 acima do estimado | Média | Menos produtos por dia | Teste descartável (P01) antes de construir; controlador corta o v1 primeiro |
+| Custo real do vídeo 1 acima do estimado | Média | Menos produtos por dia | Vídeo 1 adiado: só entra pela escada, com chave paga. O Step 0 da P22 mede o custo antes de construir; o controlador corta o v1 primeiro |
+| Licença do lemo-opuscar não cobre uso por agente | Média | Vídeo 1 precisa de licença comercial ou de outro caminho | **A confirmar** antes de ativar a P22 (docs CC BY-NC; a permissão extra parece cobrir, sem confirmação). Não afeta a Fase 1 |
 | Preço muda depois da aprovação | Alta | Post com preço errado | Rechecagem antes de cada post; mudou → re-render + nova aprovação |
 | IA deforma o produto no vídeo 3 | Média | Propaganda enganosa | Foto real como referência, Revisor e aprovação humana |
 | Atendente erra especificação | Baixa a média | Reclamação | Só responde com dados extraídos; se não tiver a informação, não inventa; log auditável |
@@ -222,11 +228,11 @@ O controlador de orçamento faz o volume caber no teto. O teto do mês é a meno
 | Fase | Entra | Critério de pronto |
 |---|---|---|
 | **1 — MVP** | Shopee, fotos + vídeo 2, grupo do WhatsApp, Instagram Reels, vitrine, aprovação no Telegram, Painel básico, controlador de orçamento (modo zero), vigia no Pi | Um produto vai de pesquisado a publicado no grupo e no Reels, com link certo, preço rechecado e clique contado, a R$ 0 |
-| **2** | Esteira do ML (Playwright + fallback), vídeo 1 (lemo-opuscar) atrás do orçamento | Produto com links Shopee e ML separados na vitrine; vídeo 1 só sai com teto disponível |
+| **2** | Esteira do ML (Playwright + fallback) | Produto com links Shopee e ML separados na vitrine |
 | **3** | Vídeo 3, YouTube Shorts, TikTok (rascunho), Atendente (Instagram, WhatsApp e onde a API deixar), OpenSEO quando liberado, telas extras do Painel | Atendente responde "link?" com convite do grupo e vitrine; TikTok recebe rascunho |
 | **4** | Esteira do TikTok Shop (flag), otimização por métricas (Agendador e Pesquisador aprendem), domínio próprio | Agenda ajustada por dados reais; TikTok Shop liga sem mexer nas outras esteiras |
 
-**Escada de desbloqueio** (independe da fase): vídeo 3 → vídeo 1 com Gemini pago → OpenSEO → domínio próprio.
+**Escada de desbloqueio** (independe da fase): vídeo 3 → vídeo 1 com Gemini pago (P22, só com chave paga e licença do lemo-opuscar confirmada) → OpenSEO → domínio próprio.
 
 ## 9. Pré-requisitos que só o Davi pode fazer
 

@@ -4,7 +4,7 @@
 
 > Este documento registra o que foi decidido no brainstorming. Itens marcados **[decisão do Davi]** foram escolhidos por ele; itens **[proposta]** são escolhas do Claude que o Davi pode corrigir; itens **[a confirmar]** precisam de verificação na documentação oficial ou num teste antes de construir.
 >
-> **Atualizado em 2026-11-26** com as decisões do Davi depois da verificação das integrações (Task P00, `docs/integrations/README.md`). O resumo está na §5.12.
+> **Atualizado em 2026-11-26** com as decisões do Davi depois da verificação das integrações (Task P00, `docs/integrations/README.md`). Também foi atualizado com as decisões depois das medições (Task P01, `docs/integrations/medicoes-p01.md`). O resumo das duas rodadas está na §5.12.
 
 ---
 
@@ -44,10 +44,10 @@
 - Depois: **100% das comissões são reinvestidas**, com teto mensal subindo até **~R$ 1.000/mês** [proposta de leitura — Davi disse "B até chegar uns 1000 reais"; interpretado como teto mensal].
 - Preferência por APIs pagas por uso. **Achado:** praticamente nenhuma API de IA é pós-paga para conta nova (Gemini exige pré-pago mínimo de **US$ 5**, verificado na P00, e só libera pós-pago no Tier 3; Anthropic e fal são pré-pagas). **[proposta]** usar pré-pago em recargas pequenas com **recarga automática desligada** — funciona como teto rígido.
 - **Garantia de custo zero [decisão do Davi]:** a chave gratuita do Gemini fica num projeto do Google Cloud **sem faturamento vinculado**. Sem faturamento, a API não tem como cobrar; essa é a trava de gasto do modo zero (e não o orçamento do Paperclip).
-- **Controlador de orçamento [proposta]:** serviço que lê a receita e o gasto, define o teto do dia e desliga recursos pagos ao atingir o teto, avisando no Telegram. **Também conta requisições de IA [decisão do Davi]:** no modo zero, o limite é de **250 requisições/dia** (Gemini CLI com chave gratuita), e o controlador segura os agentes antes de chegar nele.
+- **Controlador de orçamento [proposta]:** serviço que lê a receita e o gasto, define o teto do dia e desliga recursos pagos ao atingir o teto, avisando no Telegram. **Também conta requisições de IA [decisão do Davi]:** no modo zero, o limite é de **20 requisições/dia por modelo Flash** (medido na P01; a doc do CLI dizia 250), e **tentativas que voltam 503 também consomem cota**. O controlador conta separado por modelo e segura os agentes em 18 de 20.
 
 ### 3.2 Infraestrutura
-- **Servidor:** Ubuntu, AMD Athlon, 16 GB RAM, **sem GPU**, disco de 1,5 TB só para mídia. Acesso via SSH.
+- **Servidor:** Ubuntu, AMD Athlon Gold 3150G (4 threads), **13 GiB de RAM visíveis + 3 GiB de swap** (medido na P01; antes constava 16 GB), **sem GPU**, disco de 1,5 TB só para mídia. Acesso via SSH.
 - **Raspberry Pi 3 (1 GB)** — papel **[proposta]**: vigia externo (ping do servidor e containers, alerta no Telegram), disparo do backup noturno do Postgres para o Google Drive via rclone, Wake-on-LAN. **Não roda:** render, IA, navegador/Playwright, banco de dados, n8n.
 - **Docker Compose**, com volumes de mídia no disco de 1,5 TB.
 - Sem domínio próprio no modo zero.
@@ -63,8 +63,8 @@
 | YouTube: documentação contraditória sobre vídeos de projetos não verificados ficarem privados | **[a confirmar] por teste** no início. Se privado, YouTube segue a lógica semiautomática do TikTok |
 | Links clicáveis: Shorts perdeu link em comentário (31/08/2026); Instagram não tem link na legenda; TikTok exige requisitos para link na bio | **Funil pela bio** (ver §5.4) |
 | Instagram: publicação na conta profissional própria pela API oficial. Com login do Instagram, o vídeo precisa estar numa URL pública (sem upload direto); o upload direto (resumable) só existe com login do Facebook. Limite conservador de 50 posts/dia. Existe o campo `is_ai_generated` | Instagram Reels **automático**. A P15 confirma primeiro se o login do Facebook (com uma Página do Facebook grátis) permite upload direto; senão, o vídeo fica numa URL temporária só durante a publicação e é apagado depois [decisão do Davi] |
-| Paperclip tem adaptador `gemini_local` (Gemini CLI, com injeção de skills) | Agentes rodam no Gemini com chave de API, inclusive o que usa a skill lemo-opuscar |
-| Gemini: nenhum modelo topo tem plano gratuito. Gemini CLI com chave gratuita = 250 requisições/dia, só modelos Flash | **Modo zero só com modelos Flash** [decisão do Davi]. O "modelo melhor" só entra pela escada de desbloqueio |
+| Paperclip tem adaptador `gemini_local` (Gemini CLI, com injeção de skills) | Agentes rodam no Gemini com chave de API. O agente do vídeo 1 (skill lemo-opuscar) só com chave paga (P22). As skills globais do Gemini `complain`, `suggestion-box` e `paperclip` são desligadas por projeto (P02/P12), sem mexer na configuração global |
+| Gemini: nenhum modelo topo tem plano gratuito. **Medido na P01: 20 requisições/dia por modelo Flash** (não 250), e 503 também consome cota | **Modo zero só com modelos Flash** [decisão do Davi]. O "modelo melhor" só entra pela escada de desbloqueio. A P12 mede o gasto real de 1 ciclo; se passar de 70% da cota, lista alternativas de LLM verificadas e o Davi escolhe |
 | Shopee Affiliate: a documentação técnica só abre com login | Schema real lido com as chaves do Davi na Task P05b, antes de construir a P06 [decisão do Davi] |
 
 ## 4. Abordagens consideradas
@@ -87,9 +87,9 @@
 | **Fuçô Core** | API interna + Postgres. Ferramentas que os agentes chamam; invariantes; controlador de orçamento | Sim |
 | **n8n** (self-hosted) | Cron, polling (Telegram, comentários e mensagens do Instagram, métricas), Evolution, APIs das redes. Sem webhook vindo da internet | Sim |
 | **Evolution API** | Grupo do WhatsApp (chip dedicado) e privado do chip. **Presa na versão 2.3.8** [decisão do Davi] (a 2.4+ exige ativação de licença). A licença exige um aviso visível de uso da Evolution API, que fica no rodapé do Painel | Sim |
-| **TTS: Kokoro-82M** | Narração PT-BR local. **Primeira opção [decisão do Davi]:** Kokoro-82M (Apache-2.0, vozes pt-BR `pf_dora`, `pm_alex` e `pm_santa`). A P01 compara com mais 1 engine de licença comercial e PT-BR e escolhe. O espeak-ng (fonemas) é GPLv3: uso interno, sem distribuição. O VoiceStudio/OmniVoice saiu porque os pesos do modelo são de uso não comercial | Sim. **[medir na P01]** qualidade PT-BR e velocidade no Athlon |
+| **TTS: Kokoro-82M + Piper** | Narração PT-BR local. **Principal: Kokoro-82M, voz `pf_dora`** (Apache-2.0 no código e nos pesos). **Reserva: Piper `pt_BR-cadu-medium`** (código GPLv3, voz com dados CC0). **Escolha final pendente da audição do Davi** [decisão do Davi]: se o Kokoro levar nota < 3/5, as duas trocam de papel. O espeak-ng (fonemas) é GPLv3: uso interno, sem distribuição. O VoiceStudio/OmniVoice saiu porque os pesos são de uso não comercial | Sim. Medido na P01: Kokoro ~14 s por voz (~23 s de áudio), 1,6 GB de pico; Piper ~2 s, 0,25 GB |
 | **Remotion** | Molde do vídeo 2 | Sim. **Licença confirmada na P00:** a licença grátis cobre empresa de 1 pessoa (o MEI do Davi), inclusive automação |
-| **lemo-opuscar** | Vídeo 1, filme feito em código | Sim (agente + render no navegador). Render por software, sem GPU: lento |
+| **lemo-opuscar** | Vídeo 1, filme feito em código. **Adiado [decisão do Davi]:** degrau da escada de desbloqueio (P22), só com chave paga. **Licença [a confirmar]:** filmes comerciais ok; docs CC BY-NC 4.0; a permissão extra parece cobrir um agente fazendo os filmes da Fuçô, mas sem confirmação | Sim (agente + render no navegador). Render por software, sem GPU: lento. Não cabe na cota grátis (P01) |
 | **fal (ou similar)** | Vídeo 3: imagens e clipe curto | API paga, desligada no modo zero |
 | **OpenSEO** | Palavras-chave para legendas e títulos; usa DataForSEO pago | Desligado no modo zero |
 | **last30days** | Tendências (Reddit, X, YouTube, TikTok, HN, Polymarket, GitHub, web) | Sim. No modo zero, só as fontes gratuitas. **[a confirmar]** quais fontes exigem chave paga. Não cobre Shopee nem ML |
@@ -118,13 +118,13 @@
 ### 5.3 Criativos (3 vídeos 9:16 por produto, narração PT-BR, legenda embutida, CTA)
 | Vídeo | Como | Custo | Modo zero |
 |---|---|---|---|
-| **1 — Problema → solução** | **Filme sob medida por produto [decisão do Davi]**: um agente com a skill lemo-opuscar escreve e programa o filme do zero | Estimativa: R$ 2,50–8 em IA por filme, mais 30–60 min de render no Athlon (**a medir**) | Só roda se sobrar cota gratuita do Gemini no dia |
+| **1 — Problema → solução** | **Filme sob medida por produto [decisão do Davi]**: um agente com a skill lemo-opuscar escreve e programa o filme do zero | Estimativa: R$ 2,50–8 em IA por filme, mais 30–60 min de render no Athlon (**não medido**: na P01 a cota grátis acabou na leitura da skill; mede no Step 0 da P22, com chave paga) | **Desligado.** Só com chave paga, pela escada [decisão do Davi] |
 | **2 — Direto ao produto** | Molde Remotion com as fotos reais, benefícios, preço "de/por", CTA | ~R$ 0 (local) | **Ligado** |
 | **3 — Realista barato [decisão do Davi]** | 2–3 imagens geradas do personagem com a **foto real do produto como referência**, mais um clipe de ~5 s em 480p e movimento de câmera | ~R$ 2–3 por vídeo | Desligado |
 
 - **Modo zero [decisão do Davi + proposta]:** fotos do anúncio e vídeo 2 (que é grátis). Davi disse "rodamos somente fotos dos anúncios até entrar receita"; a proposta de incluir o vídeo 2, por ser local e grátis, foi feita e não contestada.
 - **Escada de desbloqueio [proposta]:** com a receita entrando, libera nesta ordem: vídeo 3 → vídeo 1 com Gemini pago → OpenSEO → domínio próprio.
-- **Teste descartável [proposta]:** antes de fixar números, gerar 2–3 filmes reais com a lemo-opuscar no Gemini e medir custo, tempo de render e qualidade.
+- **Teste descartável [proposta, feito na P01]:** TTS e render do vídeo 2 medidos (render ~37 s por 30 s de vídeo; TTS ~14 s por voz). O filme do vídeo 1 não coube na cota grátis e passou para o Step 0 da P22.
 - **Identidade visual [proposta]:** amarelo-etiqueta + preto + laranja de destaque, tipografia condensada e grossa, etiqueta "DE/POR" entrando carimbada, quati no canto, fecho "Fuçô? Link na bio." O logo, o mascote e as telas são desenhados numa fase de design visual, para Davi reagir.
 - Legendas e hashtags por rede, com `#publi` e o rótulo de conteúdo gerado por IA quando a rede exigir.
 
@@ -205,13 +205,25 @@ Um painel web local para o Davi **colar links manualmente**, **gerenciar**, **vi
 | TTS | Kokoro-82M como primeira opção, no lugar do VoiceStudio/OmniVoice (pesos não comerciais). A P01 compara com mais 1 engine comercial PT-BR. espeak-ng é GPLv3 (uso interno, sem distribuição) |
 | Acesso externo | Nenhuma entrada pública: sem Tailscale Funnel. Polling para Telegram e Instagram, cliques puxados do D1, OAuth uma vez por túnel temporário, Painel só na LAN (§5.10) |
 | Evolution | Presa na 2.3.8, com aviso de uso no rodapé do Painel. Se o WhatsApp mudar o protocolo, atualizar para a 2.4 com licença |
-| Gemini | Modo zero só com Flash; controlador conta requisições (250/dia) além de reais; chave num projeto sem faturamento; pré-pago mínimo US$ 5; plano gratuito usa os dados |
+| Gemini | Modo zero só com Flash; controlador conta requisições além de reais; chave num projeto sem faturamento; pré-pago mínimo US$ 5; plano gratuito usa os dados |
 | Instagram | P15 confirma upload direto com login do Facebook; senão, URL temporária. 50 posts/dia. `is_ai_generated` |
 | Paperclip | O orçamento dele não é a trava de gasto. Valor simbólico em USD por agente. A P12 testa se custo desconhecido pausa os agentes |
 | Telegram | Botões numa mensagem separada do álbum. Prévia do vídeo em 720p, < 50 MB |
 | Infra | Postgres 17. `N8N_WEBHOOK_URL`. A P02 lê a licença do n8n antes de subir |
 | Vitrine | Cloudflare Workers com arquivos estáticos + D1, no lugar do Pages |
 | Remotion | Licença confirmada (MEI de 1 pessoa, com automação) |
+
+**Depois das medições da P01 (2026-11-26):**
+
+| Tema | Decisão |
+|---|---|
+| Cota do Gemini | **20 req/dia por modelo Flash** (não 250). `LLM_DAILY_REQUESTS=20` por modelo, bloqueio em 18, contagem separada por modelo. Tentativas com 503 também consomem cota |
+| Vídeo 1 | Adiado. Degrau da escada (P22), só com chave paga. Nenhuma dependência na Fase 1. Licença do lemo-opuscar **a confirmar** |
+| P12 | Step 0 obrigatório: medir as requisições de 1 ciclo de produto (legenda, revisão, atendente). Acima de 70% da cota → listar alternativas de LLM verificadas na doc oficial e parar para o Davi escolher |
+| Gemini CLI | Skills globais `complain`, `suggestion-box` e `paperclip` desligadas por projeto (P02/P12), sem tocar em `~/.gemini/` |
+| Servidor | 13 GiB de RAM visíveis + 3 GiB de swap |
+| TTS | Principal Kokoro `pf_dora`, reserva Piper `cadu`. Escolha final pendente da audição do Davi |
+| Fila | Dimensionada pelos tempos medidos: render V2 ~37 s por 30 s de vídeo; TTS ~14 s por voz |
 
 ## 6. Pré-requisitos que só o Davi pode fazer
 - Confirmar se o @**fuco** (ou variação) está livre nas 4 redes e criar as contas novas: Instagram profissional, TikTok, YouTube.
@@ -229,5 +241,5 @@ Um painel web local para o Davi **colar links manualmente**, **gerenciar**, **vi
 - Como registrar cliques da vitrine sem custo (ex.: função gratuita do Cloudflare ou redirecionamento pelo servidor).
 - Política de limpeza de mídia (apaga só o arquivo, nunca o post publicado; manter metadados e miniatura).
 - Estimativas finais de CPU, RAM, disco e custo para 1, 3 e 5 produtos por dia, com base no teste descartável.
-- Roadmap em fases [decisão do Davi, ajustada]: **Fase 1** MVP com Shopee, vídeo 2, grupo do WhatsApp **e Instagram Reels** (trazido da Fase 3 para a conta Fuçô crescer desde o início), além da vitrine e da aprovação pelo Telegram. **Fase 2** ML e vídeo 1. **Fase 3** vídeo 3, YouTube Shorts, TikTok e o Atendente nas redes. **Fase 4** TikTok Shop e otimização por métricas. Os recursos pagos entram pela escada de desbloqueio, não pela fase.
+- Roadmap em fases [decisão do Davi, ajustada]: **Fase 1** MVP com Shopee, vídeo 2, grupo do WhatsApp **e Instagram Reels** (trazido da Fase 3 para a conta Fuçô crescer desde o início), além da vitrine e da aprovação pelo Telegram. **Fase 2** ML (o vídeo 1 saiu da Fase 2 e virou degrau da escada, só com chave paga). **Fase 3** vídeo 3, YouTube Shorts, TikTok e o Atendente nas redes. **Fase 4** TikTok Shop e otimização por métricas. Os recursos pagos entram pela escada de desbloqueio, não pela fase.
 - Entregáveis finais pedidos pelo Davi: documento de planejamento (Mermaid, Paperclip × n8n, fluxo, modelo de dados, custos, riscos, roadmap) e uma sequência de prompts para o Claude Code, um por módulo, com TDD.
