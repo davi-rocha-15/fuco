@@ -2,6 +2,7 @@
 
   python3 -I infra/tts/test_server.py
 """
+import base64
 import json
 import os
 import socket
@@ -140,6 +141,64 @@ class ServerTest(unittest.TestCase):
             j = json.load(r)
         self.assertEqual(j["status"], "ok")
         self.assertEqual(j["primary"], "fake:ok")
+
+    def test_speed_e_timings(self):
+        st, h, body = self.post({"engine": "fake", "voice": "ok", "text": "Na Shopee, tá barato.", "speed": 1.25, "timings": True})
+        self.assertEqual(st, 200)
+        self.assertEqual(h["Content-Type"], "application/json")
+        j = json.loads(body)
+        self.assertEqual(j["timing"], "estimated")
+        self.assertEqual(base64.b64decode(j["wav"])[:4], b"RIFF")
+        self.assertEqual(h["X-Duration-Ms"], "800")  # 1000 ms / 1.25
+        self.assertEqual([w["text"] for w in j["words"]], ["Na", "Shopee,", "tá", "barato."])
+        self.assertEqual(j["words"][0]["startMs"], 0)
+        self.assertLessEqual(j["words"][-1]["endMs"], 800)
+        # Sem "timings": WAV puro, como antes.
+        st, h, body = self.post({"engine": "fake", "voice": "ok", "text": "olá", "speed": 1.0})
+        self.assertEqual((st, h["Content-Type"], body[:4]), (200, "audio/wav", b"RIFF"))
+
+    def test_speed_fora_da_faixa(self):
+        for sp in (0.5, 2.0, "1", True):
+            st, _, body = self.post({"engine": "fake", "voice": "ok", "text": "olá", "speed": sp})
+            self.assertEqual((st, json.loads(body)["error"]), (400, "invalid_request"), sp)
+        st, _, body = self.post({"engine": "fake", "voice": "ok", "text": "olá", "timings": "sim"})
+        self.assertEqual(st, 400)
+
+
+sys.path.insert(0, HERE)
+import server  # noqa: E402  (só funções puras; não sobe nada)
+
+
+class WordTimingTest(unittest.TestCase):
+    PS = "na ʃopˈi, tˈa."
+
+    def test_kokoro_words_pelo_pred_dur(self):
+        # <bos> 4 quadros, cada fonema 2 quadros (50 ms), <eos> 1.
+        pd = [4] + [2] * len(self.PS) + [1]
+        got = server.kokoro_words("Na Shopee, tá.", self.PS, set(self.PS), pd, 1000)
+        self.assertEqual(got, [
+            {"text": "Na", "startMs": 1100, "endMs": 1200},
+            {"text": "Shopee,", "startMs": 1250, "endMs": 1500},
+            {"text": "tá.", "startMs": 1600, "endMs": 1750},
+        ])
+
+    def test_kokoro_words_fonema_fora_do_vocab_e_descartado(self):
+        vocab = set(self.PS) - {"ˈ"}
+        pd = [4] + [2] * (len(self.PS) - 2) + [1]
+        got = server.kokoro_words("Na Shopee, tá.", self.PS, vocab, pd, 0)
+        self.assertEqual([(w["startMs"], w["endMs"]) for w in got], [(100, 200), (250, 450), (550, 650)])
+
+    def test_kokoro_words_nao_bate_devolve_none(self):
+        pd = [4] + [2] * len(self.PS) + [1]
+        self.assertIsNone(server.kokoro_words("Na Shopee tá mesmo.", self.PS, set(self.PS), pd, 0))
+        self.assertIsNone(server.kokoro_words("Na Shopee, tá.", self.PS, set(self.PS), pd[:-1], 0))
+
+    def test_estimate_words(self):
+        got = server.estimate_words("um dois, três", 0, 1300)
+        self.assertEqual([w["text"] for w in got], ["um", "dois,", "três"])
+        self.assertEqual(got[0]["startMs"], 0)
+        self.assertEqual(got[-1]["endMs"], 1300)
+        self.assertTrue(all(a["endMs"] <= b["startMs"] for a, b in zip(got, got[1:])))
 
 
 if __name__ == "__main__":
