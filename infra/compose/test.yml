@@ -1,0 +1,29 @@
+# Postgres 17 descartável para os testes do Core (Task P04).
+#   docker compose -f infra/compose/test.yml up -d --wait
+# O `pnpm test` do core sobe este serviço sozinho se ele não estiver no ar.
+#
+# - Só em 127.0.0.1 (porta 15433), dados em tmpfs (somem ao parar).
+# - Sem senha (trust): banco de teste, sem dado real, só no loopback. Nenhum segredo aqui.
+# - Projeto separado (`fuco-test`): não toca no Postgres nem nos volumes do compose principal.
+name: fuco-test
+
+services:
+  postgres-test:
+    image: postgres:17.6-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: postgres
+      TZ: America/Bahia
+      PGTZ: America/Bahia
+    ports:
+      - "127.0.0.1:15433:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    mem_limit: 256m
+    memswap_limit: 256m
