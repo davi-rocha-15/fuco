@@ -12,6 +12,8 @@ import type { MediaDeps } from './extract/media.js';
 import { registerBudgetRoutes } from './routes/budget.js';
 import { registerExtractRoutes } from './routes/extract.js';
 import { registerShopeeRoutes } from './routes/shopee.js';
+import { registerTtsRoutes } from './routes/tts.js';
+import type { Tts } from './tts/index.js';
 import { registerV1 } from './routes/v1.js';
 
 declare module 'fastify' {
@@ -37,6 +39,8 @@ export interface ServerDeps {
   categorias?: Categorias;
   /** MEDIA_ROOT e config/media.json (P07). Sem isso, POST /v1/extract responde 503. */
   media?: MediaDeps | undefined;
+  /** Narração (P08). Sem ela, POST /v1/tts responde 503. Aceita função para montar depois do servidor. */
+  tts?: Tts | (() => Tts | undefined) | undefined;
 }
 
 /** Nada que possa ter chave ou senha vai para o log. */
@@ -88,6 +92,8 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     const categorias = deps.categorias ?? loadCategorias();
     registerShopeeRoutes(app, deps.db, deps.linkRules, deps.shopee, categorias);
     registerExtractRoutes(app, deps.db, deps.shopee, categorias, deps.media);
+    const tts = deps.tts;
+    registerTtsRoutes(app, typeof tts === 'function' ? tts : () => tts);
     const budget = createBudgetController({
       db: deps.db,
       now: deps.now ?? (() => new Date()),

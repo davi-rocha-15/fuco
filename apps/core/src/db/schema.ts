@@ -25,8 +25,8 @@ export const NETWORKS = ['instagram', 'youtube', 'tiktok', 'whatsapp'] as const;
 export const LINK_SOURCES = ['generated', 'manual'] as const;
 export const PRODUCT_STATUSES = ['researched', 'linked', 'extracted', 'creatives', 'approval', 'scheduled', 'published', 'archived'] as const;
 export const MEDIA_KINDS = ['photo', 'audio', 'video', 'thumbnail', 'preview'] as const;
-/** De onde veio o arquivo de mídia (P07). `shopee_api` = imageUrl devolvida pela API de afiliados. */
-export const MEDIA_ORIGINS = ['shopee_api', 'generated'] as const;
+/** De onde veio o arquivo de mídia (P07). `shopee_api` = imageUrl devolvida pela API de afiliados. `tts` = narração (P08). */
+export const MEDIA_ORIGINS = ['shopee_api', 'generated', 'tts'] as const;
 export const CREATIVE_KINDS = ['photo', 'v1', 'v2', 'v3'] as const;
 export const CREATIVE_STATUSES = ['pending', 'rendering', 'ready', 'failed', 'discarded'] as const;
 export const APPROVAL_STATUSES = ['pending', 'approved', 'rejected', 'redo'] as const;
@@ -143,6 +143,10 @@ export const media = pgTable(
     license: text('license'),
     mimeType: text('mime_type'),
     sizeBytes: integer('size_bytes'),
+    /** Narração (P08): engine e voz que de fato falaram (a reserva, se a principal falhou) e a duração. */
+    ttsEngine: text('tts_engine'),
+    ttsVoice: text('tts_voice'),
+    durationMs: integer('duration_ms'),
     createdAt: createdAt(),
     deletedAt: ts('deleted_at'),
   },
@@ -154,6 +158,8 @@ export const media = pgTable(
     check('media_origin_ck', sql`${t.origin} is null or ${oneOf(t.origin, MEDIA_ORIGINS)}`),
     check('media_size_ck', sql`${t.sizeBytes} is null or ${t.sizeBytes} > 0`),
     check('media_sha256_ck', sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
+    check('media_duration_ck', sql`${t.durationMs} is null or ${t.durationMs} > 0`),
+    check('media_tts_ck', sql`${t.origin} is distinct from 'tts' or (${t.ttsEngine} is not null and ${t.ttsVoice} is not null and ${t.durationMs} is not null)`),
   ],
 );
 

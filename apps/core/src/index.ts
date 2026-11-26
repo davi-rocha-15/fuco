@@ -7,6 +7,9 @@ import { createShopeeAdapter, type ShopeeLogEvent } from './integrations/shopee/
 import { loadLlmModels } from './llm/models.js';
 import { loadLinkRules } from './rules.js';
 import { buildServer } from './server.js';
+import { createTtsHttpClient } from './tts/client.js';
+import { createTts, type Tts, type TtsLogEvent } from './tts/index.js';
+import { loadPronuncia } from './tts/normalize.js';
 
 const config = loadConfig();
 const { db, sql } = createDb(config.DATABASE_URL);
@@ -17,7 +20,9 @@ const shopee =
   config.SHOPEE_APP_ID && config.SHOPEE_SECRET
     ? createShopeeAdapter({ appId: config.SHOPEE_APP_ID, secret: config.SHOPEE_SECRET, linkRules, log: (e) => shopeeLog(e) })
     : undefined;
+let tts: Tts | undefined;
 const app = buildServer({
+  tts: () => tts,
   db,
   adminKey: config.ADMIN_KEY,
   linkRules,
@@ -27,6 +32,19 @@ const app = buildServer({
   llmModels: loadLlmModels(config.LLM_MODELS_PATH),
   llmDailyRequests: config.LLM_DAILY_REQUESTS,
 });
+
+const ttsLog = (e: TtsLogEvent) => (e.type === 'tts.synthesized' ? app.log.info({ tts: e }, e.type) : app.log.warn({ tts: e }, e.type));
+tts = createTts({
+  db,
+  root: config.MEDIA_ROOT,
+  client: createTtsHttpClient({ baseUrl: config.TTS_URL }),
+  primary: config.TTS_PRIMARY,
+  fallback: config.TTS_FALLBACK,
+  timeoutMs: config.TTS_TIMEOUT_MS,
+  pronuncia: loadPronuncia(config.TTS_PRONUNCIA_PATH),
+  log: ttsLog,
+});
+app.log.info({ primary: config.TTS_PRIMARY, fallback: config.TTS_FALLBACK }, 'tts configurado');
 
 shopeeLog = (e) => (e.type === 'shopee.retry' ? app.log.warn({ shopee: e }, e.type) : app.log.debug({ shopee: e }, e.type));
 if (!shopee) app.log.warn('SHOPEE_APP_ID/SHOPEE_SECRET vazias: adaptador da Shopee desligado');
