@@ -7,7 +7,7 @@ const env = z.object({
   /** Chave de admin do Core (claim/complete/fail e /v1/tts/unload). Vazia = worker parado. */
   FUCO_KEY: z.string().optional().transform((v) => (v?.trim() ? v.trim() : undefined)),
   MEDIA_ROOT: z.string().min(1).default('/midia'),
-  RENDER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
+  RENDER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(3),
   RENDER_POLL_MS: z.coerce.number().int().min(500).default(5000),
   /** Prazo de um render (plano: 5 min); o Core devolve à fila o job preso por mais de 10 min. */
   RENDER_TIMEOUT_MS: z.coerce.number().int().min(10_000).default(300_000),

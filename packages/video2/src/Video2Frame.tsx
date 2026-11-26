@@ -29,6 +29,17 @@ const pop = (frame: number, from: number, damping = 12) =>
 /** Card da foto (px no quadro de 1080×1920). */
 const CARD = { top: 470, left: SAFE, width: WIDTH_PX - 2 * SAFE, height: 720, border: 6, pad: 40 } as const;
 export const MAX_ZOOM = 1.06;
+/** Blocos de baixo: título, benefícios e legenda (até 2 linhas) sem se cobrirem. */
+export const LAYOUT = {
+  titleTop: 1205,
+  benefitsTop: 1432,
+  benefitsHeight: 48,
+  captionBottom: HEIGHT_PX - BOTTOM_RESERVED,
+  captionMaxLines: 2,
+  captionFont: 42,
+  captionLineHeight: 1.1,
+  captionPadY: 10,
+} as const;
 const DRIFT_PX = 8;
 
 function Etiquetas() {
@@ -154,7 +165,7 @@ export function Video2Frame({ input, frame, Image = 'img' as unknown as ImageCom
           <div
             data-layer="titulo"
             style={{
-              ...abs({ top: 1215, left: SAFE, width: 480 }),
+              ...abs({ top: LAYOUT.titleTop, left: SAFE, width: 480 }),
               fontFamily: FONT.condensed,
               fontWeight: 800,
               fontSize: 28 * TYPE_SCALE,
@@ -171,7 +182,16 @@ export function Video2Frame({ input, frame, Image = 'img' as unknown as ImageCom
           </div>
 
           {input.benefits.length > 0 && (
-            <div data-layer="beneficios" style={{ ...abs({ top: 1420, left: SAFE, width: 520 }), display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+            <div
+              data-layer="beneficios"
+              style={{
+                ...abs({ top: LAYOUT.benefitsTop, left: SAFE, right: SAFE + 24, height: LAYOUT.benefitsHeight }),
+                display: 'flex',
+                flexWrap: 'nowrap',
+                overflow: 'hidden',
+                gap: 12,
+              }}
+            >
               {input.benefits.map((b, i) => {
                 const k = interpolate(frame, [t.seloIn + 20 + i * 10, t.seloIn + 30 + i * 10], [0, 1], clamp);
                 return (
@@ -180,7 +200,9 @@ export function Video2Frame({ input, frame, Image = 'img' as unknown as ImageCom
                     style={{
                       fontFamily: FONT.condensed,
                       fontWeight: 700,
-                      fontSize: 30,
+                      fontSize: 28,
+                      lineHeight: 1.2,
+                      whiteSpace: 'nowrap',
                       textTransform: 'uppercase',
                       padding: '4px 14px',
                       background: COLORS.creme,
@@ -288,7 +310,7 @@ export function Video2Frame({ input, frame, Image = 'img' as unknown as ImageCom
             <div
               data-layer="legenda"
               style={{
-                ...abs({ left: SAFE, right: SAFE + 24, bottom: BOTTOM_RESERVED + 24 }),
+                ...abs({ left: SAFE, right: SAFE + 24, bottom: HEIGHT_PX - LAYOUT.captionBottom }),
                 display: 'flex',
                 justifyContent: 'center',
               }}
@@ -297,12 +319,16 @@ export function Video2Frame({ input, frame, Image = 'img' as unknown as ImageCom
                 style={{
                   fontFamily: FONT.condensed,
                   fontWeight: 800,
-                  fontSize: 46,
-                  lineHeight: 1.1,
+                  fontSize: LAYOUT.captionFont,
+                  lineHeight: LAYOUT.captionLineHeight,
+                  display: '-webkit-box',
+                  WebkitLineClamp: LAYOUT.captionMaxLines,
+                  WebkitBoxOrient: 'vertical',
+                  overflow: 'hidden',
                   textAlign: 'center',
                   background: COLORS.preto,
                   color: COLORS.creme,
-                  padding: '10px 22px',
+                  padding: `${LAYOUT.captionPadY}px 22px`,
                   borderRadius: 8,
                   opacity: interpolate(frame, [phrase.from, phrase.from + 4], [0, 1], clamp),
                   transform: `translateY(${interpolate(frame, [phrase.from, phrase.from + 6], [16, 0], clamp)}px)`,

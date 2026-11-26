@@ -241,7 +241,7 @@ services:
       FUCO_CORE_URL: http://core:8080
       # Vídeo 2 (P09): o worker pede jobs ao Core com a chave de admin (rede interna, sem porta).
       FUCO_KEY: ${ADMIN_KEY:-}
-      RENDER_CONCURRENCY: ${RENDER_CONCURRENCY:-2}
+      RENDER_CONCURRENCY: ${RENDER_CONCURRENCY:-3}
       # Render + Kokoro carregado passa de 2 GiB (medido na P09): solta o TTS antes de renderizar.
       RENDER_UNLOAD_TTS: ${RENDER_UNLOAD_TTS:-true}
     volumes:

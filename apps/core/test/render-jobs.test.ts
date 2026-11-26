@@ -217,6 +217,20 @@ describe('claim / complete / fail (só admin: o render-worker)', () => {
     expect((await ctx.post('/v1/render-jobs/claim', {})).status).toBe(204);
   });
 
+  test('re-render com o mesmo MP4 não duplica media nem criativo', async () => {
+    const { productId } = await produtoPronto();
+    const ids: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      await ctx.post('/v1/render-jobs', { productId, script: 'Oi.' });
+      const c = await ctx.post('/v1/render-jobs/claim', {});
+      const r = await ctx.post(`/v1/render-jobs/${c.body.id}/complete`, await fakeMp4(productId));
+      ids.push(r.body.creativeId);
+    }
+    expect(ids[0]).toBe(ids[1]);
+    expect(await ctx.db.select().from(creatives).where(eq(creatives.productId, productId))).toHaveLength(1);
+    expect(await ctx.db.select().from(media).where(and(eq(media.productId, productId), eq(media.kind, 'video')))).toHaveLength(1);
+  });
+
   test('complete recusa caminho fora do padrão ou sha que não bate com o arquivo', async () => {
     const { productId } = await produtoPronto();
     await ctx.post('/v1/render-jobs', { productId, script: 'Oi.' });

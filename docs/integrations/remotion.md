@@ -48,3 +48,12 @@
 - Plano Automators grátis.
 - Suporte a Alpine e nixOS.
 - Versão mínima de Node publicada (404). Usar Node 22, como no Dockerfile oficial.
+
+## P09: vídeo 2 (2026-11-26)
+APIs usadas, conferidas na doc oficial em 2026-11-26: `bundle({entryPoint, publicDir, rootDir, outDir, webpackOverride})`, `selectComposition`, `renderMedia({codec:'h264', concurrency, x264Preset, cancelSignal})`, `renderStill`, `makeCancelSignal`, `ensureBrowser`, `calculateMetadata`, `<Img>`, `<Audio>` de `@remotion/media` (o recomendado; o antigo virou `Html5Audio`), `loadFont` de `@remotion/fonts` (segura o render até a fonte carregar).
+
+- **Fontes locais:** Anton, Barlow Condensed 600/700/800 e Barlow 400/600 (OFL, repositório google/fonts) em `packages/video2/public/fonts`. Nada de Google Fonts no render; o único texto "fonts.googleapis" do bundle é o chunk da interface do Studio (não carrega no render).
+- **Foto e áudio:** a doc só documenta `staticFile` (pasta public) ou URL remota com CORS. O worker serve a foto e o WAV do job num servidor **só em 127.0.0.1**, porta aleatória, prefixo aleatório, com CORS e Range. O schema recusa qualquer outra origem.
+- **Decisão: 1 imagem por produto** (a Shopee só entrega 1). A foto fica **inteira** (`object-fit: contain`) num cartão creme com borda preta e sombra carimbo; o movimento é zoom lento até 1,06 + deriva de 8 px, que cabem na folga de 40 px do cartão (a foto nunca é cortada; teste confere). O resto do movimento vem das camadas: gancho que entra torto e sobe, título, selo DE/POR carimbado, chips de benefícios, legenda por frase do roteiro, listras do rabo descendo e o fecho. Sem banco de imagens e sem trilha: só a voz do TTS.
+- **Timeline:** voz entra em 0,5 s; vídeo = áudio + 1,5 s; selo em ~3,5 s; fecho "Fuçô? Link na bio." nos últimos 2,5 s. `#publi` e "Feito com IA" em todos os quadros (z-index 100, sem fade; teste quadro a quadro).
+- **Tipos:** tokens de texto ×2 no quadro de 1080 px; margem 48 px e 320 px livres embaixo, como na MARCA.md.

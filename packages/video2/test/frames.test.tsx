@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import { parseVideo2Props } from '../src/schema.js';
 import { timelineOf } from '../src/timeline.js';
-import { Video2Frame } from '../src/Video2Frame.js';
+import { LAYOUT, Video2Frame } from '../src/Video2Frame.js';
 import { baseProps } from './fixtures.js';
 
 function html(raw: Record<string, unknown>, frame: number): string {
@@ -114,5 +114,13 @@ describe('Video2Frame', () => {
     const raw = baseProps();
     const m = html(raw, 100);
     expect(m).not.toMatch(/https?:\/\/(?!127\.0\.0\.1)/);
+  });
+});
+
+describe('layout', () => {
+  test('a legenda (até 2 linhas) não cobre os benefícios e fica fora dos 320 px de baixo', () => {
+    const captionTop = LAYOUT.captionBottom - (LAYOUT.captionMaxLines * LAYOUT.captionFont * LAYOUT.captionLineHeight + 2 * LAYOUT.captionPadY);
+    expect(captionTop).toBeGreaterThan(LAYOUT.benefitsTop + LAYOUT.benefitsHeight);
+    expect(LAYOUT.captionBottom).toBeLessThanOrEqual(1920 - 320);
   });
 });

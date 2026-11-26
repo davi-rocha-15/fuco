@@ -33,7 +33,7 @@ export interface RemotionRenderer extends Renderer {
 
 export interface RendererOptions {
   root: string;
-  /** Abas do Chrome em paralelo. Padrão 2 (P01: igual ao padrão em tempo, menos briga com os outros serviços). */
+  /** Abas do Chrome em paralelo. Medido na P09 (4 threads): 2 → 41,6 s, 3 → 29,5 s, 4 → 27,2 s por 30 s de vídeo. */
   concurrency?: number;
   /** Bundle pronto (feito no build da imagem) ou onde gravar o bundle na primeira vez. */
   bundleDir?: string;
@@ -129,7 +129,7 @@ export function createRenderer(opts: RendererOptions): RemotionRenderer {
             codec: 'h264',
             outputLocation: tmp,
             inputProps,
-            concurrency: opts.concurrency ?? 2,
+            concurrency: opts.concurrency ?? 3,
             x264Preset: opts.x264Preset ?? 'veryfast',
             cancelSignal,
             logLevel: 'warn',

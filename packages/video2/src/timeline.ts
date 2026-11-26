@@ -38,6 +38,27 @@ export function timelineOf(p: Pick<Video2Props, 'audioDurationMs'>): Timeline {
 }
 
 const MIN_PHRASE_CHARS = 8;
+/** Uma legenda cabe em 2 linhas (42 px, Barlow Condensed 800, ~50 caracteres por linha). */
+export const MAX_PHRASE_CHARS = 80;
+
+/** Divide uma frase longa no ponto mais perto do meio: vírgula de preferência, senão espaço. */
+function splitLong(s: string): string[] {
+  if (s.length <= MAX_PHRASE_CHARS) return [s];
+  const mid = s.length / 2;
+  const cut = (re: RegExp) => {
+    let best = -1;
+    for (const m of s.matchAll(re)) {
+      const i = m.index + m[0].length;
+      if (i > 0 && i < s.length && (best < 0 || Math.abs(i - mid) < Math.abs(best - mid))) best = i;
+    }
+    return best;
+  };
+  let at = cut(/, /g);
+  // vírgula muito longe do meio deixa um pedaço grande demais: usa espaço
+  if (at < 0 || Math.max(at, s.length - at) > MAX_PHRASE_CHARS) at = cut(/ /g);
+  if (at < 0) return [s];
+  return [...splitLong(s.slice(0, at).trim()), ...splitLong(s.slice(at).trim())];
+}
 
 export interface Phrase {
   text: string;
@@ -58,7 +79,8 @@ export function phrasesOf(script: string, t: Pick<Timeline, 'audioFrom' | 'audio
       if (prev !== undefined && prev.length < MIN_PHRASE_CHARS) acc[acc.length - 1] = `${prev} ${s}`;
       else acc.push(s);
       return acc;
-    }, []);
+    }, [])
+    .flatMap(splitLong);
   const totalChars = parts.reduce((n, s) => n + s.length, 0);
   const span = t.audioTo - t.audioFrom;
   let acc = 0;

@@ -262,17 +262,25 @@ export async function completeJob(deps: RenderDeps, id: string, input: CompleteI
         })
         .returning({ id: media.id });
     }
-    const [c] = await tx
-      .insert(creatives)
-      .values({
-        productId: job.productId,
-        kind: 'v2',
-        platform: job.platform,
-        mediaId: m!.id,
-        priceSnapshotCents: props.priceCents,
-        status: 'ready',
-      })
-      .returning({ id: creatives.id });
+    // Mesmo vídeo (mesmo sha256) já virou criativo desta plataforma: reaproveita.
+    const samePlatform = job.platform === null ? isNull(creatives.platform) : eq(creatives.platform, job.platform);
+    let [c] = await tx
+      .select({ id: creatives.id })
+      .from(creatives)
+      .where(and(eq(creatives.productId, job.productId), eq(creatives.kind, 'v2'), eq(creatives.mediaId, m!.id), samePlatform));
+    c ??= (
+      await tx
+        .insert(creatives)
+        .values({
+          productId: job.productId,
+          kind: 'v2',
+          platform: job.platform,
+          mediaId: m!.id,
+          priceSnapshotCents: props.priceCents,
+          status: 'ready',
+        })
+        .returning({ id: creatives.id })
+    )[0];
     await tx
       .update(renderJobs)
       .set({ status: 'done', mediaId: m!.id, creativeId: c!.id, renderMs: input.renderMs, finishedAt: now, error: null })

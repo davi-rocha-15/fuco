@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { parseVideo2Props } from '../src/schema.js';
-import { FPS, HEIGHT, LEAD_FRAMES, TAIL_FRAMES, WIDTH, durationInFrames, phrasesOf, timelineOf } from '../src/timeline.js';
+import { FPS, HEIGHT, LEAD_FRAMES, MAX_PHRASE_CHARS, TAIL_FRAMES, WIDTH, durationInFrames, phrasesOf, timelineOf } from '../src/timeline.js';
 import { baseProps } from './fixtures.js';
 
 describe('timeline', () => {
@@ -49,5 +49,14 @@ describe('timeline', () => {
     expect(ph[0]!.from).toBe(LEAD_FRAMES);
     for (let i = 1; i < ph.length; i++) expect(ph[i]!.from).toBe(ph[i - 1]!.to);
     expect(ph.at(-1)!.to).toBe(LEAD_FRAMES + Math.ceil(27 * 30));
+  });
+
+  test('frase longa vira pedaços de até 80 caracteres, cortados em vírgula ou espaço, sem perder texto', () => {
+    const longa =
+      'A haste dobra em trezentos e sessenta graus, então alcança o fogão, a vela no pote fundo e a churrasqueira sem queimar o dedo.';
+    const ph = phrasesOf(`Fucei e achei. ${longa} Fuçô? Link na bio.`, { audioFrom: 15, audioTo: 615 });
+    for (const p of ph) expect(p.text.length, p.text).toBeLessThanOrEqual(MAX_PHRASE_CHARS);
+    expect(ph.map((p) => p.text).join(' ')).toBe(`Fucei e achei. ${longa} Fuçô? Link na bio.`);
+    expect(ph.length).toBeGreaterThanOrEqual(4);
   });
 });
