@@ -1,18 +1,33 @@
-import { buildServer } from "./server.js";
+import { loadConfig } from './config.js';
+import { createDb } from './db/client.js';
+import { runMigrations } from './db/migrate.js';
+import { loadLinkRules } from './rules.js';
+import { buildServer } from './server.js';
 
-const port = Number(process.env.PORT ?? 8080);
-const host = process.env.HOST ?? "0.0.0.0"; // dentro do container; a porta do host fica em 127.0.0.1
+const config = loadConfig();
+const { db, sql } = createDb(config.DATABASE_URL);
+const app = buildServer({ db, adminKey: config.ADMIN_KEY, linkRules: loadLinkRules(config.LINK_RULES_PATH) });
 
-const app = buildServer();
+if (!config.ADMIN_KEY) app.log.warn('ADMIN_KEY vazia: nenhuma chave de admin aceita');
 
-for (const sig of ["SIGTERM", "SIGINT"] as const) {
+for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   process.on(sig, () => {
-    app.log.info({ sig }, "encerrando");
-    void app.close().then(() => process.exit(0));
+    app.log.info({ sig }, 'encerrando');
+    void app
+      .close()
+      .then(() => sql.end())
+      .then(() => process.exit(0));
   });
 }
 
-app.listen({ port, host }).catch((err: unknown) => {
-  app.log.error(err);
+try {
+  if (config.MIGRATE_ON_START === 'true') {
+    await runMigrations(db);
+    app.log.info('migrações aplicadas');
+  }
+  // dentro do container; a porta do host fica em 127.0.0.1
+  await app.listen({ port: config.PORT, host: config.HOST });
+} catch (err) {
+  app.log.error({ err: err instanceof Error ? err.message : String(err) }, 'falha ao subir');
   process.exit(1);
-});
+}

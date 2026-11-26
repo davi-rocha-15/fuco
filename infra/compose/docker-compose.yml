@@ -56,6 +56,8 @@ services:
       TZ: America/Bahia
       DATABASE_URL: postgres://fuco:${CORE_DB_PASSWORD}@postgres:5432/fuco
       MEDIA_ROOT: /midia
+      # Chave do Painel e do n8n (P04). Vazia = nenhum acesso de admin. As migrações rodam no boot.
+      ADMIN_KEY: ${ADMIN_KEY:-}
     volumes:
       - ${MEDIA_ROOT:?defina MEDIA_ROOT}:/midia
     ports:

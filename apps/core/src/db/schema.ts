@@ -1,0 +1,354 @@
+// Modelo de dados da Fuçô (§4 do planejamento), Task P04.
+// Regras: dinheiro em centavos inteiros (BRL), datas em timestamptz, valores fechados checados no banco.
+import { sql, type SQL } from 'drizzle-orm';
+import {
+  bigint,
+  boolean,
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  type AnyPgColumn,
+} from 'drizzle-orm/pg-core';
+
+export const PLATFORMS = ['shopee', 'ml', 'tiktok'] as const;
+export const NETWORKS = ['instagram', 'youtube', 'tiktok', 'whatsapp'] as const;
+/** Origem do link de afiliado: gerado pela esteira (API/automação) ou colado à mão (Painel, fallback). */
+export const LINK_SOURCES = ['generated', 'manual'] as const;
+export const PRODUCT_STATUSES = ['researched', 'linked', 'extracted', 'creatives', 'approval', 'scheduled', 'published', 'archived'] as const;
+export const MEDIA_KINDS = ['photo', 'audio', 'video', 'thumbnail', 'preview'] as const;
+export const CREATIVE_KINDS = ['photo', 'v1', 'v2', 'v3'] as const;
+export const CREATIVE_STATUSES = ['pending', 'rendering', 'ready', 'failed', 'discarded'] as const;
+export const APPROVAL_STATUSES = ['pending', 'approved', 'rejected', 'redo'] as const;
+export const SCHEDULE_MODES = ['auto', 'semi'] as const;
+export const SCHEDULE_STATUSES = ['scheduled', 'paused', 'publishing', 'published', 'failed', 'cancelled'] as const;
+export const REVENUE_STATUSES = ['pending', 'confirmed', 'reversed'] as const;
+export const REVENUE_SOURCES = ['api', 'manual'] as const;
+
+const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
+const createdAt = () => ts('created_at').notNull().defaultNow();
+const id = () => uuid('id').primaryKey().defaultRandom();
+const cents = (name: string) => bigint(name, { mode: 'number' });
+
+/** `col in ('a','b')` para uma lista fechada de valores. */
+function oneOf(col: AnyPgColumn, values: readonly string[]): SQL {
+  // Constantes do código (nunca entrada do usuário); DDL não aceita parâmetros.
+  const list = values.map((v) => `'${v.replace(/'/g, "''")}'`).join(', ');
+  return sql`${col} in (${sql.raw(list)})`;
+}
+
+export const products = pgTable(
+  'products',
+  {
+    id: id(),
+    vitrineNumber: integer('vitrine_number').notNull().generatedAlwaysAsIdentity(),
+    title: text('title').notNull(),
+    /** normalizeTitle(title): chave para achar produto repetido. */
+    normalizedTitle: text('normalized_title').notNull(),
+    category: text('category').notNull(),
+    researchReason: text('research_reason').notNull(),
+    status: text('status', { enum: PRODUCT_STATUSES }).notNull().default('researched'),
+    lastWorkedAt: ts('last_worked_at').notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('products_vitrine_number_uq').on(t.vitrineNumber),
+    index('products_normalized_title_idx').on(t.normalizedTitle, t.lastWorkedAt),
+    check('products_status_ck', oneOf(t.status, PRODUCT_STATUSES)),
+    check('products_title_ck', sql`${t.normalizedTitle} <> ''`),
+  ],
+);
+
+export const listings = pgTable(
+  'listings',
+  {
+    id: id(),
+    productId: uuid('product_id').notNull().references(() => products.id, { onDelete: 'restrict' }),
+    platform: text('platform', { enum: PLATFORMS }).notNull(),
+    sourceUrl: text('source_url'),
+    affiliateUrl: text('affiliate_url').notNull(),
+    linkSource: text('link_source', { enum: LINK_SOURCES }).notNull(),
+    priceCents: cents('price_cents'),
+    originalPriceCents: cents('original_price_cents'),
+    priceCheckedAt: ts('price_checked_at'),
+    createdAt: createdAt(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('listings_product_platform_uq').on(t.productId, t.platform),
+    index('listings_platform_idx').on(t.platform),
+    check('listings_platform_ck', oneOf(t.platform, PLATFORMS)),
+    check('listings_link_source_ck', oneOf(t.linkSource, LINK_SOURCES)),
+    check('listings_affiliate_https_ck', sql`${t.affiliateUrl} like 'https://%'`),
+    check('listings_price_ck', sql`${t.priceCents} is null or ${t.priceCents} >= 0`),
+    check(
+      'listings_original_price_ck',
+      sql`${t.originalPriceCents} is null or (${t.priceCents} is not null and ${t.originalPriceCents} >= ${t.priceCents})`,
+    ),
+  ],
+);
+
+export const priceChecks = pgTable(
+  'price_checks',
+  {
+    id: id(),
+    listingId: uuid('listing_id').notNull().references(() => listings.id, { onDelete: 'cascade' }),
+    priceCents: cents('price_cents').notNull(),
+    originalPriceCents: cents('original_price_cents'),
+    checkedAt: ts('checked_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('price_checks_listing_idx').on(t.listingId, t.checkedAt),
+    check('price_checks_price_ck', sql`${t.priceCents} >= 0`),
+  ],
+);
+
+export const media = pgTable(
+  'media',
+  {
+    id: id(),
+    productId: uuid('product_id').notNull().references(() => products.id, { onDelete: 'restrict' }),
+    kind: text('kind', { enum: MEDIA_KINDS }).notNull(),
+    path: text('path').notNull(),
+    sha256: text('sha256').notNull(),
+    sourceUrl: text('source_url'),
+    createdAt: createdAt(),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [
+    index('media_product_idx').on(t.productId),
+    check('media_kind_ck', oneOf(t.kind, MEDIA_KINDS)),
+    check('media_sha256_ck', sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
+  ],
+);
+
+export const creatives = pgTable(
+  'creatives',
+  {
+    id: id(),
+    productId: uuid('product_id').notNull().references(() => products.id, { onDelete: 'restrict' }),
+    kind: text('kind', { enum: CREATIVE_KINDS }).notNull(),
+    /** Só no v2, quando o preço difere entre plataformas. */
+    platform: text('platform', { enum: PLATFORMS }),
+    mediaId: uuid('media_id').references(() => media.id),
+    priceSnapshotCents: cents('price_snapshot_cents'),
+    status: text('status', { enum: CREATIVE_STATUSES }).notNull().default('pending'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('creatives_product_idx').on(t.productId),
+    check('creatives_kind_ck', oneOf(t.kind, CREATIVE_KINDS)),
+    check('creatives_status_ck', oneOf(t.status, CREATIVE_STATUSES)),
+    check('creatives_platform_ck', sql`${t.platform} is null or (${t.kind} = 'v2' and ${oneOf(t.platform, PLATFORMS)})`),
+  ],
+);
+
+export const captions = pgTable(
+  'captions',
+  {
+    id: id(),
+    productId: uuid('product_id').notNull().references(() => products.id, { onDelete: 'restrict' }),
+    network: text('network', { enum: NETWORKS }).notNull(),
+    text: text('text').notNull(),
+    hashtags: text('hashtags').array().notNull().default(sql`'{}'::text[]`),
+    hasPubli: boolean('has_publi').notNull().default(false),
+    aiLabel: boolean('ai_label').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index('captions_product_idx').on(t.productId), check('captions_network_ck', oneOf(t.network, NETWORKS))],
+);
+
+export const approvalPackages = pgTable(
+  'approval_packages',
+  {
+    id: id(),
+    productId: uuid('product_id').notNull().references(() => products.id, { onDelete: 'restrict' }),
+    version: integer('version').notNull(),
+    status: text('status', { enum: APPROVAL_STATUSES }).notNull().default('pending'),
+    comment: text('comment'),
+    decidedAt: ts('decided_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('approval_packages_product_version_uq').on(t.productId, t.version),
+    check('approval_packages_status_ck', oneOf(t.status, APPROVAL_STATUSES)),
+    check('approval_packages_version_ck', sql`${t.version} >= 1`),
+  ],
+);
+
+export const approvalItems = pgTable(
+  'approval_items',
+  {
+    id: id(),
+    packageId: uuid('package_id').notNull().references(() => approvalPackages.id, { onDelete: 'cascade' }),
+    creativeId: uuid('creative_id').references(() => creatives.id),
+    captionId: uuid('caption_id').references(() => captions.id),
+    listingId: uuid('listing_id').references(() => listings.id),
+    status: text('status', { enum: APPROVAL_STATUSES }).notNull().default('pending'),
+    comment: text('comment'),
+  },
+  (t) => [
+    index('approval_items_package_idx').on(t.packageId),
+    check('approval_items_status_ck', oneOf(t.status, APPROVAL_STATUSES)),
+  ],
+);
+
+export const scheduleItems = pgTable(
+  'schedule_items',
+  {
+    id: id(),
+    packageId: uuid('package_id').notNull().references(() => approvalPackages.id, { onDelete: 'restrict' }),
+    network: text('network', { enum: NETWORKS }).notNull(),
+    platform: text('platform', { enum: PLATFORMS }),
+    scheduledAt: ts('scheduled_at').notNull(),
+    mode: text('mode', { enum: SCHEDULE_MODES }).notNull(),
+    status: text('status', { enum: SCHEDULE_STATUSES }).notNull().default('scheduled'),
+    error: text('error'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('schedule_items_due_idx').on(t.status, t.scheduledAt),
+    check('schedule_items_network_ck', oneOf(t.network, NETWORKS)),
+    check('schedule_items_platform_ck', sql`${t.platform} is null or ${oneOf(t.platform, PLATFORMS)}`),
+    check('schedule_items_mode_ck', oneOf(t.mode, SCHEDULE_MODES)),
+    check('schedule_items_status_ck', oneOf(t.status, SCHEDULE_STATUSES)),
+  ],
+);
+
+export const publications = pgTable(
+  'publications',
+  {
+    id: id(),
+    scheduleItemId: uuid('schedule_item_id').notNull().references(() => scheduleItems.id, { onDelete: 'restrict' }),
+    network: text('network', { enum: NETWORKS }).notNull(),
+    externalId: text('external_id'),
+    publishedAt: ts('published_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('publications_schedule_item_uq').on(t.scheduleItemId),
+    check('publications_network_ck', oneOf(t.network, NETWORKS)),
+  ],
+);
+
+export const clicks = pgTable(
+  'clicks',
+  {
+    id: id(),
+    listingId: uuid('listing_id').notNull().references(() => listings.id, { onDelete: 'restrict' }),
+    clickedAt: ts('clicked_at').notNull(),
+    /** Id do clique no D1, para importar sem duplicar. */
+    externalId: text('external_id'),
+  },
+  (t) => [index('clicks_listing_idx').on(t.listingId, t.clickedAt), uniqueIndex('clicks_external_uq').on(t.externalId)],
+);
+
+export const metrics = pgTable(
+  'metrics',
+  {
+    id: id(),
+    publicationId: uuid('publication_id').notNull().references(() => publications.id, { onDelete: 'cascade' }),
+    collectedAt: ts('collected_at').notNull().defaultNow(),
+    views: bigint('views', { mode: 'number' }),
+    likes: bigint('likes', { mode: 'number' }),
+    comments: bigint('comments', { mode: 'number' }),
+    raw: jsonb('raw'),
+  },
+  (t) => [index('metrics_publication_idx').on(t.publicationId, t.collectedAt)],
+);
+
+export const budgetMonths = pgTable(
+  'budget_months',
+  {
+    /** Primeiro dia do mês (America/Bahia). */
+    month: date('month', { mode: 'string' }).primaryKey(),
+    capCents: cents('cap_cents').notNull().default(0),
+  },
+  (t) => [
+    check('budget_months_first_day_ck', sql`extract(day from ${t.month}) = 1`),
+    check('budget_months_cap_ck', sql`${t.capCents} >= 0`),
+  ],
+);
+
+export const revenueEntries = pgTable(
+  'revenue_entries',
+  {
+    id: id(),
+    platform: text('platform', { enum: PLATFORMS }).notNull(),
+    month: date('month', { mode: 'string' }).notNull().references(() => budgetMonths.month),
+    amountCents: cents('amount_cents').notNull(),
+    status: text('status', { enum: REVENUE_STATUSES }).notNull(),
+    source: text('source', { enum: REVENUE_SOURCES }).notNull(),
+    externalId: text('external_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('revenue_entries_month_idx').on(t.month),
+    uniqueIndex('revenue_entries_external_uq').on(t.platform, t.externalId),
+    check('revenue_entries_platform_ck', oneOf(t.platform, PLATFORMS)),
+    check('revenue_entries_status_ck', oneOf(t.status, REVENUE_STATUSES)),
+    check('revenue_entries_source_ck', oneOf(t.source, REVENUE_SOURCES)),
+    check('revenue_entries_amount_ck', sql`${t.amountCents} >= 0`),
+  ],
+);
+
+export const spendLedger = pgTable(
+  'spend_ledger',
+  {
+    id: id(),
+    month: date('month', { mode: 'string' }).notNull().references(() => budgetMonths.month),
+    provider: text('provider').notNull(),
+    feature: text('feature').notNull(),
+    amountCents: cents('amount_cents').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('spend_ledger_month_idx').on(t.month), check('spend_ledger_amount_ck', sql`${t.amountCents} >= 0`)],
+);
+
+export const featureFlags = pgTable('feature_flags', {
+  key: text('key').primaryKey(),
+  enabled: boolean('enabled').notNull().default(false),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
+export const conversations = pgTable(
+  'conversations',
+  {
+    id: id(),
+    network: text('network', { enum: NETWORKS }).notNull(),
+    externalUser: text('external_user').notNull(),
+    inbound: text('inbound').notNull(),
+    outbound: text('outbound'),
+    intent: text('intent'),
+    linksSent: text('links_sent').array().notNull().default(sql`'{}'::text[]`),
+    productId: uuid('product_id').references(() => products.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('conversations_user_idx').on(t.network, t.externalUser, t.createdAt),
+    check('conversations_network_ck', oneOf(t.network, NETWORKS)),
+  ],
+);
+
+/** Chave de API por esteira, presa a UMA plataforma. Só o sha256 da chave fica no banco. */
+export const esteiraKeys = pgTable(
+  'esteira_keys',
+  {
+    id: id(),
+    platform: text('platform', { enum: PLATFORMS }).notNull(),
+    name: text('name').notNull(),
+    keyHash: text('key_hash').notNull(),
+    createdAt: createdAt(),
+    revokedAt: ts('revoked_at'),
+  },
+  (t) => [
+    uniqueIndex('esteira_keys_hash_uq').on(t.keyHash),
+    check('esteira_keys_platform_ck', oneOf(t.platform, PLATFORMS)),
+    check('esteira_keys_hash_ck', sql`${t.keyHash} ~ '^[0-9a-f]{64}$'`),
+  ],
+);
