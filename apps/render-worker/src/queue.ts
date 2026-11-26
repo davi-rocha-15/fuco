@@ -5,6 +5,7 @@
 // → render (Remotion) → Core /complete (linha em media, origin=render, e creative v2).
 import { join, normalize, sep } from 'node:path';
 import type { ClaimedJob, CoreClient } from './core-client.js';
+import { PreviewError } from './preview.js';
 import type { Renderer } from './render.js';
 
 export class JobFailure extends Error {
@@ -68,7 +69,7 @@ export function createWorker(deps: WorkerDeps) {
       });
     } catch (err) {
       log({ type: 'render.failed', jobId: job.id, error: err instanceof Error ? err.name : 'unknown' });
-      throw new JobFailure('render_failed');
+      throw new JobFailure(err instanceof PreviewError ? err.code : 'render_failed');
     }
     await deps.core.complete(job.id, { ...r, audioMediaId: tts.mediaId });
     log({ type: 'render.job_done', jobId: job.id, productId: job.productId, ttsMs, renderMs: r.renderMs, totalMs: Date.now() - t0 });

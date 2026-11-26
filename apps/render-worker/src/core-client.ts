@@ -21,12 +21,20 @@ export interface ClaimedJob {
   input: JobInput;
 }
 
+export interface PreviewFile {
+  /** produtos/<id>/video/<sha256>-720p.mp4 (720×1280, < 50 MB). */
+  path: string;
+  sha256: string;
+  sizeBytes: number;
+}
+
 export interface RenderResult {
   path: string;
   sha256: string;
   sizeBytes: number;
   durationMs: number;
   renderMs: number;
+  preview: PreviewFile;
 }
 
 export interface CoreClient {

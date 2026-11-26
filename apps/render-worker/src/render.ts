@@ -10,6 +10,7 @@ import { bundle, type WebpackOverrideFn } from '@remotion/bundler';
 import { ensureBrowser, makeCancelSignal, renderMedia, renderStill, selectComposition } from '@remotion/renderer';
 import { COMPOSITION_ID, parseVideo2Props, type Video2Input } from '@fuco/video2';
 import { serveAssets } from './assets.js';
+import { makePreview } from './preview.js';
 import type { RenderResult } from './core-client.js';
 
 /** Props do job sem as URLs (o worker põe as do servidor local). */
@@ -144,8 +145,19 @@ export function createRenderer(opts: RendererOptions): RemotionRenderer {
         else await rename(tmp, abs);
         const { size } = await stat(abs);
         const durationMs = Math.round((composition.durationInFrames * 1000) / composition.fps);
-        log({ type: 'render.done', productId: input.productId, renderMs, durationMs, sizeBytes: size });
-        return { path, sha256, sizeBytes: size, durationMs, renderMs };
+        const pv = await makePreview({ root: opts.root, productId: input.productId, srcAbs: abs, durationMs });
+        const preview = { path: pv.path, sha256: pv.sha256, sizeBytes: pv.sizeBytes };
+        log({
+          type: 'render.done',
+          productId: input.productId,
+          renderMs,
+          durationMs,
+          sizeBytes: size,
+          previewBytes: pv.sizeBytes,
+          previewMs: pv.transcodeMs,
+          previewAttempts: pv.attempts,
+        });
+        return { path, sha256, sizeBytes: size, durationMs, renderMs, preview };
       } catch (err) {
         await rm(tmp, { force: true });
         throw err;

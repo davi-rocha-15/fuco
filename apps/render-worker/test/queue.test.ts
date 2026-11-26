@@ -3,11 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import type { ClaimedJob, CoreClient } from '../src/core-client.js';
+import { PreviewError } from '../src/preview.js';
 import { createWorker, JobFailure } from '../src/queue.js';
 import type { Renderer } from '../src/render.js';
 
 const PID = '11111111-1111-4111-8111-111111111111';
 const SHA = 'a'.repeat(64);
+const PV = { path: `produtos/${PID}/video/${'9'.repeat(64)}-720p.mp4`, sha256: '9'.repeat(64), sizeBytes: 5 };
 
 function job(id: string): ClaimedJob {
   return {
@@ -73,7 +75,7 @@ describe('fila do render-worker', () => {
         maxRunning = Math.max(maxRunning, running);
         await new Promise((r) => setTimeout(r, 20));
         running--;
-        return { path: `produtos/${productId}/video/${'c'.repeat(64)}.mp4`, sha256: 'c'.repeat(64), sizeBytes: 10, durationMs: 6500, renderMs: 20 };
+        return { path: `produtos/${productId}/video/${'c'.repeat(64)}.mp4`, sha256: 'c'.repeat(64), sizeBytes: 10, durationMs: 6500, renderMs: 20, preview: PV };
       },
     };
     const w = createWorker({ core: fakeCore([job('j1'), job('j2'), job('j3')], log), renderer, root, unloadTtsBeforeRender: false });
@@ -89,7 +91,7 @@ describe('fila do render-worker', () => {
     const renderer: Renderer = {
       async render(input) {
         log.push(`render ${input.props.audioDurationMs} ${input.imageAbs.endsWith('.jpg')} ${input.audioAbs.endsWith('.wav')}`);
-        return { path: `produtos/${PID}/video/${'c'.repeat(64)}.mp4`, sha256: 'c'.repeat(64), sizeBytes: 10, durationMs: 6500, renderMs: 1 };
+        return { path: `produtos/${PID}/video/${'c'.repeat(64)}.mp4`, sha256: 'c'.repeat(64), sizeBytes: 10, durationMs: 6500, renderMs: 1, preview: PV };
       },
     };
     const w = createWorker({ core: fakeCore([job('j1')], log), renderer, root, unloadTtsBeforeRender: true });
@@ -104,7 +106,7 @@ describe('fila do render-worker', () => {
     const renderer: Renderer = {
       async render() {
         if (n++ === 0) throw new Error('chrome caiu com /caminho/secreto');
-        return { path: `produtos/${PID}/video/${'c'.repeat(64)}.mp4`, sha256: 'c'.repeat(64), sizeBytes: 10, durationMs: 6500, renderMs: 1 };
+        return { path: `produtos/${PID}/video/${'c'.repeat(64)}.mp4`, sha256: 'c'.repeat(64), sizeBytes: 10, durationMs: 6500, renderMs: 1, preview: PV };
       },
     };
     const w = createWorker({ core: fakeCore([job('j1'), job('j2')], log), renderer, root, unloadTtsBeforeRender: false });
@@ -128,6 +130,19 @@ describe('fila do render-worker', () => {
     await w.tick();
     expect(log).toContain('fail j1 image_not_allowed');
     expect(log).not.toContain('tts');
+  });
+
+  test('prévia grande demais vira fail preview_too_large', async () => {
+    const root = await mediaRoot();
+    const log: string[] = [];
+    const renderer: Renderer = {
+      async render() {
+        throw new PreviewError('preview_too_large');
+      },
+    };
+    const w = createWorker({ core: fakeCore([job('j1')], log), renderer, root, unloadTtsBeforeRender: false });
+    await w.tick();
+    expect(log).toContain('fail j1 preview_too_large');
   });
 
   test('JobFailure leva o código para o Core', () => {

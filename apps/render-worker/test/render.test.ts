@@ -1,4 +1,5 @@
 // Render real (Chrome headless do Remotion): 3 s de vídeo com uma foto e um WAV gerados aqui.
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -97,6 +98,11 @@ describe('render real do V2', () => {
     expect(r.sizeBytes).toBe(bytes.length);
     expect(bytes.subarray(4, 8).toString()).toBe('ftyp');
     expect(r.durationMs).toBe(4500);
+    // prévia para o Telegram: 720×1280 e < 50 MB
+    expect(r.preview.path).toMatch(new RegExp(`^produtos/${PID}/video/[0-9a-f]{64}-720p\\.mp4$`));
+    expect(r.preview.sizeBytes).toBeLessThan(50 * 1024 * 1024);
+    const dims = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', join(root, r.preview.path)]);
+    expect(dims.toString().trim()).toBe('720,1280');
     // sem arquivo temporário sobrando
     expect((await readdir(join(root, 'produtos', PID, 'video'))).filter((f) => f.startsWith('.'))).toEqual([]);
   }, 240_000);
