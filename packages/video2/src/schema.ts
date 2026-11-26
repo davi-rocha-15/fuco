@@ -30,6 +30,11 @@ export const video2PropsSchema = z.object({
   audioDurationMs: z.number().int().min(MIN_AUDIO_MS).max(MAX_AUDIO_MS),
   /** Texto do roteiro (o que a voz fala). Vira a legenda em frases. */
   script: z.string().trim().min(1).max(5000),
+  /** Tempo por palavra do TTS (P10), em ms desde o começo do áudio. Com ele, a legenda destaca a palavra atual. */
+  words: z
+    .array(z.object({ text: z.string().min(1).max(64), startMs: z.number().int().min(0), endMs: z.number().int().min(0) }))
+    .max(5000)
+    .optional(),
 });
 
 export type Video2Input = z.input<typeof video2PropsSchema>;

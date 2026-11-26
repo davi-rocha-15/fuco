@@ -40,6 +40,11 @@ async function mediaRoot() {
   return root;
 }
 
+const WORDS = [
+  { text: 'Fucei', startMs: 0, endMs: 400 },
+  { text: 'achei.', startMs: 450, endMs: 900 },
+];
+
 function fakeCore(jobs: ClaimedJob[], log: string[]): CoreClient {
   return {
     async claim() {
@@ -49,7 +54,7 @@ function fakeCore(jobs: ClaimedJob[], log: string[]): CoreClient {
     },
     async tts({ productId }) {
       log.push('tts');
-      return { mediaId: 'm-audio', durationMs: 5000, path: `produtos/${productId}/audio/${'b'.repeat(64)}.wav` };
+      return { mediaId: 'm-audio', durationMs: 5000, path: `produtos/${productId}/audio/${'b'.repeat(64)}.wav`, words: WORDS };
     },
     async unloadTts() {
       log.push('unload');
@@ -90,13 +95,14 @@ describe('fila do render-worker', () => {
     const log: string[] = [];
     const renderer: Renderer = {
       async render(input) {
-        log.push(`render ${input.props.audioDurationMs} ${input.imageAbs.endsWith('.jpg')} ${input.audioAbs.endsWith('.wav')}`);
+        log.push(`render ${input.props.audioDurationMs} ${input.imageAbs.endsWith('.jpg')} ${input.audioAbs.endsWith('.wav')} words=${input.props.words?.length}`);
         return { path: `produtos/${PID}/video/${'c'.repeat(64)}.mp4`, sha256: 'c'.repeat(64), sizeBytes: 10, durationMs: 6500, renderMs: 1, preview: PV };
       },
     };
     const w = createWorker({ core: fakeCore([job('j1')], log), renderer, root, unloadTtsBeforeRender: true });
     expect(await w.tick()).toBe(true);
-    expect(log).toEqual(['claim j1', 'tts', 'unload', 'render 5000 true true', `complete j1 produtos/${PID}/video/${'c'.repeat(64)}.mp4`]);
+    // O tempo por palavra do TTS (P10) vai para a legenda do vídeo.
+    expect(log).toEqual(['claim j1', 'tts', 'unload', 'render 5000 true true words=2', `complete j1 produtos/${PID}/video/${'c'.repeat(64)}.mp4`]);
   });
 
   test('falha do render vira fail com código fechado e a fila continua', async () => {

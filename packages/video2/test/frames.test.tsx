@@ -110,6 +110,24 @@ describe('Video2Frame', () => {
     expect(layers(html(raw, t.total - 1))).not.toContain('legenda');
   });
 
+  test('com tempo por palavra: destaca a palavra que está sendo falada (P10)', () => {
+    const words = [
+      { text: 'Fucei', startMs: 0, endMs: 400 },
+      { text: 'e', startMs: 450, endMs: 500 },
+      { text: 'achei.', startMs: 550, endMs: 1000 },
+    ];
+    const raw = baseProps({ words });
+    const t = timelineOf(parseVideo2Props(raw));
+    const at = (ms: number) => html(raw, t.audioFrom + Math.round((ms * 30) / 1000));
+    const current = (m: string) => [...m.matchAll(/data-word="atual"[^>]*>([^<]+)</g)].map((x) => x[1]);
+    expect(current(at(100))).toEqual(['Fucei']);
+    expect(current(at(600))).toEqual(['achei.']);
+    // A frase inteira fica na tela; só uma palavra destacada.
+    expect(at(600)).toContain('Fucei');
+    // Sem words: legenda antiga (frase inteira, sem destaque).
+    expect(current(html(baseProps(), t.audioFrom + 5))).toEqual([]);
+  });
+
   test('nenhuma URL externa (Google Fonts etc.) no quadro', () => {
     const raw = baseProps();
     const m = html(raw, 100);

@@ -63,7 +63,18 @@ export function createWorker(deps: WorkerDeps) {
     try {
       r = await deps.renderer.render({
         productId: job.productId,
-        props: { title, hook, benefits, priceCents, originalPriceCents, checkedAt, vitrineNumber, script, audioDurationMs: tts.durationMs },
+        props: {
+          title,
+          hook,
+          benefits,
+          priceCents,
+          originalPriceCents,
+          checkedAt,
+          vitrineNumber,
+          script,
+          audioDurationMs: tts.durationMs,
+          ...(tts.words?.length ? { words: tts.words } : {}),
+        },
         imageAbs,
         audioAbs,
       });

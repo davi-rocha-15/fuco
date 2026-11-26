@@ -91,3 +91,53 @@ export function phrasesOf(script: string, t: Pick<Timeline, 'audioFrom' | 'audio
     return { text, from, to };
   });
 }
+
+// ---------------------------------------------------------------------------------------------
+// Legenda por palavra (P10): tempos que o TTS devolve (ms desde o começo do áudio).
+
+export interface WordTimingMs {
+  text: string;
+  startMs: number;
+  endMs: number;
+}
+
+export interface TimedWord {
+  text: string;
+  /** Quadro em que a palavra começa a soar. */
+  from: number;
+  /** Até a próxima palavra começar (a última vai até o fim da frase). */
+  to: number;
+}
+
+export interface WordPhrase extends Phrase {
+  words: TimedWord[];
+}
+
+/** Palavras com tempo → frases (quebra no ponto ou antes de passar de MAX_PHRASE_CHARS). */
+export function phrasesFromWords(words: readonly WordTimingMs[], t: Pick<Timeline, 'audioFrom' | 'audioTo'>): WordPhrase[] {
+  const frameOf = (ms: number) => Math.min(t.audioTo, t.audioFrom + Math.round((ms * FPS) / 1000));
+  const groups: WordTimingMs[][] = [];
+  let cur: WordTimingMs[] = [];
+  const len = (g: WordTimingMs[]) => g.reduce((n, w) => n + w.text.length, 0) + Math.max(0, g.length - 1);
+  for (const w of words) {
+    if (cur.length && len([...cur, w]) > MAX_PHRASE_CHARS) {
+      groups.push(cur);
+      cur = [];
+    }
+    cur.push(w);
+    // Fim de frase; "Fuçô?" sozinho (curto) junta com a próxima, como no phrasesOf.
+    if (/[.!?…]$/.test(w.text) && len(cur) >= MIN_PHRASE_CHARS) {
+      groups.push(cur);
+      cur = [];
+    }
+  }
+  if (cur.length) groups.push(cur);
+
+  const starts = groups.map((g) => frameOf(g[0]!.startMs));
+  return groups.map((g, i) => {
+    const from = starts[i]!;
+    const to = i === groups.length - 1 ? t.audioTo : Math.max(from + 1, starts[i + 1]!);
+    const ws = g.map((w, j) => ({ text: w.text, from: frameOf(w.startMs), to: j === g.length - 1 ? to : frameOf(g[j + 1]!.startMs) }));
+    return { text: g.map((w) => w.text).join(' '), from, to, words: ws };
+  });
+}

@@ -87,6 +87,16 @@ const props = {
   vitrineNumber: 7,
   script: 'Teste do render. Fuçô? Link na bio.',
   audioDurationMs: 3000,
+  // Tempo por palavra (P10): a legenda destaca a palavra atual no render real.
+  words: [
+    { text: 'Teste', startMs: 0, endMs: 300 },
+    { text: 'do', startMs: 350, endMs: 450 },
+    { text: 'render.', startMs: 500, endMs: 1000 },
+    { text: 'Fuçô?', startMs: 1200, endMs: 1700 },
+    { text: 'Link', startMs: 1800, endMs: 2100 },
+    { text: 'na', startMs: 2150, endMs: 2250 },
+    { text: 'bio.', startMs: 2300, endMs: 2800 },
+  ],
 };
 
 describe('render real do V2', () => {

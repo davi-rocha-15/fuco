@@ -4,12 +4,12 @@
 // Com 1 imagem só (a Shopee dá 1 por produto): a foto fica INTEIRA (object-fit: contain) num cartão
 // creme, e o movimento é um zoom lento ≤ 1,06 + deriva de poucos px que cabem na folga do cartão
 // (nunca corta o produto). O resto do movimento vem das camadas de texto, do selo e das listras.
-import type { ComponentType, CSSProperties } from 'react';
+import { Fragment, type ComponentType, type CSSProperties } from 'react';
 import { Easing, interpolate, spring } from 'remotion';
 import { conferidoLabel, discountPercent, formatCents } from './format.js';
 import { Quati } from './Quati.js';
 import { showDe, type Video2Props } from './schema.js';
-import { FPS, HEIGHT as HEIGHT_PX, WIDTH as WIDTH_PX, phrasesOf, timelineOf } from './timeline.js';
+import { FPS, HEIGHT as HEIGHT_PX, WIDTH as WIDTH_PX, phrasesFromWords, phrasesOf, timelineOf, type Phrase, type WordPhrase } from './timeline.js';
 import { BOTTOM_RESERVED, COLORS, FONT, SAFE, STAMP_SHADOW, TYPE_SCALE } from './tokens.js';
 
 export type ImageComponent = ComponentType<{ src: string; style: CSSProperties }>;
@@ -102,7 +102,8 @@ export function Video2Frame({ input, frame, Image = 'img' as unknown as ImageCom
   const seloIn = pop(frame, t.seloIn, 9);
   const fechoIn = pop(frame, t.fechoIn, 16);
 
-  const phrases = phrasesOf(input.script, t);
+  // Com tempo por palavra (P10), a legenda segue a voz e destaca a palavra atual; sem, frase por tamanho.
+  const phrases: (Phrase | WordPhrase)[] = input.words?.length ? phrasesFromWords(input.words, t) : phrasesOf(input.script, t);
   const phrase = phrases.find((p) => frame >= p.from && frame < p.to);
 
   return (
@@ -334,7 +335,19 @@ export function Video2Frame({ input, frame, Image = 'img' as unknown as ImageCom
                   transform: `translateY(${interpolate(frame, [phrase.from, phrase.from + 6], [16, 0], clamp)}px)`,
                 }}
               >
-                {phrase.text}
+                {'words' in phrase
+                  ? phrase.words.map((w, i) => {
+                      const now = frame >= w.from && frame < w.to;
+                      return (
+                        <Fragment key={i}>
+                          {i > 0 ? ' ' : ''}
+                          <span data-word={now ? 'atual' : undefined} style={{ color: now ? COLORS.amarelo : undefined }}>
+                            {w.text}
+                          </span>
+                        </Fragment>
+                      );
+                    })
+                  : phrase.text}
               </span>
             </div>
           )}

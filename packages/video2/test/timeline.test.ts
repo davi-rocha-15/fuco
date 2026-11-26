@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { parseVideo2Props } from '../src/schema.js';
-import { FPS, HEIGHT, LEAD_FRAMES, MAX_PHRASE_CHARS, TAIL_FRAMES, WIDTH, durationInFrames, phrasesOf, timelineOf } from '../src/timeline.js';
+import { FPS, HEIGHT, LEAD_FRAMES, MAX_PHRASE_CHARS, TAIL_FRAMES, WIDTH, durationInFrames, phrasesFromWords, phrasesOf, timelineOf } from '../src/timeline.js';
 import { baseProps } from './fixtures.js';
 
 describe('timeline', () => {
@@ -58,5 +58,49 @@ describe('timeline', () => {
     for (const p of ph) expect(p.text.length, p.text).toBeLessThanOrEqual(MAX_PHRASE_CHARS);
     expect(ph.map((p) => p.text).join(' ')).toBe(`Fucei e achei. ${longa} Fuçô? Link na bio.`);
     expect(ph.length).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe('legenda por palavra (P10)', () => {
+  // Tempos em ms desde o começo do áudio (como o TTS devolve).
+  const words = [
+    { text: 'Fucei', startMs: 200, endMs: 600 },
+    { text: 'e', startMs: 650, endMs: 700 },
+    { text: 'achei.', startMs: 750, endMs: 1200 },
+    { text: 'Tá', startMs: 1500, endMs: 1600 },
+    { text: 'barato.', startMs: 1650, endMs: 2100 },
+  ];
+  const t = { audioFrom: 15, audioTo: 15 + 90 };
+
+  test('frases quebram no ponto; cada palavra tem o quadro em que começa', () => {
+    const ph = phrasesFromWords(words, t);
+    expect(ph.map((p) => p.text)).toEqual(['Fucei e achei.', 'Tá barato.']);
+    // 200 ms = 6 quadros depois da entrada da voz.
+    expect(ph[0]!.words.map((w) => w.from)).toEqual([15 + 6, 15 + 20, 15 + 23]);
+    expect(ph[0]!.from).toBe(15 + 6);
+    // A frase fica até a próxima começar; a última, até o fim da voz.
+    expect(ph[0]!.to).toBe(ph[1]!.from);
+    expect(ph[1]!.to).toBe(t.audioTo);
+  });
+
+  test('a palavra atual vale até a próxima começar (sem buraco)', () => {
+    const [p] = phrasesFromWords(words, t);
+    expect(p!.words.map((w) => [w.from, w.to])).toEqual([
+      [21, 35],
+      [35, 38],
+      [38, 60],
+    ]);
+  });
+
+  test('frase longa quebra antes de passar de MAX_PHRASE_CHARS', () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({ text: 'palavra', startMs: i * 300, endMs: i * 300 + 250 }));
+    const ph = phrasesFromWords(many, { audioFrom: 15, audioTo: 15 + 300 });
+    expect(ph.length).toBeGreaterThan(1);
+    expect(ph.every((p) => p.text.length <= MAX_PHRASE_CHARS)).toBe(true);
+    expect(ph.flatMap((p) => p.words).length).toBe(30);
+  });
+
+  test('sem palavras, nenhuma frase', () => {
+    expect(phrasesFromWords([], t)).toEqual([]);
   });
 });

@@ -37,9 +37,17 @@ export interface RenderResult {
   preview: PreviewFile;
 }
 
+/** Resposta do /v1/tts que o worker usa. `words` = tempo por palavra (P10); null num Core antigo. */
+export interface TtsResult {
+  mediaId: string;
+  durationMs: number;
+  path: string;
+  words?: { text: string; startMs: number; endMs: number }[] | null;
+}
+
 export interface CoreClient {
   claim(): Promise<ClaimedJob | null>;
-  tts(req: { productId: string; text: string }): Promise<{ mediaId: string; durationMs: number; path: string }>;
+  tts(req: { productId: string; text: string }): Promise<TtsResult>;
   unloadTts(): Promise<void>;
   complete(id: string, r: RenderResult & { audioMediaId: string }): Promise<void>;
   fail(id: string, reason: string): Promise<void>;
@@ -79,7 +87,7 @@ export function createCoreClient(opts: { baseUrl: string; key: string; fetch?: t
     },
     // A síntese (Kokoro) pode levar ~15 s, e ainda esperar a fila do TTS.
     async tts(req) {
-      return (await call<{ mediaId: string; durationMs: number; path: string }>('POST', '/v1/tts', req, 180_000)).data;
+      return (await call<TtsResult>('POST', '/v1/tts', req, 180_000)).data;
     },
     async unloadTts() {
       await call('POST', '/v1/tts/unload', {});
