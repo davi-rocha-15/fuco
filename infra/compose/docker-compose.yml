@@ -65,6 +65,10 @@ services:
       # Shopee Affiliate Open API (P06). Só no .env do servidor; vazias = adaptador desligado.
       SHOPEE_APP_ID: ${SHOPEE_APP_ID:-}
       SHOPEE_SECRET: ${SHOPEE_SECRET:-}
+      # Aprovação pelo Telegram (P11): long polling, só saída (nenhuma porta nova, nenhum webhook). Só no .env.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ADMIN_ID: ${TELEGRAM_ADMIN_ID:-}
+      APPROVAL_TTL_HOURS: ${APPROVAL_TTL_HOURS:-24}
       # Narração (P08): o Core chama o `tts` pela rede interna. Principal e reserva = "engine:voz".
       # Trocar os papéis (se o Kokoro levar < 3/5 na audição) é só inverter no .env.
       TTS_URL: http://tts:8000
