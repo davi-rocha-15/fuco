@@ -66,8 +66,9 @@ const inkMutedClaro = tokens.color.tokens.find((t) => t.name === 'ink-muted').va
 light.push(`--ink-muted-claro:${inkMutedClaro}`);
 // Fallbacks com métrica ajustada (size-adjust/ascent/descent medidos contra o Arial/Arimo sobre o texto das políticas)
 // para o swap das fontes não mexer no layout. Só acrescentam um nome à pilha do manual.
-const FALLBACK = { Anton: 'Anton Fallback', 'Barlow Condensed': 'Barlow Condensed Fallback', Barlow: 'Barlow Fallback' };
-const withFallback = (stack) => stack.replace(/^("?)(Anton|Barlow Condensed|Barlow)\1,/, (m, q, fam) => `${m} "${FALLBACK[fam]}",`);
+// Duas reservas por fonte: sobre Arial/Arimo/Liberation (desktop, iOS) e sobre Roboto (Android). Cada uma com a sua métrica.
+const FALLBACK = { Anton: 'Anton', 'Barlow Condensed': 'Barlow Condensed', Barlow: 'Barlow' };
+const withFallback = (stack) => stack.replace(/^("?)(Anton|Barlow Condensed|Barlow)\1,/, (m, q, fam) => `${m} "${FALLBACK[fam]} Fallback", "${FALLBACK[fam]} Fallback Roboto",`);
 for (const [k, v] of Object.entries(tokens.type.families)) light.push(`--font-${k}:${withFallback(v)}`);
 for (const g of tokens.type.groups) for (const s of g.styles) {
   light.push(`--fs-${s.name}:${s.fontSize}`, `--lh-${s.name}:${s.lineHeight}`);
@@ -84,11 +85,18 @@ const fb = (name, src, sizeAdjust, asc, desc, weight) =>
   `@font-face{font-family:"${name}";font-weight:${weight};src:${src};size-adjust:${sizeAdjust}%;ascent-override:${asc}%;descent-override:${desc}%;line-gap-override:0%}`;
 const ARIAL = 'local("Arial"),local("Arimo Regular"),local("Liberation Sans")';
 const ARIAL_B = 'local("Arial Bold"),local("Arimo Bold"),local("Liberation Sans Bold")';
+const ROBOTO = 'local("Roboto"),local("Roboto Regular")';
+const ROBOTO_B = 'local("Roboto Bold"),local("Roboto-Bold")';
 const fallbackFaces = [
   fb('Anton Fallback', ARIAL_B, 84.2, 139.8, 39.1, 400),
   fb('Barlow Condensed Fallback', ARIAL_B, 76.5, 130.5, 26.1, '600 800'),
   fb('Barlow Fallback', ARIAL, 95, 104.5, 20.9, 400),
   fb('Barlow Fallback', ARIAL_B, 95, 104.5, 20.9, 600),
+  // Sobre Roboto: números de scripts/fallback-metrics.py (largura média ponderada pelo texto das políticas).
+  fb('Anton Fallback Roboto', ROBOTO_B, 88.8, 132.5, 37.1, 400),
+  fb('Barlow Condensed Fallback Roboto', ROBOTO_B, 80.3, 124.6, 25, '600 800'),
+  fb('Barlow Fallback Roboto', ROBOTO, 97.5, 102.5, 20.5, 400),
+  fb('Barlow Fallback Roboto', ROBOTO_B, 98.2, 101.8, 20.4, 600),
 ].join('\n');
 const componentes = read(join(repo, 'docs/marca/componentes.css')).replace(/^@import url\([^)]*\);?\s*$/m, '');
 if (componentes.includes('googleapis')) throw new Error('componentes.css ainda aponta para terceiros');
