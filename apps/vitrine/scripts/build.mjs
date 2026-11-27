@@ -105,6 +105,7 @@ export const BUILD_DATE = ${JSON.stringify(buildDate)};
 export const POLICIES: Record<'privacidade' | 'termos', { title: string; html: string }> = ${JSON.stringify(policies)};
 `);
 
+assets.themeColor = tokens.color.tokens.find((t) => t.name === 'amarelo').value;
 writeFileSync(join(gen, 'assets.ts'), `// GERADO por scripts/build.mjs. Não editar.
 export const ASSET = ${JSON.stringify(assets, null, 2)} as const;
 `);

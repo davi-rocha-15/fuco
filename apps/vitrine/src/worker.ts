@@ -1,0 +1,103 @@
+import { getProduct, listCategories, listProducts, listSitemapEntries, SLUG_RE } from './data.ts';
+import { contactPage, errorPage, homePage, howPage, notFoundPage, policyPage, productPage, type Ctx } from './render/pages.ts';
+import { securityHeaders, type Platform } from './security.ts';
+
+export interface Env {
+  DB: D1Database;
+  ASSETS: Fetcher;
+  SITE_URL?: string;
+}
+
+const STATIC_PAGES = ['/como-funciona', '/privacidade', '/termos', '/contato'];
+
+function respond(body: string | null, status: number, type: string, extra: Record<string, string> = {}): Response {
+  return new Response(body, {
+    status,
+    headers: {
+      'Content-Type': type,
+      // A regra dos 60 min é calculada no render: o navegador sempre revalida.
+      'Cache-Control': 'no-cache',
+      ...securityHeaders(),
+      ...extra,
+    },
+  });
+}
+const page = (body: string, status = 200) => respond(body, status, 'text/html; charset=utf-8');
+
+function platformParam(url: URL): Platform | null {
+  const v = url.searchParams.get('plataforma');
+  return v === 'shopee' || v === 'ml' ? v : null;
+}
+
+export async function handle(request: Request, env: Env, now: Date = new Date()): Promise<Response> {
+  const url = new URL(request.url);
+  const method = request.method;
+  if (method !== 'GET' && method !== 'HEAD') {
+    return respond(null, 405, 'text/plain; charset=utf-8', { Allow: 'GET, HEAD' });
+  }
+  const path = url.pathname.length > 1 ? url.pathname.replace(/\/$/, '') : url.pathname;
+  const origin = (env.SITE_URL ?? url.origin).replace(/\/$/, '');
+  const ctx: Ctx = { origin, now };
+
+  let res: Response;
+  try {
+    res = await route(path, url, env, ctx);
+  } catch (err) {
+    console.error('vitrine: erro ao renderizar', path, err instanceof Error ? err.message : err);
+    res = page(errorPage(ctx, path), 503);
+    res.headers.set('Retry-After', '60');
+  }
+  return method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
+}
+
+async function route(path: string, url: URL, env: Env, ctx: Ctx): Promise<Response> {
+  if (path.startsWith('/a/')) return env.ASSETS.fetch(new Request(url));
+  if (path === '/') {
+    const platform = platformParam(url);
+    const [products, categories] = await Promise.all([listProducts(env.DB, { platform: platform ?? undefined }), listCategories(env.DB)]);
+    return page(homePage(ctx, products, categories, { platform }));
+  }
+  const cat = /^\/c\/([^/]+)$/.exec(path);
+  if (cat) {
+    const slug = cat[1]!;
+    if (!SLUG_RE.test(slug)) return notFound(ctx, path);
+    const categories = await listCategories(env.DB);
+    const category = categories.find((c) => c.slug === slug);
+    if (!category) return notFound(ctx, path);
+    const platform = platformParam(url);
+    const products = await listProducts(env.DB, { category: slug, platform: platform ?? undefined });
+    return page(homePage(ctx, products, categories, { category, platform }));
+  }
+  const prod = /^\/p\/([^/]+)$/.exec(path);
+  if (prod) {
+    const slug = prod[1]!;
+    if (!SLUG_RE.test(slug)) return notFound(ctx, path);
+    const p = await getProduct(env.DB, slug);
+    return p ? page(productPage(ctx, p)) : notFound(ctx, path);
+  }
+  switch (path) {
+    case '/como-funciona': return page(howPage(ctx));
+    case '/privacidade': return page(policyPage(ctx, 'privacidade'));
+    case '/termos': return page(policyPage(ctx, 'termos'));
+    case '/contato': return page(contactPage(ctx));
+    case '/robots.txt':
+      return respond(`User-agent: *\nAllow: /\n\nSitemap: ${ctx.origin}/sitemap.xml\n`, 200, 'text/plain; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
+    case '/sitemap.xml': return sitemap(env, ctx);
+    default: return notFound(ctx, path);
+  }
+}
+
+function notFound(ctx: Ctx, path: string): Response {
+  return page(notFoundPage(ctx, path === '/' ? '/' : '/404'), 404);
+}
+
+async function sitemap(env: Env, ctx: Ctx): Promise<Response> {
+  const [cats, prods] = await Promise.all([listCategories(env.DB), listSitemapEntries(env.DB)]);
+  const urls = [
+    '/', ...cats.map((c) => `/c/${c.slug}`), ...prods.map((p) => `/p/${p.slug}`), ...STATIC_PAGES,
+  ];
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `  <url><loc>${ctx.origin}${u}</loc></url>`).join('\n')}\n</urlset>\n`;
+  return respond(xml, 200, 'application/xml; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
+}
+
+export default { fetch: (request: Request, env: Env) => handle(request, env) } satisfies ExportedHandler<Env>;
