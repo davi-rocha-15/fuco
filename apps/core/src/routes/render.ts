@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { RuleError } from '../errors.js';
 import type { MediaDeps } from '../extract/media.js';
+import { cleanMedia } from '../media/cleanup.js';
 import { claimNext, completeJob, enqueueVideo2, failJob, getJob } from '../render/jobs.js';
 import { requireAdmin } from './v1.js';
 
@@ -26,6 +27,7 @@ const completeBody = z.object({
     sizeBytes: z.number().int().positive().lt(50 * 1024 * 1024),
   }),
 });
+const cleanupBody = z.object({ dryRun: z.boolean().default(true) }).strict();
 const failBody = z.object({ reason: z.string().regex(/^[a-z_]{1,64}$/) });
 
 /**
@@ -75,5 +77,14 @@ export function registerRenderRoutes(app: FastifyInstance, db: Db, mediaDeps: Me
     const r = await failJob(deps(), id, reason);
     req.log.warn({ render: { type: 'render.failed', jobId: id, reason, status: r.status } }, 'render.failed');
     return { id, ...r };
+  });
+
+  // Limpeza de mídia (P10b): só admin. Sem corpo = dry-run.
+  app.post('/v1/media/cleanup', async (req) => {
+    requireAdmin(req.principal);
+    const { dryRun } = cleanupBody.parse(req.body ?? {});
+    const r = await cleanMedia({ db, root: deps().root }, { dryRun });
+    req.log.info({ media: { type: 'media.cleanup', dryRun, rows: r.rows.length, files: r.files.length, bytes: r.bytes } }, 'media.cleanup');
+    return r;
   });
 }
