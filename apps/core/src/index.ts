@@ -12,6 +12,9 @@ import { createTts, type Tts, type TtsLogEvent } from './tts/index.js';
 import { loadPronuncia } from './tts/normalize.js';
 import { loadRoteiroRules } from './tts/roteiro.js';
 import { loadReviewRules } from './review/rules.js';
+import { createD1Client } from './vitrine/d1.js';
+import { startVitrineSync } from './vitrine/schedule.js';
+import { runSync } from './vitrine/sync.js';
 
 const config = loadConfig();
 const { db, sql } = createDb(config.DATABASE_URL);
@@ -56,9 +59,31 @@ shopeeLog = (e) => (e.type === 'shopee.retry' ? app.log.warn({ shopee: e }, e.ty
 if (!shopee) app.log.warn('SHOPEE_APP_ID/SHOPEE_SECRET vazias: adaptador da Shopee desligado');
 if (!config.ADMIN_KEY) app.log.warn('ADMIN_KEY vazia: nenhuma chave de admin aceita');
 
+// Sincronização com a vitrine (P16b): de hora em hora, em segundo plano; falha nunca derruba o Core.
+let vitrineSync: { stop(): void } | undefined;
+if (config.CLOUDFLARE_ACCOUNT_ID && config.VITRINE_D1_DATABASE_ID && config.VITRINE_D1_API_TOKEN) {
+  const d1 = createD1Client({ accountId: config.CLOUDFLARE_ACCOUNT_ID, databaseId: config.VITRINE_D1_DATABASE_ID, apiToken: config.VITRINE_D1_API_TOKEN });
+  const categorias = loadCategorias(config.CATEGORIAS_PATH);
+  const imageHosts = loadMediaRules(config.MEDIA_RULES_PATH).allowedHosts;
+  vitrineSync = startVitrineSync({
+    intervalMs: config.VITRINE_SYNC_INTERVAL_MIN * 60_000,
+    firstDelayMs: 60_000,
+    log: (e) => (e.type === 'vitrine.sync.ok' ? app.log.info({ vitrine: e }, e.type) : app.log.warn({ vitrine: e }, e.type)),
+    run: () =>
+      runSync(
+        { db, shopee, linkRules, categorias, imageHosts, windowDays: config.VITRINE_SYNC_WINDOW_DAYS, max: config.VITRINE_SYNC_MAX, pauseMs: config.VITRINE_SYNC_PAUSE_MS },
+        { push: (s) => d1.batch(s) },
+      ),
+  });
+  app.log.info({ max: config.VITRINE_SYNC_MAX, windowDays: config.VITRINE_SYNC_WINDOW_DAYS, everyMin: config.VITRINE_SYNC_INTERVAL_MIN }, 'sincronização com a vitrine ligada');
+} else {
+  app.log.warn('CLOUDFLARE_ACCOUNT_ID / VITRINE_D1_DATABASE_ID / VITRINE_D1_API_TOKEN vazias: sincronização com a vitrine desligada');
+}
+
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   process.on(sig, () => {
     app.log.info({ sig }, 'encerrando');
+    vitrineSync?.stop();
     void app
       .close()
       .then(() => sql.end())

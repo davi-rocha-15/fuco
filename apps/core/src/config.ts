@@ -35,6 +35,18 @@ const env = z.object({
   /** Shopee Affiliate Open API (P05b/P06). Vazias = adaptador desligado (rotas /v1/shopee → 503). */
   SHOPEE_APP_ID: optionalSecret,
   SHOPEE_SECRET: optionalSecret,
+  /**
+   * Sincronização Core → vitrine (P16b), pela API HTTP do D1. Qualquer uma das três vazia = sincronização desligada.
+   * Token só com D1 Edit na conta (não o do deploy do Worker, que fica fora do container).
+   */
+  CLOUDFLARE_ACCOUNT_ID: optionalSecret,
+  VITRINE_D1_DATABASE_ID: optionalSecret,
+  VITRINE_D1_API_TOKEN: optionalSecret,
+  VITRINE_SYNC_MAX: z.coerce.number().int().min(1).max(100).default(50),
+  VITRINE_SYNC_WINDOW_DAYS: z.coerce.number().int().min(1).max(30).default(7),
+  VITRINE_SYNC_INTERVAL_MIN: z.coerce.number().int().min(10).default(60),
+  /** Espera entre chamadas à Shopee no recheck (ms). */
+  VITRINE_SYNC_PAUSE_MS: z.coerce.number().int().min(0).default(1500),
   /** Limite de requisições de LLM por modelo e dia do Pacífico (medido na P01: 20). Bloqueia em 90%. */
   LLM_DAILY_REQUESTS: z.coerce.number().int().min(1).default(20),
   /** Narração (P08). Serviço `tts` só na rede interna. Principal e reserva = "engine:voz"; reserva vazia = sem reserva. */

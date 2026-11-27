@@ -65,6 +65,11 @@ services:
       # Shopee Affiliate Open API (P06). Só no .env do servidor; vazias = adaptador desligado.
       SHOPEE_APP_ID: ${SHOPEE_APP_ID:-}
       SHOPEE_SECRET: ${SHOPEE_SECRET:-}
+      # Sincronização com a vitrine (P16b), pela API HTTP do D1. Qualquer uma das três vazia = desligada.
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+      VITRINE_D1_DATABASE_ID: ${VITRINE_D1_DATABASE_ID:-}
+      VITRINE_D1_API_TOKEN: ${VITRINE_D1_API_TOKEN:-}
+      VITRINE_SYNC_MAX: ${VITRINE_SYNC_MAX:-50}
       # Narração (P08): o Core chama o `tts` pela rede interna. Principal e reserva = "engine:voz".
       # Trocar os papéis (se o Kokoro levar < 3/5 na audição) é só inverter no .env.
       TTS_URL: http://tts:8000
