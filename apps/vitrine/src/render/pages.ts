@@ -136,6 +136,39 @@ export function contactPage(c: Ctx): string {
     <p>A gente não tem formulário nem chat: é só o e-mail.</p>`);
 }
 
+/** Valores do retorno do TikTok: só texto curto e imprimível. Acima do limite não mostra (um code real tem dezenas de caracteres). */
+const TIKTOK_MAX = 512;
+const tiktokValor = (v: string | null): string | null => (v && v.length <= TIKTOK_MAX && !/[\u0000-\u001f\u007f]/.test(v) ? v : null);
+
+/**
+ * Retorno do OAuth do TikTok (P15): só mostra o code e o state para a dona colar no CLI.
+ * Não troca o code por token, não grava e não loga nada.
+ */
+export function tiktokReturnPage(c: Ctx, q: URLSearchParams): string {
+  const code = tiktokValor(q.get('code'));
+  const state = tiktokValor(q.get('state'));
+  const error = tiktokValor(q.get('error'));
+  const errorText = tiktokValor(q.get('error_description'));
+  const grande = (q.get('code') ?? '').length > TIKTOK_MAX || (q.get('state') ?? '').length > TIKTOK_MAX;
+  let inner: Raw;
+  if (error) {
+    inner = html`<h1>TikTok não autorizou</h1>
+      <p>O TikTok devolveu um erro: <strong>${error}</strong>${errorText ? html` (${errorText})` : raw('')}.</p>
+      <p>Nada foi salvo. Volte ao CLI e comece a autorização de novo.</p>`;
+  } else if (code) {
+    inner = html`<h1>Autorização recebida</h1>
+      <p>Falta só um passo. Volte ao terminal onde o CLI está esperando e cole os dois valores abaixo quando ele pedir.</p>
+      <h2>code</h2><pre class="codigo"><code>${code}</code></pre>
+      <h2>state</h2><pre class="codigo"><code>${state ?? '(não veio)'}</code></pre>
+      <p>Esta página não guarda nada. Feche-a depois de colar. O code vale por pouco tempo e só uma vez.</p>`;
+  } else {
+    inner = html`<h1>Retorno do TikTok</h1>
+      <p>${grande ? 'O valor que chegou é grande demais para ser um code do TikTok.' : 'Nenhum code chegou nesta página.'} Ela só serve como destino da autorização do app, uma vez.</p>
+      <p>Comece a autorização pelo CLI.</p>`;
+  }
+  return layout({ title: 'Retorno do TikTok', path: '/tiktok/retorno', origin: c.origin, noindex: true, description: 'Destino da autorização do app no TikTok.', body: html`<div class="texto">${inner}</div>` });
+}
+
 export function notFoundPage(c: Ctx, path: string): string {
   return layout({ title: 'Página não encontrada', path, origin: c.origin, noindex: true, description: 'Essa página não existe ou saiu do ar.', body: html`
     <div class="vazio"><h1 class="titulo-pagina">Fuçamos e não achamos.</h1>

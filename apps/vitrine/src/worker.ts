@@ -1,5 +1,5 @@
 import { getProduct, listCategories, listProducts, listSitemapEntries, SLUG_RE } from './data.ts';
-import { contactPage, errorPage, homePage, howPage, notFoundPage, policyPage, productPage, type Ctx } from './render/pages.ts';
+import { contactPage, errorPage, homePage, howPage, notFoundPage, policyPage, productPage, tiktokReturnPage, type Ctx } from './render/pages.ts';
 import { securityHeaders, type Platform } from './security.ts';
 
 export interface Env {
@@ -80,8 +80,11 @@ async function route(path: string, url: URL, env: Env, ctx: Ctx): Promise<Respon
     case '/privacidade': return page(policyPage(ctx, 'privacidade'));
     case '/termos': return page(policyPage(ctx, 'termos'));
     case '/contato': return page(contactPage(ctx));
+    case '/tiktok/retorno':
+      // Nada de cache nem de log: o code vem na URL. O erro do catch acima loga só o path, nunca a query.
+      return respond(tiktokReturnPage(ctx, url.searchParams), 200, 'text/html; charset=utf-8', { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
     case '/robots.txt':
-      return respond(`User-agent: *\nAllow: /\n\nSitemap: ${ctx.origin}/sitemap.xml\n`, 200, 'text/plain; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
+      return respond(`User-agent: *\nAllow: /\nDisallow: /tiktok/\n\nSitemap: ${ctx.origin}/sitemap.xml\n`, 200, 'text/plain; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
     case '/sitemap.xml': return sitemap(env, ctx);
     default: return notFound(ctx, path);
   }
