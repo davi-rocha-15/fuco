@@ -20,6 +20,12 @@ const env = z.object({
     .optional()
     .transform((v) => (v === '' ? undefined : v))
     .refine((v) => v === undefined || v.length >= 32, 'ADMIN_KEY precisa de 32+ caracteres (openssl rand -hex 32)'),
+  /** Chave do render-worker (P10b): só a fila de render e o TTS. Vazia = o worker não entra. */
+  RENDER_WORKER_KEY: z
+    .string()
+    .optional()
+    .transform((v) => (v === '' ? undefined : v))
+    .refine((v) => v === undefined || v.length >= 32, 'RENDER_WORKER_KEY precisa de 32+ caracteres (openssl rand -hex 32)'),
   LINK_RULES_PATH: z.string().default(DEFAULT_LINK_RULES_PATH),
   LLM_MODELS_PATH: z.string().default(DEFAULT_LLM_MODELS_PATH),
   CATEGORIAS_PATH: z.string().default(DEFAULT_CATEGORIAS_PATH),

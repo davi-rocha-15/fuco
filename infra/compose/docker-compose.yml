@@ -58,6 +58,8 @@ services:
       MEDIA_ROOT: /midia
       # Chave do Painel e do n8n (P04). Vazia = nenhum acesso de admin. As migrações rodam no boot.
       ADMIN_KEY: ${ADMIN_KEY:-}
+      # Chave do render-worker (P10b): só a fila de render e o TTS. Vazia = o worker não entra.
+      RENDER_WORKER_KEY: ${RENDER_WORKER_KEY:-}
       # Cota do plano gratuito do Gemini por modelo e dia do Pacífico (P01/P05). Bloqueia em 90%.
       LLM_DAILY_REQUESTS: ${LLM_DAILY_REQUESTS:-20}
       # Shopee Affiliate Open API (P06). Só no .env do servidor; vazias = adaptador desligado.
@@ -240,8 +242,9 @@ services:
       TZ: America/Bahia
       MEDIA_ROOT: /midia
       FUCO_CORE_URL: http://core:8080
-      # Vídeo 2 (P09): o worker pede jobs ao Core com a chave de admin (rede interna, sem porta).
-      FUCO_KEY: ${ADMIN_KEY:-}
+      # Vídeo 2 (P09): o worker pede jobs ao Core pela rede interna, sem porta. Chave própria (P10b),
+      # que só alcança a fila de render e o TTS (antes era a ADMIN_KEY).
+      FUCO_KEY: ${RENDER_WORKER_KEY:-}
       RENDER_CONCURRENCY: ${RENDER_CONCURRENCY:-3}
       # Render + Kokoro carregado passa de 2 GiB (medido na P09): solta o TTS antes de renderizar.
       RENDER_UNLOAD_TTS: ${RENDER_UNLOAD_TTS:-true}

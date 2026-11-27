@@ -28,6 +28,8 @@ declare module 'fastify' {
 export interface ServerDeps {
   db?: Db;
   adminKey?: string | undefined;
+  /** RENDER_WORKER_KEY (P10b): só as rotas do render-worker. */
+  renderWorkerKey?: string | undefined;
   linkRules?: LinkRules;
   logger?: FastifyServerOptions['logger'];
   llmModels?: LlmModels;
@@ -92,7 +94,7 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
 
   if (deps.db) {
     if (!deps.linkRules) throw new Error('linkRules é obrigatório junto com db');
-    registerAuth(app, deps.db, deps.adminKey);
+    registerAuth(app, deps.db, deps.adminKey, deps.renderWorkerKey);
     registerV1(app, deps.db, deps.linkRules);
     const categorias = deps.categorias ?? loadCategorias();
     registerShopeeRoutes(app, deps.db, deps.linkRules, deps.shopee, categorias);

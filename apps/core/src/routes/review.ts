@@ -1,3 +1,4 @@
+import { platformScope } from '../auth.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
@@ -12,7 +13,7 @@ const captionBody = z.strictObject({
 });
 const productParam = z.object({ productId: z.string().min(1) });
 
-const scopeOf = (req: FastifyRequest): Scope => (req.principal.role === 'admin' ? 'all' : [req.principal.platform]);
+const scopeOf = (req: FastifyRequest): Scope => platformScope(req.principal);
 
 /**
  * Revisor (P10). Qualquer chave válida; esteira só enxerga as próprias listings.

@@ -1,6 +1,6 @@
 import type { LinkRules, Platform } from '@fuco/shared';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { canAccessPlatform, type Principal } from '../auth.js';
+import { canAccessPlatform, platformScope, type Principal } from '../auth.js';
 import type { Db } from '../db/client.js';
 import { RuleError } from '../errors.js';
 import { createEsteiraKey, listEsteiraKeys, revokeEsteiraKey } from '../services/keys.js';
@@ -12,6 +12,11 @@ export function requireAdmin(p: Principal): void {
   if (p.role !== 'admin') throw new RuleError(403, 'admin_only');
 }
 
+/** Admin ou a chave do render-worker (a auth já limitou o worker às rotas dele). */
+export function requireRenderer(p: Principal): void {
+  if (p.role !== 'admin' && p.role !== 'render_worker') throw new RuleError(403, 'admin_only');
+}
+
 function requirePlatform(p: Principal, platform: Platform): void {
   if (!canAccessPlatform(p, platform)) throw new RuleError(403, 'forbidden_platform');
 }
@@ -21,7 +26,7 @@ export function registerV1(app: FastifyInstance, db: Db, rules: LinkRules): void
 
   app.get('/v1/me', async (req) => {
     const p = principal(req);
-    return p.role === 'admin' ? { role: 'admin' } : { role: 'esteira', platform: p.platform };
+    return p.role === 'esteira' ? { role: 'esteira', platform: p.platform } : { role: p.role };
   });
 
   // --- produtos (qualquer chave válida: produto não pertence a uma plataforma) ---
@@ -35,7 +40,7 @@ export function registerV1(app: FastifyInstance, db: Db, rules: LinkRules): void
   app.get('/v1/products/:id', async (req) => {
     const { id } = uuidParam.parse(req.params);
     const p = principal(req);
-    return getProduct(db, id, p.role === 'admin' ? 'all' : [p.platform]);
+    return getProduct(db, id, platformScope(p));
   });
 
   // --- listings (chave de esteira: só a própria plataforma) ---

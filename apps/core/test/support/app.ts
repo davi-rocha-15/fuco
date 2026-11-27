@@ -31,7 +31,7 @@ export interface TestCtx {
   events: CoreEvent[];
   clock: { set(d: Date): void };
   controller: BudgetController;
-  KEY: { admin: string } & Record<Platform, string>;
+  KEY: { admin: string; renderWorker: string } & Record<Platform, string>;
   get(url: string, key?: string | null): Promise<Res>;
   post(url: string, body: unknown, key?: string | null): Promise<Res>;
   patch(url: string, body: unknown, key?: string | null): Promise<Res>;
@@ -54,11 +54,13 @@ export async function setupTestApp(extra: Pick<ServerDeps, 'shopee' | 'categoria
     },
   });
   const adminKey = randomBytes(32).toString('hex');
+  const renderWorkerKey = randomBytes(32).toString('hex');
   const events: CoreEvent[] = [];
   let now = new Date();
   const app = buildServer({
     db,
     adminKey,
+    renderWorkerKey,
     linkRules: RULES,
     llmModels: loadLlmModels(DEFAULT_LLM_MODELS_PATH),
     llmDailyRequests: 20,
@@ -69,7 +71,7 @@ export async function setupTestApp(extra: Pick<ServerDeps, 'shopee' | 'categoria
   });
   await app.ready();
 
-  const KEY = { admin: adminKey, shopee: '', ml: '', tiktok: '' };
+  const KEY = { admin: adminKey, renderWorker: renderWorkerKey, shopee: '', ml: '', tiktok: '' };
 
   const call = async (method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, body: unknown, key: string | null): Promise<Res> => {
     const headers: Record<string, string> = {};

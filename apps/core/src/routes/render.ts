@@ -5,7 +5,7 @@ import { RuleError } from '../errors.js';
 import type { MediaDeps } from '../extract/media.js';
 import { cleanMedia } from '../media/cleanup.js';
 import { claimNext, completeJob, enqueueVideo2, failJob, getJob } from '../render/jobs.js';
-import { requireAdmin } from './v1.js';
+import { requireAdmin, requireRenderer } from './v1.js';
 
 const enqueueBody = z.object({
   productId: z.string().min(1),
@@ -34,7 +34,7 @@ const failBody = z.object({ reason: z.string().regex(/^[a-z_]{1,64}$/) });
  * Fila do vídeo 2 (P09).
  * - POST /v1/render-jobs {productId, script?, hook?, benefits?} → 201 {jobs} (200 se já estava na fila).
  * - GET  /v1/render-jobs/:id
- * - POST /v1/render-jobs/claim | /:id/complete | /:id/fail → só admin (o render-worker).
+ * - POST /v1/render-jobs/claim | /:id/complete | /:id/fail → admin ou RENDER_WORKER_KEY.
  */
 export function registerRenderRoutes(app: FastifyInstance, db: Db, mediaDeps: MediaDeps | undefined): void {
   const deps = () => {
@@ -55,14 +55,14 @@ export function registerRenderRoutes(app: FastifyInstance, db: Db, mediaDeps: Me
   });
 
   app.post('/v1/render-jobs/claim', async (req, reply) => {
-    requireAdmin(req.principal);
+    requireRenderer(req.principal);
     const job = await claimNext(deps());
     if (!job) return reply.code(204).send();
     return job;
   });
 
   app.post('/v1/render-jobs/:id/complete', async (req) => {
-    requireAdmin(req.principal);
+    requireRenderer(req.principal);
     const { id } = idParam.parse(req.params);
     const { audioMediaId: _a, ...body } = completeBody.parse(req.body);
     const r = await completeJob(deps(), id, body);
@@ -71,7 +71,7 @@ export function registerRenderRoutes(app: FastifyInstance, db: Db, mediaDeps: Me
   });
 
   app.post('/v1/render-jobs/:id/fail', async (req) => {
-    requireAdmin(req.principal);
+    requireRenderer(req.principal);
     const { id } = idParam.parse(req.params);
     const { reason } = failBody.parse(req.body);
     const r = await failJob(deps(), id, reason);

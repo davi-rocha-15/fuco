@@ -27,6 +27,7 @@ const app = buildServer({
   tts: () => tts,
   db,
   adminKey: config.ADMIN_KEY,
+  renderWorkerKey: config.RENDER_WORKER_KEY,
   linkRules,
   shopee,
   categorias: loadCategorias(config.CATEGORIAS_PATH),
