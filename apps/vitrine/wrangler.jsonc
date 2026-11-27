@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "fuco-vitrine",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-27",
+  "assets": {
+    "directory": "./dist/public",
+    "binding": "ASSETS",
+    // O Worker renderiza as páginas; /a/* (CSS, fontes, SVG com hash) sai direto dos arquivos estáticos,
+    // sem invocar o Worker (grátis e sem limite).
+    "run_worker_first": ["/*", "!/a/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "fuco-vitrine",
+      // Placeholder: troque pelo id real depois de `wrangler d1 create fuco-vitrine` (ver docs/integrations/cloudflare.md).
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

@@ -13,3 +13,7 @@ coverage/
 paperclip/.gemini/*
 !paperclip/.gemini/settings.json
 .claude/worktrees/
+
+# Vitrine (Worker): saída do build e estado local do wrangler
+apps/vitrine/src/generated/
+apps/vitrine/.wrangler/
