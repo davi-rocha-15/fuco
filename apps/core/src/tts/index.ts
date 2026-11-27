@@ -11,6 +11,7 @@ import type { Db } from '../db/client.js';
 import { media, products } from '../db/schema.js';
 import { isUniqueViolation } from '../errors.js';
 import { ENGINES, TtsEngineError, type EngineName, type EngineSpec, type TimingSource, type TtsClient, type TtsEngineErrorReason, type WordTiming } from './client.js';
+import { displayWordTimings } from './display-words.js';
 import { normalizeForSpeech, type Pronuncia } from './normalize.js';
 import { prepareSpokenScript, type RoteiroRules, type RoteiroWarning } from './roteiro.js';
 import { parseWav, WavError } from './wav.js';
@@ -92,7 +93,10 @@ export interface SynthesizeResult {
   voice: string;
   fallbackUsed: boolean;
   speed: number;
-  /** Tempo por palavra (palavras do texto falado). null = o serviço não mandou. */
+  /**
+   * Tempo por palavra para a legenda: o texto ESCRITO ("R$ 10,99") com o tempo das palavras faladas
+   * (P10b). Se não der para casar, as palavras faladas. null = o serviço não mandou tempos.
+   */
   words: WordTiming[] | null;
   wordTiming: TimingSource | null;
   /** Texto que foi de fato falado (depois do roteiro falado e da normalização). */
@@ -149,7 +153,7 @@ export function createTts(deps: TtsDeps): Tts {
     }
   }
 
-  async function run(input: SynthesizeInput, spokenText: string, scriptWarnings: RoteiroWarning[]): Promise<SynthesizeResult> {
+  async function run(input: SynthesizeInput, displayText: string, spokenText: string, scriptWarnings: RoteiroWarning[]): Promise<SynthesizeResult> {
     const { productId } = input;
     const primary: EngineSpec = input.voice ? { engine: deps.primary.engine, voice: input.voice } : deps.primary;
     const chain = deps.fallback ? [primary, deps.fallback] : [primary];
@@ -190,6 +194,8 @@ export function createTts(deps: TtsDeps): Tts {
     if (!(await exists(abs))) await writeAtomic(abs, dir, got.wav);
 
     const fallbackUsed = got.spec !== primary;
+    // Legenda com o texto escrito (P10b); se não casar, fica a fala.
+    const words = got.words ? (displayWordTimings(displayText, got.words, (t) => normalizeForSpeech(t, deps.pronuncia)) ?? got.words) : null;
     const result = (mediaId: string): SynthesizeResult => ({
       mediaId,
       durationMs: got.durationMs,
@@ -199,7 +205,7 @@ export function createTts(deps: TtsDeps): Tts {
       voice: got.spec.voice,
       fallbackUsed,
       speed,
-      words: got.words,
+      words,
       wordTiming: got.timing,
       spokenText,
       scriptWarnings,
@@ -223,7 +229,7 @@ export function createTts(deps: TtsDeps): Tts {
             ttsEngine: got.spec.engine,
             ttsVoice: got.spec.voice,
             ttsParams: { speed },
-            wordTimings: got.words && got.timing ? { source: got.timing, words: got.words } : null,
+            wordTimings: words && got.words && got.timing ? { source: got.timing, words, spoken: got.words } : null,
             durationMs: got.durationMs,
           })
           .returning({ id: media.id });
@@ -262,7 +268,7 @@ export function createTts(deps: TtsDeps): Tts {
       if (!UUID.test(input.productId)) throw new TtsError('product_not_found');
       const [p] = await deps.db.select({ id: products.id }).from(products).where(eq(products.id, input.productId));
       if (!p) throw new TtsError('product_not_found');
-      return enqueue(() => run(input, spokenText, script.warnings));
+      return enqueue(() => run(input, script.text, spokenText, script.warnings));
     },
   };
 }

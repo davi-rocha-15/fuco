@@ -212,7 +212,20 @@ describe('synthesize', () => {
     expect(srv.calls[0]).toMatchObject({ speed: 1.1, timings: true });
     expect(r).toMatchObject({ words, wordTiming: 'tts', speed: 1.1, durationMs: 1200 });
     const [row] = await ctx.db.select().from(media).where(eq(media.id, r.mediaId));
-    expect(row).toMatchObject({ ttsEngine: 'kokoro', ttsVoice: 'pf_dora', ttsParams: { speed: 1.1 }, wordTimings: { source: 'tts', words } });
+    expect(row).toMatchObject({ ttsEngine: 'kokoro', ttsVoice: 'pf_dora', ttsParams: { speed: 1.1 }, wordTimings: { source: 'tts', words, spoken: words } });
+  });
+
+  test('legenda com o texto escrito: "R$ 10,99" com o tempo das palavras faladas (P10b)', async () => {
+    const falado = 'Na Shopee, tá por dez reais e noventa e nove centavos.'.split(' ');
+    const words = falado.map((text, i) => ({ text, startMs: i * 100, endMs: i * 100 + 80 }));
+    const srv = fakeTtsServer({ kokoro: { wav: makeWav(1200), words, timing: 'tts' } });
+    const productId = await newProduct(ctx);
+    const r = await make(srv, { roteiro: loadRoteiroRules() }).synthesize({ productId, text: 'Tá por R$ 10,99 na Shopee.' });
+    expect(srv.calls[0]!.text).toBe(falado.join(' '));
+    expect(r.words!.map((w) => w.text)).toEqual(['Na', 'Shopee,', 'tá', 'por', 'R$ 10,99.']);
+    expect(r.words!.at(-1)).toEqual({ text: 'R$ 10,99.', startMs: 400, endMs: 1080 });
+    const [row] = await ctx.db.select().from(media).where(eq(media.id, r.mediaId));
+    expect(row!.wordTimings).toEqual({ source: 'tts', words: r.words, spoken: words });
   });
 
   test('serviço antigo (só WAV): sem tempos, media com word_timings null', async () => {

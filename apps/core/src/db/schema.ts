@@ -151,8 +151,15 @@ export const media = pgTable(
     ttsVoice: text('tts_voice'),
     /** Parâmetros da síntese (P10), ex. {"speed": 1}. */
     ttsParams: jsonb('tts_params').$type<{ speed: number }>(),
-    /** Tempo por palavra da narração (P10): legenda com destaque da palavra atual. */
-    wordTimings: jsonb('word_timings').$type<{ source: 'tts' | 'estimated'; words: { text: string; startMs: number; endMs: number }[] }>(),
+    /**
+     * Tempo por palavra da narração (P10): legenda com destaque da palavra atual. `words` = texto escrito
+     * ("R$ 10,99", P10b); `spoken` = as palavras faladas que o TTS devolveu.
+     */
+    wordTimings: jsonb('word_timings').$type<{
+      source: 'tts' | 'estimated';
+      words: { text: string; startMs: number; endMs: number }[];
+      spoken?: { text: string; startMs: number; endMs: number }[];
+    }>(),
     durationMs: integer('duration_ms'),
     createdAt: createdAt(),
     deletedAt: ts('deleted_at'),

@@ -92,6 +92,17 @@ describe('legenda por palavra (P10)', () => {
     ]);
   });
 
+  test('preço escrito ("R$ 10,99.", P10b) é uma palavra só no destaque, com o tempo da fala inteira', () => {
+    const ws = [
+      { text: 'Tá', startMs: 0, endMs: 100 },
+      { text: 'por', startMs: 120, endMs: 220 },
+      { text: 'R$ 10,99.', startMs: 240, endMs: 1900 },
+    ];
+    const [p] = phrasesFromWords(ws, t);
+    expect(p!.text).toBe('Tá por R$ 10,99.');
+    expect(p!.words.at(-1)).toEqual({ text: 'R$ 10,99.', from: 15 + 7, to: t.audioTo });
+  });
+
   test('frase longa quebra antes de passar de MAX_PHRASE_CHARS', () => {
     const many = Array.from({ length: 30 }, (_, i) => ({ text: 'palavra', startMs: i * 300, endMs: i * 300 + 250 }));
     const ph = phrasesFromWords(many, { audioFrom: 15, audioTo: 15 + 300 });
