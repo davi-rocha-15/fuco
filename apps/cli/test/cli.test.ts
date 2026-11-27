@@ -259,3 +259,18 @@ describe('fuco video (P09)', () => {
     expect(r.json.status).toBe('done');
   });
 });
+
+describe('P10b: fuco midia limpar', () => {
+  test('--dry-run manda dryRun:true; sem a flag apaga de verdade (dryRun:false)', async () => {
+    const f = fakeFetch({ 'POST /v1/media/cleanup': { status: 200, body: { dryRun: true, rows: [], files: [], bytes: 0, skippedProducts: [] } } });
+    expect((await cli(['midia', 'limpar', '--dry-run'], f.fetch)).code).toBe(0);
+    expect((await cli(['midia', 'limpar'], f.fetch)).code).toBe(0);
+    expect(f.calls.map((c) => c.body)).toEqual([{ dryRun: true }, { dryRun: false }]);
+  });
+
+  test('subcomando errado → uso; esteira → 403 da API → exit 2', async () => {
+    expect((await cli(['midia', 'voar'], fakeFetch({}).fetch)).code).toBe(1);
+    const f = fakeFetch({ 'POST /v1/media/cleanup': { status: 403, body: { reason: 'admin_only' } } });
+    expect((await cli(['midia', 'limpar'], f.fetch)).code).toBe(2);
+  });
+});
