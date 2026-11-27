@@ -32,7 +32,8 @@ export const RENDER_JOB_KINDS = ['v2'] as const;
 export const RENDER_JOB_STATUSES = ['queued', 'running', 'done', 'failed'] as const;
 export const CREATIVE_KINDS = ['photo', 'v1', 'v2', 'v3'] as const;
 export const CREATIVE_STATUSES = ['pending', 'rendering', 'ready', 'failed', 'discarded'] as const;
-export const APPROVAL_STATUSES = ['pending', 'approved', 'rejected', 'redo'] as const;
+/** P11: pending → approved | rejected | expired | regenerate ("Pedir outro"). Estado final não muda mais. */
+export const APPROVAL_STATUSES = ['pending', 'approved', 'rejected', 'expired', 'regenerate'] as const;
 export const SCHEDULE_MODES = ['auto', 'semi'] as const;
 export const SCHEDULE_STATUSES = ['scheduled', 'paused', 'publishing', 'published', 'failed', 'cancelled'] as const;
 export const REVENUE_STATUSES = ['pending', 'confirmed', 'reversed'] as const;
@@ -257,9 +258,26 @@ export const approvalPackages = pgTable(
     status: text('status', { enum: APPROVAL_STATUSES }).notNull().default('pending'),
     comment: text('comment'),
     decidedAt: ts('decided_at'),
+    /** Quem decidiu: 'telegram' ou 'api' (Painel). */
+    decidedVia: text('decided_via'),
+    /** Pendente que passa daqui vira `expired` (P11). */
+    expiresAt: ts('expires_at'),
+    /** Prévia 720p (< 50 MB) que vai no Telegram. */
+    previewMediaId: uuid('preview_media_id').references(() => media.id),
+    /** Preços (centavos) e hora do recheck vistos quando o pacote abriu: preço diferente na hora de aprovar → "reaprove". */
+    snapshot: jsonb('snapshot'),
+    /** Envio ao Telegram: guardado no banco, repetido com limite; nunca se perde. */
+    sentAt: ts('sent_at'),
+    sendAttempts: integer('send_attempts').notNull().default(0),
+    nextSendAt: ts('next_send_at'),
+    sendError: text('send_error'),
+    tgChatId: bigint('tg_chat_id', { mode: 'number' }),
+    tgVideoMessageId: integer('tg_video_message_id'),
+    tgControlMessageId: integer('tg_control_message_id'),
     createdAt: createdAt(),
   },
   (t) => [
+    index('approval_packages_pending_idx').on(t.status, t.expiresAt),
     uniqueIndex('approval_packages_product_version_uq').on(t.productId, t.version),
     check('approval_packages_status_ck', oneOf(t.status, APPROVAL_STATUSES)),
     check('approval_packages_version_ck', sql`${t.version} >= 1`),
