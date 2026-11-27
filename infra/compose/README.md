@@ -19,7 +19,7 @@ infra/compose/tests/test-check-ports.sh   # prova que a checagem de portas recus
 | `paperclip` | `ghcr.io/paperclipai/paperclip:2026.1117.0` | `127.0.0.1:${PAPERCLIP_PORT:-13100}` → 3100 | 2g | Banco no Postgres da Fuçô. Workspace dos agentes em `/fuco/paperclip` (pasta `paperclip/` do repo). Telemetria desligada. "Claim this instance" é manual (P12) |
 | `evolution` | `evoapicloud/evolution-api:v2.3.8` | `127.0.0.1:${EVOLUTION_PORT:-18081}` → 8080 | 768m | Sem Redis (cache local). Telemetria desligada. Aviso de uso no rodapé do Painel (P17) |
 | `tts` | build `infra/tts` (`python:3.12.16-slim-trixie`, Kokoro 0.9.4 + Piper 1.8.0) | nenhuma | 2g | P08: `POST /synthesize` (só rede interna), 1 síntese e 1 engine carregada por vez, modelos no volume `tts-models`. **Não distribuir a imagem** (GPLv3) |
-| `render-worker` | build `infra/render-worker` (`node:22.23.4-bookworm-slim` + fontes) | nenhuma | 3g | Esqueleto: só `/health`. Remotion e fila na P09 |
+| `render-worker` | build `infra/render-worker` (`node:22.23.4-bookworm-slim` + fontes) | nenhuma | 3g | Fila do V2 (P09). Entra no Core com `RENDER_WORKER_KEY` (P10b), que só alcança `POST /v1/render-jobs/claim`, `/:id/complete`, `/:id/fail`, `/v1/tts` e `/v1/tts/unload` (o resto dá 403 `render_worker_only`) |
 
 Soma dos limites: 9,75 GiB (serviços fixos: 4,75 GiB). Os limites são teto, não reserva. `memswap_limit` = `mem_limit`: nenhum container usa swap.
 
@@ -57,3 +57,7 @@ dc down            # para tudo (volumes ficam)
 ```
 
 O `initdb` só roda com o volume `pgdata` vazio. Para recriar os bancos do zero: `dc down -v` (**apaga os dados**).
+
+## Limpeza de mídia (P10b)
+
+`fuco midia limpar --dry-run` lista; sem `--dry-run` apaga. Fica o último vídeo e a última prévia de cada produto (e plataforma); os renders velhos saem (linha em `media` e arquivo; o criativo velho vira `discarded`). Arquivo sem linha em `media` e com mais de 15 min também sai. Produto com job `queued`/`running` não é tocado. Só admin.

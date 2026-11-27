@@ -71,6 +71,11 @@ Não há imagem oficial do Kokoro nem do Piper verificada. A P01 usou uma imagem
   - **Transcrição local (whisper.cpp, remotion-captions) não foi necessária:** o Kokoro já entrega os tempos, sem modelo extra, sem custo de CPU/RAM a mais. Medido (container descartável, limite 2 GiB, Kokoro carregado): pico do cgroup **1,41–1,42 GiB** com 2 sínteses com tempos (antes, sem tempos: 1,83 GiB com cache de página, P08); síntese do roteiro de 28,6 s em 17,0 s + 5,8 s de carga.
 - **Comparação às cegas** (mesma frase, `~/fuco-local/amostras-tts/p10/{A,B,C}.wav`, todas reamostradas para 24 kHz; chave em `~/fuco-local/amostras-tts/p10-chave.json`): Kokoro `pf_dora` speed 1 (10,9 s de áudio, 6,2 s de síntese), Kokoro `pf_dora` speed 1,1 (10,4 s, 5,8 s) e Piper `cadu` padrão (12,3 s, 0,85 s). **Escolha pendente da audição do Davi.**
 
+## P10b (2026-11-27): legenda com o texto escrito
+- **A tela mostra o que está escrito, no tempo da fala** (`apps/core/src/tts/display-words.ts`). O TTS devolve as palavras faladas ("dez reais e noventa e nove centavos"); o Core normaliza prefixos do texto escrito (o roteiro já arrumado) com a mesma função da fala e dá a cada palavra escrita o tempo das faladas que saem dela. Quando a palavra seguinte muda a fala de antes, as escritas viram um grupo só: `R$ 10,99.` (7 palavras faladas), `2 peças` ("duas peças"). Se a contagem não bater com a do TTS, a legenda fica com o texto falado.
+- `media.word_timings` = `{source, words (escritas), spoken (faladas)}`; o `/v1/tts` devolve as escritas em `words`.
+- Render real (2026-11-27): borrifador 92 palavras na tela para 98 faladas, `R$ 10,99.` de 23,00 a 25,15 s; acendedores 73 para 81, `R$ 39,88.` de 17,88 a 20,63 s. Quadro conferido a olho: a legenda mostra "Na Shopee, tá por **R$ 10,99.**" com o preço em destaque. Amostras: `~/fuco-local/amostras-video/p10b/`.
+
 ## O que NÃO existe / não verificado
 - Nota de qualidade das vozes PT-BR do Kokoro (nem no cartão, nem medida aqui: falta ouvir).
 - Imagem Docker oficial de Kokoro ou Piper.
