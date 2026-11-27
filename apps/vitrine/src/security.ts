@@ -30,7 +30,6 @@ export function csp(): string {
     "script-src 'none'",
     "style-src 'self'",
     "font-src 'self'",
-    "connect-src 'none'",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",

@@ -61,11 +61,13 @@ ${p.noindex ? raw('<meta name="robots" content="noindex">') : ''}
 <meta name="twitter:card" content="summary_large_image">
 </head><body>
 <a class="skip" href="#conteudo">Pular para o conteúdo</a>
-<header class="topo"><div class="pagina">
+<header>
+<div class="topo"><div class="pagina">
   <a class="fc-logo" href="/"><img src="${ASSET.quati}" width="40" height="40" alt=""><span class="fc-logo-word">${SITE_NAME}</span></a>
   ${PUBLI}
-</div></header>
+</div></div>
 <div class="aviso"><div class="pagina"><p>${AVISO_COMISSAO}.</p></div></div>
+</header>
 ${tabs(p)}
 <main id="conteudo" tabindex="-1"><div class="pagina">${p.body}</div></main>
 <footer class="rodape"><div class="pagina">

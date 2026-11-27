@@ -7,10 +7,11 @@
     "build": "node scripts/build.mjs",
     "typecheck": "node scripts/build.mjs && tsc -p tsconfig.json",
     "test": "node scripts/build.mjs && vitest run",
-    "dev": "node scripts/build.mjs && node scripts/dev-db.mjs && wrangler dev",
     "db:migrate:local": "wrangler d1 migrations apply fuco-vitrine --local",
-    "db:import:local": "node scripts/import-products.mjs",
-    "qa": "node scripts/qa.mjs"
+    "db:import:example": "node scripts/import-products.mjs data/amostras.exemplo.json --local",
+    "dev": "pnpm build && pnpm db:migrate:local && pnpm db:import:example && wrangler dev",
+    "qa": "node scripts/qa.mjs",
+    "lighthouse": "node scripts/lighthouse.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261127.1",

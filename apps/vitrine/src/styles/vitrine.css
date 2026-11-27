@@ -34,7 +34,7 @@ main { flex: 1; padding-block: var(--space-8); }
 .hero h1, .titulo-pagina { font-family: var(--font-display); font-weight: 400; font-size: var(--fs-headline); line-height: var(--lh-headline); text-transform: uppercase; }
 .hero p { margin: var(--space-3) 0 0; max-width: 40rem; }
 .migalhas { font-size: var(--fs-corpo-sm); color: var(--ink-muted); margin: 0 0 var(--space-4); }
-.migalhas a { display: inline-flex; min-height: var(--tap); align-items: center; }
+.migalhas a { display: inline-flex; min-height: var(--tap); min-width: var(--tap); align-items: center; justify-content: center; }
 
 /* Grade de cartões */
 .grade { list-style: none; margin: 0; padding: var(--space-3) 0 0; display: grid; gap: var(--space-8) var(--space-6); grid-template-columns: minmax(0, 1fr); }

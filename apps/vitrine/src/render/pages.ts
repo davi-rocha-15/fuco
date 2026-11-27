@@ -132,7 +132,7 @@ export function contactPage(c: Ctx): string {
   return texto(c, '/contato', 'Contato', 'Fale com a Fuçô por e-mail.', html`
     <h1>Contato</h1>
     <p>Achou um preço errado, um link quebrado ou quer falar de privacidade? Manda um e-mail:</p>
-    <p><a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a></p>
+    <p><a class="fc-btn fc-btn-primario" href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a></p>
     <p>A gente não tem formulário nem chat: é só o e-mail.</p>`);
 }
 

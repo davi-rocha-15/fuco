@@ -64,7 +64,11 @@ for (const t of tokens.color.tokens) {
 }
 const inkMutedClaro = tokens.color.tokens.find((t) => t.name === 'ink-muted').value.claro;
 light.push(`--ink-muted-claro:${inkMutedClaro}`);
-for (const [k, v] of Object.entries(tokens.type.families)) light.push(`--font-${k}:${v}`);
+// Fallbacks com métrica ajustada (size-adjust/ascent/descent medidos contra o Arial/Arimo sobre o texto das políticas)
+// para o swap das fontes não mexer no layout. Só acrescentam um nome à pilha do manual.
+const FALLBACK = { Anton: 'Anton Fallback', 'Barlow Condensed': 'Barlow Condensed Fallback', Barlow: 'Barlow Fallback' };
+const withFallback = (stack) => stack.replace(/^("?)(Anton|Barlow Condensed|Barlow)\1,/, (m, q, fam) => `${m} "${FALLBACK[fam]}",`);
+for (const [k, v] of Object.entries(tokens.type.families)) light.push(`--font-${k}:${withFallback(v)}`);
 for (const g of tokens.type.groups) for (const s of g.styles) {
   light.push(`--fs-${s.name}:${s.fontSize}`, `--lh-${s.name}:${s.lineHeight}`);
 }
@@ -76,10 +80,21 @@ light.push('--page-max:1200px', '--tap:44px');
 
 const faces = fonts.map(([file, fam, w]) =>
   `@font-face{font-family:"${fam}";font-style:normal;font-weight:${w};font-display:swap;src:url(${assets[file]}) format("woff2")}`).join('\n');
+const fb = (name, src, sizeAdjust, asc, desc, weight) =>
+  `@font-face{font-family:"${name}";font-weight:${weight};src:${src};size-adjust:${sizeAdjust}%;ascent-override:${asc}%;descent-override:${desc}%;line-gap-override:0%}`;
+const ARIAL = 'local("Arial"),local("Arimo Regular"),local("Liberation Sans")';
+const ARIAL_B = 'local("Arial Bold"),local("Arimo Bold"),local("Liberation Sans Bold")';
+const fallbackFaces = [
+  fb('Anton Fallback', ARIAL_B, 84.2, 139.8, 39.1, 400),
+  fb('Barlow Condensed Fallback', ARIAL_B, 76.5, 130.5, 26.1, '600 800'),
+  fb('Barlow Fallback', ARIAL, 95, 104.5, 20.9, 400),
+  fb('Barlow Fallback', ARIAL_B, 95, 104.5, 20.9, 600),
+].join('\n');
 const componentes = read(join(repo, 'docs/marca/componentes.css')).replace(/^@import url\([^)]*\);?\s*$/m, '');
 if (componentes.includes('googleapis')) throw new Error('componentes.css ainda aponta para terceiros');
 const css = [
   faces,
+  fallbackFaces,
   `:root{${light.join(';')}}`,
   `@media (prefers-color-scheme:dark){:root{${dark.join(';')}}}`,
   componentes,
