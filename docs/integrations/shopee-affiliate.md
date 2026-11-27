@@ -89,6 +89,8 @@ Exemplo real (`fixtures/shopee/productOfferV2.json`, 1º nó):
 ```
 - **Preço:** string decimal em **reais com ponto** (`"9.5"`, `"119.95"`), não centavos. `priceMin`/`priceMax` = faixa das variações. Converter com `decimalToCents` (o `parseBrlToCents` do shared espera vírgula e não serve).
 - **Preço cheio: não existe** no `productOfferV2`. Só `priceDiscountRate` (inteiro, %). ❌ Não verificado se `price / (1 − rate/100)` dá o preço cheio que a loja mostra: **não derivar**.
+- **Reconferido em 2026-11-27 (P10b)** por introspecção (`__type(name: "ProductOfferV2")`, 1 leitura): os campos de preço são só `price`, `priceMin`, `priceMax` e `priceDiscountRate`. Nenhum preço cheio. O site `affiliate.shopee.com.br/open_api` continua só com a casca em JS.
+- **DE pelo histórico próprio (P10b):** cada recheck grava preço e hora em `price_checks`. O DE só aparece com **5+ observações nos últimos 30 dias** e o **maior preço** delas **acima do atual** (DE = esse maior). Sem histórico suficiente, sem DE. Preço cheio dado pela plataforma (ML, feed, `fuco preco gravar --preco-cheio`) vence o histórico. Código: `apps/core/src/services/price-history.ts`; o histórico guarda o que a plataforma disse e o DE derivado fica só em `listings.original_price_cents`.
 - **Comissão:** `commissionRate` é fração (`"0.11"` = 11%) = `sellerCommissionRate` + `shopeeCommissionRate`. `commission` = valor em R$ por unidade, string, **pode ter 3 casas** (`"1.045"` = 9.5 × 0.11).
 - **Imagem:** **1 só** (`imageUrl`). Pedir `imageUrls` → `10010 Cannot query field`.
 - **Links:** `productLink` = página do produto (`shopee.com.br/product/<shopId>/<itemId>`); `offerLink` = **link de afiliado já pronto** (`s.shopee.com.br/<código>`).
