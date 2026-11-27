@@ -1,4 +1,4 @@
-# Cloudflare Workers (Static Assets) + D1: vitrine da Fuçô (P16)
+# Cloudflare Workers (Static Assets) + D1: vitrine da Fuçô (P16, P16b)
 
 **Verificado em:** 2026-11-27 na documentação oficial (developers.cloudflare.com) · **Status:** ✅ limites, `assets`, `run_worker_first`, `_headers`, permissões · ⚠️ deploy real **não executado** (sem token; regra da task).
 Substitui o que `cloudflare-pages.md` dizia sobre Pages: a vitrine usa **Workers com arquivos estáticos**, não Pages.
@@ -29,40 +29,45 @@ Substitui o que `cloudflare-pages.md` dizia sobre Pages: a vitrine usa **Workers
 - Orçamento: cada página vista = 1 requisição de Worker (os estáticos não contam). 100 mil/dia dá ~3.000 visitas/dia com 30 páginas cada. Passou disso a vitrine devolve erro até 00:00 UTC (sem custo).
 - D1 é só leitura no Worker. A escrita é feita fora (importação), nunca por rota pública.
 
-## Deploy em workers.dev (a fazer pelo Davi; NÃO foi feito)
-Pré-requisito: conta Cloudflare gratuita e um **token de API** (abaixo). Nunca cole o token no chat nem no git: exporte só no seu terminal.
+## Deploy em workers.dev (P16b: pronto para rodar; falta só a credencial no `.env`)
+Pré-requisito: conta Cloudflare gratuita e um **token de API** (abaixo). Nunca cole o token no chat nem no git. Ponha no `.env` da raiz (fora do git):
+```
+CLOUDFLARE_API_TOKEN=...
+CLOUDFLARE_ACCOUNT_ID=...      # painel → Workers & Pages (barra lateral)
+```
+Depois, um comando (lê só essas duas variáveis, nunca as imprime):
+```bash
+pnpm --filter @fuco/vitrine deploy          # + --import-exemplo se quiser as amostras no ar
+```
+O `scripts/deploy.mjs` faz, em ordem: `wrangler d1 create fuco-vitrine` (se o `wrangler.jsonc` ainda tem o id de mentira) e grava o `database_id` real no `wrangler.jsonc` (não é segredo, vai no git); `wrangler d1 migrations apply fuco-vitrine --remote`; build com `{{DATA}}` das políticas = data do deploy; `wrangler deploy`; imprime a URL `https://fuco-vitrine.<subdominio>.workers.dev`. `CI=true` evita perguntas (a doc diz que a confirmação das migrações é pulada em CI).
+⚠️ A doc da Cloudflare não diz se o `wrangler deploy` cria o subdomínio `workers.dev` da conta quando ele ainda não existe; se o deploy reclamar, registre-o no painel (Workers & Pages → *Your subdomain*) e rode de novo.
+Opcional: fixe a URL canônica com `vars: { "SITE_URL": "https://..." }` no `wrangler.jsonc`; sem isso o Worker usa a origem da requisição.
 
-```bash
-export CLOUDFLARE_API_TOKEN=...      # só no seu shell
-export CLOUDFLARE_ACCOUNT_ID=...     # id da conta (painel → Workers & Pages)
-cd apps/vitrine
-pnpm build
-pnpm exec wrangler d1 create fuco-vitrine
-```
-1. Copie o `database_id` impresso para `apps/vitrine/wrangler.jsonc` (o id não é segredo; hoje está um placeholder).
-2. Crie as tabelas e carregue os dados no banco remoto:
-```bash
-pnpm exec wrangler d1 migrations apply fuco-vitrine --remote
-node scripts/import-products.mjs <seu-arquivo.json> --remote
-```
-3. Publique:
-```bash
-pnpm exec wrangler deploy
-```
-A URL sai como `https://fuco-vitrine.<seu-subdominio>.workers.dev`. ⚠️ Não verificado: se o `wrangler deploy` registra o subdomínio `workers.dev` da conta na primeira vez ou se isso é feito antes no painel; siga o que o Wrangler pedir.
-4. (Opcional) fixe a URL canônica com `vars: { "SITE_URL": "https://..." }` no `wrangler.jsonc`; sem isso o Worker usa a origem da requisição.
+## Sincronização Core → vitrine (P16b)
+O Core (`apps/core/src/vitrine/`) escreve no D1 **pela API HTTP do D1**; a vitrine segue sem nenhuma rota de escrita.
+- **API usada** ([doc](https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/query/), lida em 2026-11-27): `POST /accounts/{account_id}/d1/database/{database_id}/query`, corpo `{"batch":[{"sql","params"}]}`, resposta `{success, errors, result:[{success, results, meta}]}`.
+- **Limites** ([doc](https://developers.cloudflare.com/d1/platform/limits/)): 100 KB por instrução, **100 parâmetros** por instrução, 30 s por chamada, `params` é "array of string" (por isso só texto vai como parâmetro; inteiros vão como literais validados). **Não está na doc:** limite de taxa da API REST, se o `batch` é transacional, códigos HTTP de erro. O job é idempotente e tolera falha parcial.
+- **Plano grátis do D1:** 100 mil linhas escritas/dia e 5 milhões lidas/dia, reinício 00:00 UTC; banco até 500 MB. Linhas sem mudança não são reescritas (`ON CONFLICT … DO UPDATE … WHERE`), então a rodada escreve só as ofertas cujo preço/hora mudou (≈ 50 produtos × 2 plataformas × 24 rodadas × ~3 linhas com índices ≈ 7 mil/dia no pior caso).
+- **O que sincroniza, de hora em hora** (`VITRINE_SYNC_INTERVAL_MIN`, mínimo 10): produtos postados (`publications`) ou aprovados (`approval_packages.approved`) nos últimos `VITRINE_SYNC_WINDOW_DAYS` (7), no máximo `VITRINE_SYNC_MAX` (50), os mais recentes primeiro. Cada listing da Shopee é reconferido (`getOffer` + `updatePrice`, que grava `price_checks`). Imagem: a primeira foto `shopee_api` do produto (host permitido por `config/media.json`; as dimensões são fixas 800×800, a API não as devolve). Link de afiliado só entra se passa em `config/link-rules.json`. Categoria: aba (`fuco_category`) da listing, senão `achadinhos`.
+- **Saiu da janela:** o produto e as ofertas são apagados do D1. **Recheck falhou** (erro, oferta sumida, URL sem itemId): a oferta segue com o preço e a hora antigos e a vitrine esconde preço e botão depois de 60 min (regra da P16). Mercado Livre não tem recheck (sem adaptador): a oferta vai com a hora do último preço no Core.
+- **Chamadas à Shopee:** 1 `productOfferV2` por listing da Shopee na janela = **no máximo 50 por hora (1.200/dia)**, nenhuma para ML, espaçadas por `VITRINE_SYNC_PAUSE_MS` (1,5 s; a rodada leva ≈ 75 s). O limite da Shopee não é documentado (docs/integrations/shopee-affiliate.md).
+- **Falha da Cloudflare:** vira o log `vitrine.sync.failed` (só o texto do erro, sem token) e a rodada seguinte tenta de novo; o Core continua de pé. Uma rodada por vez (`vitrine.sync.skipped` se a anterior ainda roda).
+- **Ligar:** no `.env` do servidor, `CLOUDFLARE_ACCOUNT_ID`, `VITRINE_D1_DATABASE_ID` (o do `wrangler.jsonc`) e `VITRINE_D1_API_TOKEN`. Qualquer uma vazia = desligada. Depois `docker compose up -d core` (sem rebuild da stack inteira).
 
 ## Permissões mínimas do token de API
-Criar em *My Profile → API Tokens → Create Custom Token*, escopo **só a conta da Fuçô**, sem zonas e sem IP aberto a tudo se possível:
-| Permissão (Account) | Para quê |
-|---|---|
-| **Workers Scripts: Edit** | `wrangler deploy` |
-| **D1: Edit** | `d1 create`, `migrations apply --remote`, importação |
+Criar em *Manage Account → API Tokens* (ou *My Profile*), escopo **só a conta da Fuçô**. A doc da Cloudflare ([permissões](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)) não diz qual o mínimo do Wrangler; o abaixo é o que a P16 usou e ainda **não foi exercitado numa conta real**:
+| Token | Permissão (Account) | Para quê |
+|---|---|---|
+| **Deploy** (só no seu `.env`, nunca no container) | **Workers Scripts: Edit** | `wrangler deploy` |
+| | **D1: Edit** | `d1 create`, `migrations apply --remote`, importação |
+| **Core** (`VITRINE_D1_API_TOKEN`, no container) | **D1: Edit** | só a API HTTP `/query` do D1 |
+⚠️ A doc nomeia as permissões de forma inconsistente (Edit/Write). Se o Wrangler reclamar de outra (ex.: *Account Settings: Read*, *User Details: Read*, *Memberships: Read*), adicione só a que ele citar. A página do D1 lista para `/query` as permissões "D1 Read", "D1 Write" e "D1 Metadata Read"; use **D1 Edit** (escrita) no token do Core.
+Plano grátis: a doc lida não diz se Workers/D1 pedem cartão; se alguma tela pedir, pare.
 
-Depois do primeiro deploy, troque para um token com só **D1: Edit** (importações) e use o de deploy apenas quando precisar. O Core não precisa de token da Cloudflare para a vitrine ser lida. ⚠️ Se o Wrangler reclamar de outra permissão (ex.: leitura de conta ou de subdomínio), adicione só a que ele citar; a doc da Cloudflare usa o modelo "Edit Cloudflare Workers", que é mais largo que o necessário.
+## Mercado Livre: host de imagem (P16b, NÃO resolvido)
+A API do ML exige OAuth: `GET api.mercadolibre.com/sites/MLB/search`, `/items/{id}`, `/products/{id}` e `/sites/MLB/categories` responderam **403/401** sem token (testado em 2026-11-27, sem credenciais). A página de docs (developers.mercadolivre.com.br) devolveu 403 ao leitor automático. Sem um app do ML (credenciais no `.env`), **nenhum host de imagem foi visto numa resposta real**, então nenhum foi registrado em `config/media.json` (regra: nada de inventar). Para fechar: criar um app em developers.mercadolivre.com.br, pôr `ML_APP_ID`/`ML_SECRET` no `.env`, obter token de app, ler um item real e registrar o host de `pictures[].secure_url`.
 
-## Fora do escopo da P16 (fica para depois)
-- **Sincronização Core → vitrine** (tarefa própria, depois da P11): o Core gera o JSON no formato de `apps/vitrine/data/amostras.exemplo.json` (ou grava no D1) a cada preço rechecado; sem isso os cartões ficam em "Conferindo preço" depois de 60 min.
+## Fora do escopo (fica para depois)
 - **Contagem de cliques** (`/r/:id` do plano da P16): não existe nesta versão. Os botões levam direto ao link de afiliado e **não há nenhuma rota de escrita pública**. Para contar cliques, o plano prevê um Worker `/r/:id` que grava no D1; isso é uma rota GET que escreve e precisa de decisão (rate limit, bots).
 - **Imagens do Mercado Livre:** `config/link-rules.json` e `config/media.json` não trazem host de imagem do ML. Até alguém verificar um host, a vitrine só aceita imagem da Shopee (`cf.shopee.com.br`) e mostra o quati no lugar das demais.
 - **Compressão:** o `wrangler dev` não comprime; na Cloudflare o texto sai com gzip/brotli. O peso reportado na QA estima isso com brotli.

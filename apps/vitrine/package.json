@@ -10,6 +10,7 @@
     "db:migrate:local": "wrangler d1 migrations apply fuco-vitrine --local",
     "db:import:example": "node scripts/import-products.mjs data/amostras.exemplo.json --local",
     "dev": "pnpm build && pnpm db:migrate:local && pnpm db:import:example && wrangler dev",
+    "deploy": "node scripts/deploy.mjs",
     "qa": "node scripts/qa.mjs",
     "lighthouse": "node scripts/lighthouse.mjs"
   },
