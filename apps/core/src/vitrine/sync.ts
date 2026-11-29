@@ -32,7 +32,11 @@ export interface WindowProduct {
   listings: WindowListing[];
 }
 
-/** Produto entra se foi postado (publications) ou aprovado (approval_packages.approved) dentro da janela. O evento mais recente ordena. */
+/**
+ * Produto entra se foi postado (publications) ou aprovado (approval_packages.approved) dentro da janela, e a decisão MAIS RECENTE
+ * dele (maior versão entre aprovado/reprovado/pedir outro; pendente e expirado não contam) é "aprovado" ou "pedir outro".
+ * "Pedir outro" só segura o produto porque há aprovação anterior na janela; "reprovado" na última tira o produto. O evento mais recente ordena.
+ */
 export async function collectWindow(db: Db, now: Date, o: { windowDays: number; max: number }): Promise<WindowProduct[]> {
   const since = new Date(now.getTime() - o.windowDays * 86_400_000).toISOString();
   const at = now.toISOString();
@@ -47,6 +51,11 @@ export async function collectWindow(db: Db, now: Date, o: { windowDays: number; 
       select product_id, decided_at as at from approval_packages where status = 'approved' and decided_at is not null
     ) ev
     join products p on p.id = ev.product_id and p.status <> 'archived'
+    join lateral (
+      select status from approval_packages
+      where product_id = ev.product_id and status in ('approved', 'rejected', 'regenerate')
+      order by version desc limit 1
+    ) last on last.status in ('approved', 'regenerate')
     where ev.at >= ${since}::timestamptz and ev.at <= ${at}::timestamptz
     group by ev.product_id
     order by max(ev.at) desc, ev.product_id
