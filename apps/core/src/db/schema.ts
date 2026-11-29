@@ -35,6 +35,8 @@ export const CREATIVE_STATUSES = ['pending', 'rendering', 'ready', 'failed', 'di
 /** P11: pending → approved | rejected | expired | regenerate ("Pedir outro"). Estado final não muda mais. */
 export const APPROVAL_STATUSES = ['pending', 'approved', 'rejected', 'expired', 'regenerate'] as const;
 export const SCHEDULE_MODES = ['auto', 'semi'] as const;
+/** P11b: pedido de novo criativo ("Pedir outro"). open → done | cancelled; quem consome (P12/P13) fecha. */
+export const CREATIVE_REQUEST_STATUSES = ['open', 'done', 'cancelled'] as const;
 export const SCHEDULE_STATUSES = ['scheduled', 'paused', 'publishing', 'published', 'failed', 'cancelled'] as const;
 export const REVENUE_STATUSES = ['pending', 'confirmed', 'reversed'] as const;
 export const REVENUE_SOURCES = ['api', 'manual'] as const;
@@ -281,6 +283,23 @@ export const approvalPackages = pgTable(
     uniqueIndex('approval_packages_product_version_uq').on(t.productId, t.version),
     check('approval_packages_status_ck', oneOf(t.status, APPROVAL_STATUSES)),
     check('approval_packages_version_ck', sql`${t.version} >= 1`),
+  ],
+);
+
+/** Pedido de novo criativo gerado por "Pedir outro" (P11b). Um por pacote de origem: clique repetido não duplica. Não renderiza nada. */
+export const creativeRequests = pgTable(
+  'creative_requests',
+  {
+    id: id(),
+    productId: uuid('product_id').notNull().references(() => products.id, { onDelete: 'restrict' }),
+    sourcePackageId: uuid('source_package_id').notNull().references(() => approvalPackages.id, { onDelete: 'restrict' }),
+    status: text('status', { enum: CREATIVE_REQUEST_STATUSES }).notNull().default('open'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('creative_requests_source_package_uq').on(t.sourcePackageId),
+    index('creative_requests_status_idx').on(t.status, t.createdAt),
+    check('creative_requests_status_ck', oneOf(t.status, CREATIVE_REQUEST_STATUSES)),
   ],
 );
 

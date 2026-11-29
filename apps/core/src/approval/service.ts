@@ -6,8 +6,8 @@
 // - Aprovar não pula o Revisor nem o recheck (price_stale, ≤ 60 min) e recusa se o preço mudou desde que
 //   o pacote abriu ("preço mudou, reaprove"). Esses casos não gastam a decisão: o pacote segue pendente.
 import { and, desc, eq, isNull, lte, sql } from 'drizzle-orm';
-import type { Db } from '../db/client.js';
-import { approvalPackages, listings, media, renderJobs } from '../db/schema.js';
+import type { Db, Exec } from '../db/client.js';
+import { approvalPackages, creativeRequests, listings, media, products, renderJobs, type CREATIVE_REQUEST_STATUSES } from '../db/schema.js';
 import { RuleError } from '../errors.js';
 import { reviewPackage, type Problem } from '../review/index.js';
 import type { ReviewRules } from '../review/rules.js';
@@ -19,6 +19,16 @@ export type PackageRow = typeof approvalPackages.$inferSelect;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const FINAL: Record<Decision, 'approved' | 'rejected' | 'regenerate'> = { approve: 'approved', reject: 'rejected', regenerate: 'regenerate' };
+
+export interface CreativeRequestView {
+  id: string;
+  productId: string;
+  productTitle: string;
+  sourcePackageId: string;
+  sourceVersion: number;
+  status: (typeof CREATIVE_REQUEST_STATUSES)[number];
+  createdAt: string;
+}
 
 export interface Snapshot {
   listings: { id: string; platform: string; priceCents: number | null; priceCheckedAt: string | null }[];
@@ -51,6 +61,8 @@ export interface ApprovalService {
   open(productId: string): Promise<{ id: string; version: number; status: 'pending'; expiresAt: Date }>;
   get(id: string): Promise<PackageRow>;
   decide(id: string, input: DecideInput): Promise<DecideOutcome>;
+  /** Pedidos de novo criativo ("Pedir outro"), do mais antigo ao mais novo. Sem `status`: todos. */
+  listRequests(status?: (typeof CREATIVE_REQUEST_STATUSES)[number]): Promise<CreativeRequestView[]>;
   /** Pendentes vencidos viram `expired`; devolve quais (o bot avisa no chat). */
   sweepExpired(): Promise<PackageRow[]>;
 }
@@ -81,8 +93,8 @@ export function createApprovalService(deps: ApprovalDeps): ApprovalService {
   }
 
   /** Estado final (ou `expired`) só se ainda estiver pendente. null = outro clique chegou antes. */
-  async function settle(id: string, status: PackageRow['status'], via: string | null, comment?: string): Promise<PackageRow | null> {
-    const [row] = await db
+  async function settle(id: string, status: PackageRow['status'], via: string | null, comment?: string, exec: Exec = db): Promise<PackageRow | null> {
+    const [row] = await exec
       .update(approvalPackages)
       .set({ status, decidedAt: now(), decidedVia: via, ...(comment !== undefined ? { comment } : {}) })
       .where(and(eq(approvalPackages.id, id), eq(approvalPackages.status, 'pending')))
@@ -158,12 +170,34 @@ export function createApprovalService(deps: ApprovalDeps): ApprovalService {
         if (!review.ok) return { outcome: 'review_failed', status: 'pending', pkg, problems: review.problems };
       }
 
-      const row = await settle(id, FINAL[input.decision], input.via, input.comment);
+      // "Pedir outro" vira um pedido de novo criativo (P12/P13 consomem), na mesma transação da decisão: não se perde.
+      // Único por pacote: repetir não duplica.
+      const row = await db.transaction(async (tx) => {
+        const r = await settle(id, FINAL[input.decision], input.via, input.comment, tx);
+        if (r && r.status === 'regenerate') {
+          await tx.insert(creativeRequests).values({ productId: r.productId, sourcePackageId: r.id, createdAt: now() }).onConflictDoNothing({ target: creativeRequests.sourcePackageId });
+        }
+        return r;
+      });
       if (!row) {
         const cur = await load(id);
         return { outcome: 'already', status: cur.status, pkg: cur };
       }
       return { outcome: 'applied', status: row.status, pkg: row };
+    },
+
+    async listRequests(status) {
+      const rows = await db
+        .select({ r: creativeRequests, title: products.title, version: approvalPackages.version })
+        .from(creativeRequests)
+        .innerJoin(products, eq(products.id, creativeRequests.productId))
+        .innerJoin(approvalPackages, eq(approvalPackages.id, creativeRequests.sourcePackageId))
+        .where(status ? eq(creativeRequests.status, status) : undefined)
+        .orderBy(creativeRequests.createdAt, creativeRequests.id);
+      return rows.map((x) => ({
+        id: x.r.id, productId: x.r.productId, productTitle: x.title, sourcePackageId: x.r.sourcePackageId,
+        sourceVersion: x.version, status: x.r.status, createdAt: x.r.createdAt.toISOString(),
+      }));
     },
 
     async sweepExpired() {

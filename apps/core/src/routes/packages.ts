@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { ApprovalService, DecideOutcome } from '../approval/service.js';
 import { DECISIONS } from '../approval/service.js';
+import { CREATIVE_REQUEST_STATUSES } from '../db/schema.js';
 import { RuleError } from '../errors.js';
 
 const openBody = z.strictObject({ productId: z.string().min(1) });
@@ -34,8 +35,14 @@ export function decisionReply(r: DecideOutcome): { code: number; body: Record<st
  * - POST /v1/packages {productId} → 201 {id, version, status, expiresAt}. Só abre com revisão ok e prévia pronta.
  * - GET /v1/packages/:id
  * - POST /v1/packages/:id/decision {version, decision: approve|reject|regenerate, comment?}
+ * - GET /v1/creative-requests[?status=open|done|cancelled|all] → {requests} (pedidos de "Pedir outro"; padrão: abertos)
  */
 export function registerPackageRoutes(app: FastifyInstance, svc: ApprovalService): void {
+  // P11b: pedidos de novo criativo ("Pedir outro"), qualquer chave lê (P12/P13 consomem). Padrão: só os abertos.
+  app.get('/v1/creative-requests', async (req) => {
+    const { status } = z.object({ status: z.enum([...CREATIVE_REQUEST_STATUSES, 'all']).default('open') }).parse(req.query);
+    return { requests: await svc.listRequests(status === 'all' ? undefined : status) };
+  });
   app.addHook('preHandler', async (req) => {
     if (req.url.startsWith('/v1/packages') && req.principal.role !== 'admin') throw new RuleError(403, 'admin_only');
   });
