@@ -68,3 +68,24 @@ describe('/tiktok/retorno (só a dona autoriza o app uma vez)', () => {
     expect((await app.get('/tiktok/retorno', { method: 'POST' })).status).toBe(405);
   });
 });
+
+describe('arquivo de verificação do TikTok', () => {
+  const PATH = '/tiktokQ85OXldOs7U4zBfoclyDJNJG46LR8NNR.txt';
+  const BODY = 'tiktok-developers-site-verification=Q85OXldOs7U4zBfoclyDJNJG46LR8NNR';
+
+  it('serve o conteúdo exato, sem quebra de linha, como text/plain, sem layout', async () => {
+    const { res, text, status } = await app.get(PATH);
+    expect(status).toBe(200);
+    expect(text).toBe(BODY);
+    expect(res.headers.get('Content-Type')).toMatch(/^text\/plain/);
+    expect(text).not.toContain('<');
+  });
+
+  it('fora do sitemap', async () => {
+    expect((await app.get('/sitemap.xml')).text).not.toContain('Q85OXld');
+  });
+
+  it('outro nome de arquivo continua 404', async () => {
+    expect((await app.get('/tiktokOUTRO.txt')).status).toBe(404);
+  });
+});

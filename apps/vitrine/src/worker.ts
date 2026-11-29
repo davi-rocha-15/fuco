@@ -90,6 +90,9 @@ async function route(path: string, url: URL, env: Env, ctx: Ctx): Promise<Respon
     case '/tiktok/retorno':
       // Nada de cache nem de log: o code vem na URL. O erro do catch acima loga só o path, nunca a query.
       return respond(tiktokReturnPage(ctx, url.searchParams), 200, 'text/html; charset=utf-8', { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
+    case '/tiktokQ85OXldOs7U4zBfoclyDJNJG46LR8NNR.txt':
+      // Verificação de domínio do TikTok: texto puro, sem layout, sem quebra de linha final, fora do sitemap.
+      return respond('tiktok-developers-site-verification=Q85OXldOs7U4zBfoclyDJNJG46LR8NNR', 200, 'text/plain; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
     case '/robots.txt':
       return respond(`User-agent: *\nAllow: /\nDisallow: /tiktok/\n\nSitemap: ${ctx.origin}/sitemap.xml\n`, 200, 'text/plain; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
     case '/sitemap.xml': return sitemap(ctx);
