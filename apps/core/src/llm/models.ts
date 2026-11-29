@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
 const schema = z.object({
-  models: z.record(z.string().min(1), z.object({ flash: z.boolean() })),
+  models: z.record(z.string().min(1), z.object({ flash: z.boolean(), dailyRequests: z.number().int().min(1).optional() })),
   aliases: z.record(z.string().min(1), z.string().min(1)),
 });
 
@@ -25,6 +25,12 @@ export function loadLlmModels(path: string = DEFAULT_LLM_MODELS_PATH, raw?: unkn
 export function resolveModel(cfg: LlmModels, requested: string): { quotaModel: string; flash: boolean } {
   const quotaModel = cfg.aliases[requested] ?? requested;
   return { quotaModel, flash: cfg.models[quotaModel]?.flash ?? false };
+}
+
+/** Limite diário do modelo: o próprio (`dailyRequests`, ex. Groq medido em 1000) ou o padrão do Core (20 do Gemini). */
+export function dailyLimitFor(cfg: LlmModels, requested: string, fallback: number): number {
+  const { quotaModel } = resolveModel(cfg, requested);
+  return cfg.models[quotaModel]?.dailyRequests ?? fallback;
 }
 
 /** Bloqueia com 10% de folga: 20 → 18. */

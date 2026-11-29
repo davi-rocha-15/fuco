@@ -1,0 +1,37 @@
+{
+  "fonte": "Task P12. Definição dos 2 agentes do Paperclip (adaptador gemini_local, docs/integrations/paperclip.md). Importar com POST /api/companies/{id}/agents depois do 'Claim this instance' (manual). 3 papéis: o 3º, 'Pedir outro', é determinístico e roda no relógio do Core (sem LLM), por isso não vira agente.",
+  "agentes": [
+    {
+      "name": "pesquisador",
+      "role": "researcher",
+      "title": "Pesquisador de achadinhos",
+      "adapterType": "gemini_local",
+      "adapterConfig": {
+        "model": "gemini-3.8-flash",
+        "engine": "cli",
+        "instructionsFilePath": "/fuco/paperclip/agentes/pesquisador/AGENTS.md",
+        "env": { "FUCO_CORE_URL": "http://core:8080", "FUCO_KEY": { "type": "secret_ref", "note": "chave de esteira da Shopee, nunca a ADMIN_KEY" } },
+        "timeoutSec": 300
+      },
+      "runtimeConfig": { "heartbeat": { "enabled": false } },
+      "budgetMonthlyCents": 100,
+      "rotina": { "cron": "0 8 * * *", "timezone": "America/Bahia", "descricao": "1 despertar por dia (teto do Core: 2)" }
+    },
+    {
+      "name": "preparador",
+      "role": "operator",
+      "title": "Preparador de pacotes",
+      "adapterType": "gemini_local",
+      "adapterConfig": {
+        "model": "gemini-3.8-flash",
+        "engine": "cli",
+        "instructionsFilePath": "/fuco/paperclip/agentes/preparador/AGENTS.md",
+        "env": { "FUCO_CORE_URL": "http://core:8080", "FUCO_KEY": { "type": "secret_ref", "note": "chave de esteira da Shopee, nunca a ADMIN_KEY" } },
+        "timeoutSec": 300
+      },
+      "runtimeConfig": { "heartbeat": { "enabled": false } },
+      "budgetMonthlyCents": 100,
+      "rotina": { "cron": "0 12 * * *", "timezone": "America/Bahia", "descricao": "1 despertar por dia (teto do Core: 2)" }
+    }
+  ]
+}

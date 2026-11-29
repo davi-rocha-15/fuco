@@ -9,7 +9,7 @@ beforeAll(async () => {
 beforeEach(() => ctx.reset());
 afterAll(() => ctx.close());
 
-const DEFAULTS = { zero_mode: true, v1: false, v3: false, openseo: false, tiktok_shop: false, esteira_ml: false };
+const DEFAULTS = { zero_mode: true, v1: false, v3: false, openseo: false, tiktok_shop: false, esteira_ml: false, aprovacao_automatica: false };
 
 describe('flags', () => {
   test('padrão: modo zero ligado, todo o resto desligado', async () => {

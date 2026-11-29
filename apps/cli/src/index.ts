@@ -39,6 +39,8 @@ const USAGE = `uso:
   fuco estorno lancar --plataforma <p> --mes AAAA-MM --valor "R$ 12,34" [--origem manual|api] [--id-externo <id>]   (receita/estorno: só admin)
   fuco video <produtoId> [--roteiro <texto> | --roteiro-arquivo <arq>] [--gancho <g>] [--beneficio <b>]…  (máx. 3)
   fuco video ver <jobId>
+  fuco agentes status|propostas|buscar|selecionar [itemId...]|despertar <agente>|encerrar <wakeId> <n>|preparar|reserva|resumo
+                                                    (agentes do Paperclip, P12: busca e preparo de produtos)
   fuco pedidos [--status open|done|cancelled|all]     (pedidos de novo criativo, do "Pedir outro"; padrão: abertos)
   fuco midia limpar [--dry-run]     (só admin: fica o último render e prévia por produto; apaga órfãos)
   fuco llm cota | autorizar --agente <a> --modelo <m> | registrar --agente <a> --modelo <m> --qtd <n> [--status 503]
@@ -301,7 +303,36 @@ async function midia(api: Api, sub: string | undefined, args: string[]): Promise
   return api.call('POST', '/v1/media/cleanup', { dryRun: values['dry-run'] === true });
 }
 
-const COMMANDS = ['produto', 'link', 'preco', 'orcamento', 'flags', 'receita', 'estorno', 'llm', 'video', 'midia', 'pedidos'];
+/** fuco agentes <status|buscar|propostas|selecionar|despertar|encerrar|preparar|reserva|resumo>: os agentes do Paperclip (P12). */
+async function agentes(api: Api, sub: string | undefined, args: string[]): Promise<unknown> {
+  const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
+  switch (sub) {
+    case 'status':
+      return api.call('GET', '/v1/agentes/status');
+    case 'propostas':
+      return api.call('GET', '/v1/agentes/propostas');
+    case 'buscar':
+    case 'preparar':
+    case 'reserva':
+    case 'resumo':
+      return api.call('POST', `/v1/agentes/${sub}`, {});
+    case 'selecionar':
+      return api.call('POST', '/v1/agentes/selecionar', positionals.length > 0 ? { itemIds: positionals } : {});
+    case 'despertar': {
+      if (!positionals[0]) throw usage('falta o agente: fuco agentes despertar <pesquisador|preparador>');
+      return api.call('POST', '/v1/agentes/despertar', { agent: positionals[0] });
+    }
+    case 'encerrar': {
+      const [wakeId, n] = positionals;
+      if (!wakeId || n === undefined || !/^\d+$/.test(n)) throw usage('use: fuco agentes encerrar <wakeId> <requisições gastas>');
+      return api.call('POST', '/v1/agentes/encerrar', { wakeId, requests: Number(n) });
+    }
+    default:
+      throw usage('use: fuco agentes status|propostas|buscar|selecionar [itemId...]|despertar <agente>|encerrar <wakeId> <n>|preparar|reserva|resumo');
+  }
+}
+
+const COMMANDS = ['produto', 'link', 'preco', 'orcamento', 'flags', 'receita', 'estorno', 'llm', 'video', 'midia', 'pedidos', 'agentes'];
 
 export async function run(argv: string[], deps: CliDeps): Promise<number> {
   const print = (o: unknown) => deps.stdout(`${JSON.stringify(o, null, 2)}\n`);
@@ -333,6 +364,8 @@ export async function run(argv: string[], deps: CliDeps): Promise<number> {
                   ? await lancamento(api, cmd, sub, rest)
                   : cmd === 'video'
                     ? await video(api, sub, rest)
+                    : cmd === 'agentes'
+                      ? await agentes(api, sub, rest)
                     : cmd === 'pedidos'
                       ? await pedidos(api, sub === undefined ? [] : [sub, ...rest])
                       : cmd === 'midia'

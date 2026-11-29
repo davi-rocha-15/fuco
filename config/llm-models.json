@@ -1,10 +1,22 @@
 {
-  "_comment": "Modelos do Gemini que a Fuçô pode chamar (P05). 'flash' = permitido no modo zero. 'aliases' aponta o nome pedido para o modelo que consome a cota (medido na P01, docs/integrations/gemini.md).",
+  "_comment": "Modelos de LLM que a Fuçô pode chamar (P05, P12). 'flash' = permitido no modo zero (gratuito). 'dailyRequests' = limite diário próprio do modelo (padrão do Core: 20, o do Gemini); o Groq gpt-oss-120b foi medido em 1000 RPD / 8K TPM pelos headers x-ratelimit (2026-11-29). 'aliases' aponta o nome pedido para o modelo que consome a cota (medido na P01, docs/integrations/gemini.md). Agentes (Gemini CLI) nunca pedem gemini-3.5-flash: o CLI o troca por 3.8 (docs/integrations/gemini-p12-estimativa.md).",
   "models": {
-    "gemini-3.8-flash": { "flash": true },
-    "gemini-3.6-flash": { "flash": true },
-    "gemini-3.5-flash-lite": { "flash": true },
-    "gemini-4-carbon": { "flash": false }
+    "gemini-3.8-flash": {
+      "flash": true
+    },
+    "gemini-3.6-flash": {
+      "flash": true
+    },
+    "gemini-3.5-flash-lite": {
+      "flash": true
+    },
+    "gemini-4-carbon": {
+      "flash": false
+    },
+    "openai/gpt-oss-120b": {
+      "flash": true,
+      "dailyRequests": 1000
+    }
   },
   "aliases": {
     "gemini-3.7-flash": "gemini-3.8-flash",

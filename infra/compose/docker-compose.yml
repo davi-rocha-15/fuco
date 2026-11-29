@@ -70,6 +70,9 @@ services:
       VITRINE_D1_DATABASE_ID: ${VITRINE_D1_DATABASE_ID:-}
       VITRINE_D1_API_TOKEN: ${VITRINE_D1_API_TOKEN:-}
       VITRINE_SYNC_MAX: ${VITRINE_SYNC_MAX:-50}
+      # Agentes (P12): LLM direto pelo contador do Core (Gemini principal, Groq de reserva). Só no .env.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
       # Aprovação pelo Telegram (P11): long polling, só saída (nenhuma porta nova, nenhum webhook). Só no .env.
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_ADMIN_ID: ${TELEGRAM_ADMIN_ID:-}

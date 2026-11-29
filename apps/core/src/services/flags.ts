@@ -12,6 +12,8 @@ export const DEFAULT_FLAGS: Readonly<Flags> = Object.freeze({
   openseo: false,
   tiktok_shop: false,
   esteira_ml: false,
+  /** Aprovação automática dos agentes (P12): desligada por padrão; ligada, aprova só quem cumpre todos os critérios. */
+  aprovacao_automatica: false,
 });
 
 export const isFlagKey = (k: string): k is FlagKey => (FLAG_KEYS as readonly string[]).includes(k);

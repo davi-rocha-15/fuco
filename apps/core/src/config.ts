@@ -77,6 +77,9 @@ const env = z.object({
   TTS_PRONUNCIA_PATH: z.string().default(DEFAULT_PRONUNCIA_PATH),
   TTS_ROTEIRO_PATH: z.string().default(DEFAULT_ROTEIRO_PATH),
   REVISOR_PATH: z.string().default(DEFAULT_REVISOR_PATH),
+  /** Agentes (P12): Gemini principal (API direta, pelo contador) e Groq de reserva. Sem chave, o provedor fica desligado. */
+  GEMINI_API_KEY: optionalSecret,
+  GROQ_API_KEY: optionalSecret,
   /** Aprovação pelo Telegram (P11). Sem token ou sem chat, o bot fica desligado. Nunca vão para log. */
   TELEGRAM_BOT_TOKEN: optionalSecret,
   /** chat_id permitido (o do Davi); vários, separados por vírgula. */

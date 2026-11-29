@@ -13,7 +13,7 @@ import { approvalPackages, captions, listings, media, products } from '../db/sch
 import { reviewPackage } from '../review/index.js';
 import type { ReviewRules } from '../review/rules.js';
 import { brl } from '../review/rules.js';
-import { controlText, videoCaption, type PackageView } from './message.js';
+import { controlText, MAX_TEXT, videoCaption, type PackageView } from './message.js';
 import type { ApprovalService, DecideOutcome, PackageRow } from './service.js';
 import { TelegramError, type InlineKeyboard, type TelegramClient, type TgCallbackQuery, type TgUpdate } from './telegram.js';
 
@@ -21,6 +21,8 @@ import { TelegramError, type InlineKeyboard, type TelegramClient, type TgCallbac
 export const TG_MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 export const DEFAULT_MAX_SEND_ATTEMPTS = 5;
 const CALLBACK = /^ap:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):([arg])$/;
+/** Botão do resumo diário dos aprovados automáticos (P12): reprova depois. */
+const CALLBACK_AUTO = /^au:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):r$/;
 const ACTION = { a: 'approve', r: 'reject', g: 'regenerate' } as const;
 
 export type BotLog = (level: 'info' | 'warn' | 'error', obj: Record<string, unknown>, msg: string) => void;
@@ -46,6 +48,8 @@ export interface ApprovalBot {
   sendDue(): Promise<number>;
   /** Expira os vencidos e avisa no chat. */
   expireDue(): Promise<number>;
+  /** Texto (com botões opcionais) para o chat do Davi: resumo diário da aprovação automática (P12). */
+  notify(text: string, buttons?: { text: string; data: string }[][]): Promise<void>;
   handleUpdate(u: TgUpdate): Promise<void>;
   /** Uma chamada de getUpdates (long polling) e o tratamento do que veio. */
   pollOnce(timeoutSec: number): Promise<number>;
@@ -159,7 +163,15 @@ export function createApprovalBot(deps: BotDeps): ApprovalBot {
     }
   };
 
+  async function onAutoCallback(q: TgCallbackQuery, id: string): Promise<void> {
+    const row = await approval.revertAuto(id, 'telegram');
+    log('info', { packageId: id, reverted: row !== null }, 'approval.auto_reverted');
+    await tg.answerCallbackQuery(q.id, row ? 'Reprovado ❌ — sai da vitrine na próxima sincronização' : 'Já mudou: nada a fazer').catch((e) => log('warn', { err: String(e) }, 'approval.answer_failed'));
+  }
+
   async function onCallback(q: TgCallbackQuery): Promise<void> {
+    const auto = CALLBACK_AUTO.exec(q.data ?? '');
+    if (auto) return onAutoCallback(q, auto[1]!);
     const m = CALLBACK.exec(q.data ?? '');
     if (!m) {
       await tg.answerCallbackQuery(q.id, 'Botão inválido');
@@ -193,6 +205,11 @@ export function createApprovalBot(deps: BotDeps): ApprovalBot {
   }
 
   const bot: ApprovalBot = {
+    async notify(text, buttons) {
+      if (home === undefined) return;
+      await tg.sendMessage(home, text.slice(0, MAX_TEXT), buttons ? { inline_keyboard: buttons.map((row) => row.map((b) => ({ text: b.text, callback_data: b.data }))) } : undefined);
+    },
+
     async sendDue() {
       const due = await db
         .select()

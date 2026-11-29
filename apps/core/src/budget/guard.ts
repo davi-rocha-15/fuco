@@ -4,7 +4,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { Db, Exec } from '../db/client.js';
 import { budgetMonths, llmRequests, llmUsage, revenueEntries, spendLedger, SPEND_FEATURES } from '../db/schema.js';
 import { RuleError } from '../errors.js';
-import { blockAtFor, resolveModel, type LlmModels } from '../llm/models.js';
+import { blockAtFor, dailyLimitFor, resolveModel, type LlmModels } from '../llm/models.js';
 import { getFlags, type FlagKey } from '../services/flags.js';
 import { BAHIA_TZ, bahiaDay, bahiaMonth, daysLeftInMonth, PACIFIC_TZ, pacificDay, prevMonth } from '../time.js';
 import { computeMonthCap, dailyAllowance } from './cap.js';
@@ -64,6 +64,8 @@ export function createBudgetController(deps: ControllerDeps) {
   const { db, now, llmModels } = deps;
   const limit = deps.llmDailyRequests;
   const blockAt = blockAtFor(limit);
+  /** Bloqueio do modelo: o do próprio (Groq, 1000/dia) ou o padrão do Core. */
+  const blockAtOf = (model: string): number => blockAtFor(dailyLimitFor(llmModels, model, limit));
   const emitted = new Set<string>();
   const emitOnce = (key: string, e: CoreEvent) => {
     if (emitted.has(key)) return;
@@ -173,6 +175,7 @@ export function createBudgetController(deps: ControllerDeps) {
     const { quotaModel, flash } = resolveModel(llmModels, model);
     if ((await getFlags(db)).zero_mode && !flash) return { allowed: false, reason: 'zero_mode_flash_only' };
     const day = pacificDay(now());
+    const blockAt = blockAtOf(model);
     if (blockAt < 1) return { allowed: false, reason: 'daily_requests' };
     const authorized = await db.transaction(async (tx) => {
       const rows = await tx
@@ -203,6 +206,7 @@ export function createBudgetController(deps: ControllerDeps) {
     const { quotaModel, flash } = resolveModel(llmModels, model);
     if ((await getFlags(db)).zero_mode && !flash) throw new RuleError(422, 'zero_mode_flash_only', 'no modo zero só modelos Flash');
     const day = pacificDay(now());
+    const blockAt = blockAtOf(model);
     const used = await db.transaction(async (tx) => {
       const [r] = await tx
         .insert(llmUsage)
@@ -236,7 +240,8 @@ export function createBudgetController(deps: ControllerDeps) {
       blockAt,
       models: names.map((model) => {
         const u = used.get(model) ?? 0;
-        return { model, used: u, remaining: Math.max(0, blockAt - u) };
+        const b = blockAtOf(model);
+        return { model, used: u, remaining: Math.max(0, b - u) };
       }),
     };
   }

@@ -37,11 +37,13 @@ export const APPROVAL_STATUSES = ['pending', 'approved', 'rejected', 'expired', 
 export const SCHEDULE_MODES = ['auto', 'semi'] as const;
 /** P11b: pedido de novo criativo ("Pedir outro"). open → done | cancelled; quem consome (P12/P13) fecha. */
 export const CREATIVE_REQUEST_STATUSES = ['open', 'done', 'cancelled'] as const;
+/** Candidato dos agentes (P12): proposed (regras escolheram) → selected (agente confirmou) → preparing → packaged; skipped/failed saem. */
+export const AGENT_CANDIDATE_STATUSES = ['proposed', 'selected', 'preparing', 'packaged', 'skipped', 'failed'] as const;
 export const SCHEDULE_STATUSES = ['scheduled', 'paused', 'publishing', 'published', 'failed', 'cancelled'] as const;
 export const REVENUE_STATUSES = ['pending', 'confirmed', 'reversed'] as const;
 export const REVENUE_SOURCES = ['api', 'manual'] as const;
 /** Flags da Fase 1 (P05). Padrão: zero_mode ligado, o resto desligado. */
-export const FLAG_KEYS = ['zero_mode', 'v1', 'v3', 'openseo', 'tiktok_shop', 'esteira_ml'] as const;
+export const FLAG_KEYS = ['zero_mode', 'v1', 'v3', 'openseo', 'tiktok_shop', 'esteira_ml', 'aprovacao_automatica'] as const;
 /** O que pode gastar reais (P05). `llm_paid` = LLM fora do plano gratuito. */
 export const SPEND_FEATURES = ['v1', 'v3', 'openseo', 'llm_paid'] as const;
 
@@ -273,6 +275,9 @@ export const approvalPackages = pgTable(
     sendAttempts: integer('send_attempts').notNull().default(0),
     nextSendAt: ts('next_send_at'),
     sendError: text('send_error'),
+    /** Aprovado pela aprovação automática (P12): aparece no resumo diário, com botão para reprovar depois. */
+    autoApproved: boolean('auto_approved').notNull().default(false),
+    autoNotifiedAt: ts('auto_notified_at'),
     tgChatId: bigint('tg_chat_id', { mode: 'number' }),
     tgVideoMessageId: integer('tg_video_message_id'),
     tgControlMessageId: integer('tg_control_message_id'),
@@ -301,6 +306,61 @@ export const creativeRequests = pgTable(
     index('creative_requests_status_idx').on(t.status, t.createdAt),
     check('creative_requests_status_ck', oneOf(t.status, CREATIVE_REQUEST_STATUSES)),
   ],
+);
+
+/** Produtos que os agentes acharam na Shopee (P12). `day` = dia de São Paulo; `item_id` único: o mesmo anúncio não volta. */
+export const agentCandidates = pgTable(
+  'agent_candidates',
+  {
+    id: id(),
+    day: text('day').notNull(),
+    itemId: text('item_id').notNull(),
+    shopId: text('shop_id').notNull(),
+    title: text('title').notNull(),
+    aba: text('aba').notNull(),
+    sales: integer('sales'),
+    priceCents: integer('price_cents'),
+    status: text('status', { enum: AGENT_CANDIDATE_STATUSES }).notNull().default('proposed'),
+    skipReason: text('skip_reason'),
+    productId: uuid('product_id').references(() => products.id, { onDelete: 'restrict' }),
+    /** Abertura sorteada do pool (config/aberturas.json), sem repetir no mesmo dia. */
+    opening: text('opening'),
+    createdAt: createdAt(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('agent_candidates_item_uq').on(t.itemId),
+    index('agent_candidates_day_idx').on(t.day, t.status),
+    check('agent_candidates_status_ck', oneOf(t.status, AGENT_CANDIDATE_STATUSES)),
+  ],
+);
+
+/** Aberturas já usadas (P12): sorteio sem repetir no dia; "Pedir outro" usa abertura diferente da anterior do produto. */
+export const agentOpenings = pgTable(
+  'agent_openings',
+  {
+    id: id(),
+    day: text('day').notNull(),
+    productId: uuid('product_id').notNull().references(() => products.id, { onDelete: 'restrict' }),
+    text: text('text').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('agent_openings_day_idx').on(t.day), index('agent_openings_product_idx').on(t.productId)],
+);
+
+/** Despertares dos agentes do Paperclip (P12): no máximo N por dia por agente; reserva cota do Gemini. */
+export const agentWakes = pgTable(
+  'agent_wakes',
+  {
+    id: id(),
+    day: text('day').notNull(),
+    agent: text('agent').notNull(),
+    model: text('model').notNull(),
+    /** Requisições reservadas (estimativa) e, ao encerrar, as que o agente de fato fez. */
+    requests: integer('requests').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('agent_wakes_day_idx').on(t.day, t.agent)],
 );
 
 export const approvalItems = pgTable(
