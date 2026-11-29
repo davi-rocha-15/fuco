@@ -254,6 +254,6 @@ O controlador de orçamento faz o volume caber no teto. O teto do mês é a meno
 10. Fazer o **OAuth de cada rede uma única vez**, com o Claude Code, por um cloudflared quick tunnel temporário que é encerrado logo depois. Não é preciso instalar Tailscale nem abrir porta no roteador.
 11. Mandar **2 links reais de afiliado de cada plataforma** para calibrar o validador.
 12. **TikTok Shop afiliados:** pelo TikTok Studio, área TikTok Shop para Criadores. Pelo que foi pesquisado, os requisitos incluem 18 anos ou mais, 1.000 seguidores (algumas páginas citam 2.000 ou 5.000; vale o que o app mostrar para a sua conta), conta em situação regular e verificação de identidade. Faça isso quando a conta Fuçô do TikTok chegar lá.
-13. **Políticas:** publicadas em `docs/politicas/` (base: LGPD arts. 7, 9, 18, 41, 46; Marco Civil art. 15; CDC arts. 31, 36, 37). Controlador: o MEI do CNPJ 70.142.637/0001-06; e-mail fuco48011@gmail.com.
+13. **Políticas:** redigidas em `docs/politicas/` (base: LGPD arts. 7, 9, 18, 41, 46; Marco Civil art. 15; CDC arts. 31, 36, 37). Controlador: o MEI do CNPJ 70.142.637/0001-06; e-mail fuco48011@gmail.com.
 14. **Pendências em aberto:** host de imagem do Mercado Livre (precisa de app do ML); reserva de LLM para a P12; escolha da velocidade da voz (`TTS_SPEED`).
 15. **Contador:** confirmar se o CNAE do seu MEI cobre receita de comissão de afiliado.
