@@ -47,7 +47,8 @@ export interface DecideInput {
   version?: number | undefined;
   decision: Decision;
   comment?: string | undefined;
-  via: 'telegram' | 'api';
+  /** 'auto' = aprovação automática dos agentes (P12): só vale para `approve`. */
+  via: 'telegram' | 'api' | 'auto';
 }
 
 export interface ApprovalDeps {
@@ -63,6 +64,11 @@ export interface ApprovalService {
   decide(id: string, input: DecideInput): Promise<DecideOutcome>;
   /** Pedidos de novo criativo ("Pedir outro"), do mais antigo ao mais novo. Sem `status`: todos. */
   listRequests(status?: (typeof CREATIVE_REQUEST_STATUSES)[number]): Promise<CreativeRequestView[]>;
+  /**
+   * Reprova depois um pacote aprovado AUTOMATICAMENTE (botão do resumo diário, P12). Vira `rejected`, que pela regra
+   * da P11b tira o produto da vitrine na próxima sincronização. null = não era automático ou já mudou.
+   */
+  revertAuto(id: string, via: 'telegram' | 'api'): Promise<PackageRow | null>;
   /** Pendentes vencidos viram `expired`; devolve quais (o bot avisa no chat). */
   sweepExpired(): Promise<PackageRow[]>;
 }
@@ -96,7 +102,7 @@ export function createApprovalService(deps: ApprovalDeps): ApprovalService {
   async function settle(id: string, status: PackageRow['status'], via: string | null, comment?: string, exec: Exec = db): Promise<PackageRow | null> {
     const [row] = await exec
       .update(approvalPackages)
-      .set({ status, decidedAt: now(), decidedVia: via, ...(comment !== undefined ? { comment } : {}) })
+      .set({ status, decidedAt: now(), decidedVia: via, ...(via === 'auto' ? { autoApproved: true } : {}), ...(comment !== undefined ? { comment } : {}) })
       .where(and(eq(approvalPackages.id, id), eq(approvalPackages.status, 'pending')))
       .returning();
     return row ?? null;
@@ -198,6 +204,16 @@ export function createApprovalService(deps: ApprovalDeps): ApprovalService {
         id: x.r.id, productId: x.r.productId, productTitle: x.title, sourcePackageId: x.r.sourcePackageId,
         sourceVersion: x.version, status: x.r.status, createdAt: x.r.createdAt.toISOString(),
       }));
+    },
+
+    async revertAuto(id, via) {
+      await load(id);
+      const [row] = await db
+        .update(approvalPackages)
+        .set({ status: 'rejected', decidedAt: now(), decidedVia: via, comment: 'reprovado depois da aprovação automática' })
+        .where(and(eq(approvalPackages.id, id), eq(approvalPackages.status, 'approved'), eq(approvalPackages.autoApproved, true)))
+        .returning();
+      return row ?? null;
     },
 
     async sweepExpired() {
