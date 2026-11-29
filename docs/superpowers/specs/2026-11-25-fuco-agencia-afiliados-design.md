@@ -225,10 +225,21 @@ Um painel web local para o Davi **colar links manualmente**, **gerenciar**, **vi
 | TTS | Principal Kokoro `pf_dora`, reserva Piper `cadu`. Escolha final pendente da audição do Davi |
 | Fila | Dimensionada pelos tempos medidos: render V2 ~37 s por 30 s de vídeo; TTS ~14 s por voz |
 
+### 5.13 Decisões pós-vitrine (2026-11-29) [decisão do Davi]
+| Tema | Decisão |
+|---|---|
+| Ordem | **P16 (vitrine) antes da P12–P15**. Entraram **P11b** (última decisão vale), **P16b** (deploy + sincronização) e **P16c** (faixa de entrada, `/sobre`, oferta encerrada) |
+| Vitrine | No ar em https://fuco-vitrine.fucovitrine.workers.dev. Só produto com preço conferido há **≤ 60 min**; sincronização **de hora em hora**; páginas de produto com `noindex`; `sitemap.xml` só com `/`, `/sobre`, `/privacidade` e `/termos` |
+| Botões do Telegram | **Reprovar** = o produto sai da vitrine. **Pedir outro** = o produto fica e gera um pedido de novo criativo (consumido pela P12 e pela P13) |
+| Políticas | `docs/politicas/`. Base: LGPD arts. 7, 9, 18, 41, 46; Marco Civil art. 15; CDC arts. 31, 36, 37. Controlador: o MEI do CNPJ 70.142.637/0001-06; e-mail fuco48011@gmail.com |
+| TikTok | App criado no TikTok for Developers (Login Kit + Content Posting API com Direct Post; escopos `user.info.basic`, `video.publish`, `video.upload`). Falta salvar com as URLs da vitrine, ícone 1024, verificação de domínio e vídeo de demonstração no Sandbox. A análise só se pede **depois da P15 no Sandbox** |
+| Redes | Instagram **@fuco_01** e TikTok **@fuco_01**; o Instagram é profissional e está ligado à Página do Facebook |
+| Pendências | Host de imagem do Mercado Livre (precisa de app do ML); reserva de LLM para a P12; escolha da velocidade da voz (`TTS_SPEED`) |
+
 ## 6. Pré-requisitos que só o Davi pode fazer
-- Confirmar se o @**fuco** (ou variação) está livre nas 4 redes e criar as contas novas: Instagram profissional, TikTok, YouTube.
+- Confirmar se o @**fuco** (ou variação) está livre nas 4 redes e criar as contas novas: Instagram profissional, TikTok, YouTube. **Feito:** Instagram e TikTok em **@fuco_01** (Instagram profissional, ligado à Página do Facebook). YouTube pendente.
 - Chip dedicado para o grupo: **o Davi já tem 1**. O chip reserva (~R$ 10) vem depois da primeira receita.
-- Apps de desenvolvedor: Meta (Instagram; talvez com uma Página do Facebook grátis, conforme a P15), Google (YouTube Data API), TikTok (Content Posting API, escopo `video.upload`; pedir auditoria).
+- Apps de desenvolvedor: Meta (Instagram; talvez com uma Página do Facebook grátis, conforme a P15), Google (YouTube Data API), TikTok (Content Posting API; app **criado**, falta salvar com as URLs da vitrine, ícone 1024, verificação de domínio e vídeo no Sandbox; auditoria só depois da P15 no Sandbox).
 - Chave do Gemini (plano gratuito) num projeto **sem faturamento vinculado**, credenciais da API de afiliados da Shopee (no `.env` do servidor), bot do Telegram.
 - Conta Cloudflare (Workers e D1, grátis).
 - Cadastro no TikTok Shop afiliados (passos e requisitos a pesquisar no plano).
