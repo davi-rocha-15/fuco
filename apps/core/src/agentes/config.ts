@@ -27,8 +27,12 @@ const schema = z.object({
   resumoHora: z.number().int().min(0).max(23),
   recheckMaxMin: z.number().int().min(1),
   personalizado: z.array(z.string().min(1)),
+  /** Abas inteiras fora (config/categorias.json). */
   abasProibidas: z.array(z.string().min(1)),
-  palavrasProibidas: z.array(z.string().min(1)),
+  /** Categorias proibidas (docs/marca/MARCA.md, "Categorias proibidas"): palavras/expressões e padrões do título. */
+  proibidas: z.array(z.object({ id: z.string().min(1), rotulo: z.string(), palavras: z.array(z.string().min(1)), padroes: z.array(z.string().min(1)).default([]) })),
+  /** Itens que exigem registro (Anvisa/Inmetro): só passam se o título mostrar um dos marcadores. */
+  registro: z.object({ rotulo: z.string(), exigem: z.array(z.string().min(1)), marcadores: z.array(z.string().min(1)) }),
 });
 export type AgentesConfig = Omit<z.infer<typeof schema>, 'fonte'>;
 

@@ -22,7 +22,7 @@ import { getFlags } from '../services/flags.js';
 import { bahiaDay } from '../time.js';
 import { legendas, montarRoteiro, nomeCurto, sortearAbertura, type Aberturas } from './aberturas.js';
 import type { AgentesConfig } from './config.js';
-import { isPersonalizado, selecionar, type Candidato } from './regras.js';
+import { isPersonalizado, proibidoPelaMarca, selecionar, type Candidato } from './regras.js';
 
 export type CandidateRow = typeof agentCandidates.$inferSelect;
 
@@ -221,6 +221,11 @@ export function createAgentesService(deps: AgentesDeps) {
   async function iniciar(c: CandidateRow) {
     if (isPersonalizado(c.title, cfg)) {
       await db.update(agentCandidates).set({ status: 'skipped', skipReason: 'personalizado', updatedAt: deps.now() }).where(eq(agentCandidates.id, c.id));
+      return;
+    }
+    const proibido = proibidoPelaMarca({ aba: c.aba, title: c.title }, cfg);
+    if (proibido) {
+      await db.update(agentCandidates).set({ status: 'skipped', skipReason: proibido, updatedAt: deps.now() }).where(eq(agentCandidates.id, c.id));
       return;
     }
     try {

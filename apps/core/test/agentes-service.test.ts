@@ -178,6 +178,13 @@ describe('preparo e limites', () => {
     expect(await porItem('9')).toMatchObject({ status: 'skipped', skipReason: 'personalizado', productId: null });
   });
 
+  test('categoria proibida que chegou até o preparo é pulada sem criar produto', async () => {
+    const { svc } = servico();
+    await ctx.db.insert(agentCandidates).values({ day: '2026-11-26', itemId: '8', shopId: 'z', title: 'Faca tática militar', aba: 'casa', status: 'selected' });
+    await svc.preparar();
+    expect(await porItem('8')).toMatchObject({ status: 'skipped', skipReason: 'proibida:armas', productId: null });
+  });
+
   test('aberturas não repetem no mesmo dia', async () => {
     const { svc } = await selecionados([['a', 'Organizador de gaveta'], ['b', 'Cabide giratório'], ['c', 'Prateleira de canto']], { cfg: { maxRendersSimultaneos: 5, maxPacotesPendentes: 5 } });
     await svc.preparar();
