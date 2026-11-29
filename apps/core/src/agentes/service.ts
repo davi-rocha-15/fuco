@@ -20,7 +20,7 @@ import { reviewPackage, saveCaption } from '../review/index.js';
 import type { ReviewRules } from '../review/rules.js';
 import { getFlags } from '../services/flags.js';
 import { bahiaDay } from '../time.js';
-import { legendas, montarRoteiro, nomeCurto, sortearAbertura, type Aberturas } from './aberturas.js';
+import { legendas, montarRoteiro, nomeCurtoFinal, sortearAbertura, type Aberturas } from './aberturas.js';
 import type { AgentesConfig } from './config.js';
 import { isPersonalizado, proibidoPelaMarca, selecionar, type Candidato } from './regras.js';
 
@@ -203,6 +203,18 @@ export function createAgentesService(deps: AgentesDeps) {
     return (await db.select({ t: agentOpenings.text }).from(agentOpenings).where(eq(agentOpenings.day, today()))).map((r) => r.t);
   }
 
+  /** Nome curto por regra; sobrando menos de 2 palavras, o gateway (Groq) escolhe entre as palavras do título. */
+  const nomeDoProduto = (title: string) =>
+    nomeCurtoFinal(
+      title,
+      deps.gateway
+        ? async (prompt) => {
+            const r = await deps.gateway!.complete({ agent: 'preparador', prompt });
+            return r.ok ? r.text : null;
+          }
+        : undefined,
+    );
+
   async function novaAbertura(productId: string, aba: string, evitar: string[]): Promise<string> {
     const t = sortearAbertura(deps.aberturas, { aba, usadasHoje: await aberturasUsadasHoje(), evitar, random: deps.random });
     await db.insert(agentOpenings).values({ day: today(), productId, text: t });
@@ -235,7 +247,7 @@ export function createAgentesService(deps: AgentesDeps) {
         return;
       }
       const abertura = await novaAbertura(p.productId, c.aba, []);
-      const produto = nomeCurto(c.title);
+      const produto = await nomeDoProduto(c.title);
       const l = legendas({ produto, priceCents: p.priceCents, affiliateUrl: p.affiliateUrl });
       const rd = { db, rules: deps.rules, now: deps.now };
       await saveCaption(rd, { productId: p.productId, network: 'instagram', text: l.instagram }, 'all');
@@ -316,7 +328,7 @@ export function createAgentesService(deps: AgentesDeps) {
       if (preco === null || !prod) continue;
       const abertura = await novaAbertura(r.productId, cand?.aba ?? prod.category, antes);
       await deps.passos.recheck(r.productId);
-      await deps.passos.enfileirar(r.productId, { script: montarRoteiro({ abertura, produto: nomeCurto(prod.title), priceCents: (await precoAtual(r.productId)) ?? preco }) });
+      await deps.passos.enfileirar(r.productId, { script: montarRoteiro({ abertura, produto: await nomeDoProduto(prod.title), priceCents: (await precoAtual(r.productId)) ?? preco }) });
       out.started++;
     }
     return out;
