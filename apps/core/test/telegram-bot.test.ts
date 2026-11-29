@@ -312,3 +312,42 @@ describe('long polling', () => {
 });
 
 export type { ApprovalBot };
+
+describe('aprovação automática (P12): resumo e botão para reprovar depois', () => {
+  const clickAuto = (pkgId: string, from = DAVI): TgUpdate => ({
+    update_id: Math.floor(Math.random() * 1e6),
+    callback_query: { id: `cb${Math.random()}`, from: { id: from }, data: `au:${pkgId}:r`, message: { message_id: 56, chat: { id: from } } },
+  });
+
+  test('notify manda texto com botões inline para o chat do Davi', async () => {
+    const tg = fakeTg();
+    const { b } = bot(tg);
+    await b.notify('resumo', [[{ text: '❌ Reprovar #3', data: 'au:x:r' }]]);
+    const call = tg.sendMessage.mock.calls[0]! as unknown[];
+    expect(call[0]).toBe(DAVI);
+    expect(call[2]).toEqual({ inline_keyboard: [[{ text: '❌ Reprovar #3', callback_data: 'au:x:r' }]] });
+  });
+
+  test('botão do resumo reprova o aprovado automático (e só ele)', async () => {
+    const auto = await pronto();
+    const humano = await pronto({ title: 'Acendedor USB recarregável' });
+    await ctx.app.approval.decide(auto.pkgId, { decision: 'approve', via: 'auto' });
+    await ctx.app.approval.decide(humano.pkgId, { decision: 'approve', via: 'telegram' });
+    const tg = fakeTg();
+    const { b } = bot(tg);
+    await b.handleUpdate(clickAuto(auto.pkgId));
+    expect(await statusOf(auto.pkgId)).toMatchObject({ status: 'rejected', decidedVia: 'telegram' });
+    expect(String(tg.answerCallbackQuery.mock.calls[0]![1])).toContain('Reprovado');
+    await b.handleUpdate(clickAuto(humano.pkgId));
+    expect((await statusOf(humano.pkgId)).status).toBe('approved'); // aprovado por mim não é desfeito por este botão
+    expect(String(tg.answerCallbackQuery.mock.calls[1]![1])).toContain('Já mudou');
+  });
+
+  test('chat não permitido não reprova', async () => {
+    const auto = await pronto();
+    await ctx.app.approval.decide(auto.pkgId, { decision: 'approve', via: 'auto' });
+    const { b } = bot(fakeTg());
+    await b.handleUpdate(clickAuto(auto.pkgId, INTRUSO));
+    expect((await statusOf(auto.pkgId)).status).toBe('approved');
+  });
+});

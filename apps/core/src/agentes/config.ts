@@ -17,6 +17,12 @@ const schema = z.object({
   modeloAgentes: z.string().min(1),
   reserva: z.object({ provedor: z.literal('groq'), modelo: z.string().min(1) }),
   llmMaxRetries: z.number().int().min(0).max(2),
+  /** Propostas sem confirmação do agente por mais que isso: o Core decide (gateway; Groq de reserva; senão a regra). */
+  reservaAposMin: z.number().int().min(1),
+  /** De quantos em quantos minutos o Core avança o preparo e os pedidos. */
+  tickMin: z.number().int().min(1),
+  /** Hora (America/Bahia) do resumo diário dos aprovados automáticos. */
+  resumoHora: z.number().int().min(0).max(23),
   recheckMaxMin: z.number().int().min(1),
   personalizado: z.array(z.string().min(1)),
   abasProibidas: z.array(z.string().min(1)),

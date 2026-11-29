@@ -12,6 +12,9 @@ import { createTts, type Tts, type TtsLogEvent } from './tts/index.js';
 import { loadPronuncia } from './tts/normalize.js';
 import { loadRoteiroRules } from './tts/roteiro.js';
 import { loadReviewRules } from './review/rules.js';
+import { geminiProvider, groqProvider } from './llm/providers.js';
+import { loadAgentesConfig } from './agentes/config.js';
+import { startAgentesTick } from './agentes/tick.js';
 import { createD1Client } from './vitrine/d1.js';
 import { startVitrineSync } from './vitrine/schedule.js';
 import { runSync } from './vitrine/sync.js';
@@ -28,7 +31,19 @@ const shopee =
     ? createShopeeAdapter({ appId: config.SHOPEE_APP_ID, secret: config.SHOPEE_SECRET, linkRules, log: (e) => shopeeLog(e) })
     : undefined;
 let tts: Tts | undefined;
+const agentesCfg = loadAgentesConfig();
+let notifyTelegram: ((text: string, buttons?: { text: string; data: string }[][]) => Promise<void>) | undefined;
+const llmModelsCfg = loadLlmModels(config.LLM_MODELS_PATH);
 const app = buildServer({
+  llmProviders: config.GEMINI_API_KEY
+    ? {
+        primary: geminiProvider({ apiKey: config.GEMINI_API_KEY, model: agentesCfg.modeloAgentes }),
+        ...(config.GROQ_API_KEY ? { reserve: groqProvider({ apiKey: config.GROQ_API_KEY, model: agentesCfg.reserva.modelo }) } : {}),
+      }
+    : config.GROQ_API_KEY
+      ? { primary: groqProvider({ apiKey: config.GROQ_API_KEY, model: agentesCfg.reserva.modelo }) }
+      : undefined,
+  agentesNotify: () => notifyTelegram,
   tts: () => tts,
   db,
   adminKey: config.ADMIN_KEY,
@@ -38,7 +53,7 @@ const app = buildServer({
   categorias: loadCategorias(config.CATEGORIAS_PATH),
   media: { root: config.MEDIA_ROOT, rules: loadMediaRules(config.MEDIA_RULES_PATH) },
   reviewRules: loadReviewRules(config.REVISOR_PATH),
-  llmModels: loadLlmModels(config.LLM_MODELS_PATH),
+  llmModels: llmModelsCfg,
   llmDailyRequests: config.LLM_DAILY_REQUESTS,
   approvalTtlMs: config.APPROVAL_TTL_HOURS * 3_600_000,
 });
@@ -96,6 +111,7 @@ if (config.TELEGRAM_BOT_TOKEN && config.TELEGRAM_ADMIN_ID.length > 0) {
     now: () => new Date(),
     log: (level, obj, msg) => app.log[level]({ approval: obj }, msg),
   });
+  notifyTelegram = (text, buttons) => bot.notify(text, buttons);
   app.addHook('onReady', async () => {
     approvalBot = bot.start();
   });
@@ -104,10 +120,15 @@ if (config.TELEGRAM_BOT_TOKEN && config.TELEGRAM_ADMIN_ID.length > 0) {
   app.log.warn('TELEGRAM_BOT_TOKEN/TELEGRAM_ADMIN_ID vazias: aprovação pelo Telegram desligada');
 }
 
+// Agentes (P12): avança o preparo e os pedidos de "Pedir outro" e manda o resumo diário. Sem LLM, sem gasto.
+const agentesTick = startAgentesTick({ svc: app.agentes, cfg: agentesCfg, now: () => new Date(), log: (e) => app.log.info({ agentes: e }, String(e.type)), warn: (e) => app.log.warn({ agentes: e }, String(e.type)) });
+app.log.info({ everyMin: agentesCfg.tickMin }, 'agentes ligados (preparo e pedidos)');
+
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   process.on(sig, () => {
     app.log.info({ sig }, 'encerrando');
     vitrineSync?.stop();
+    agentesTick.stop();
     void (approvalBot?.stop() ?? Promise.resolve())
       .then(() => app.close())
       .then(() => sql.end())

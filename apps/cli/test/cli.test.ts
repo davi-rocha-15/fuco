@@ -291,3 +291,27 @@ describe('fuco pedidos', () => {
     expect(f.calls[0]!.url).toBe('/v1/creative-requests?status=all');
   });
 });
+
+describe('fuco agentes', () => {
+  test('status e propostas são GET', async () => {
+    const f = fakeFetch({ 'GET /v1/agentes/status': { status: 200, body: { day: 'd' } }, 'GET /v1/agentes/propostas': { status: 200, body: { propostas: [] } } });
+    expect((await cli(['agentes', 'status'], f.fetch)).json).toEqual({ day: 'd' });
+    await cli(['agentes', 'propostas'], f.fetch);
+    expect(f.calls.map((c) => c.url)).toEqual(['/v1/agentes/status', '/v1/agentes/propostas']);
+  });
+
+  test('selecionar manda os itemIds; sem ids confirma todas', async () => {
+    const f = fakeFetch({ 'POST /v1/agentes/selecionar': { status: 200, body: { selected: 1, dismissed: 0 } } });
+    await cli(['agentes', 'selecionar', '111', '222'], f.fetch);
+    await cli(['agentes', 'selecionar'], f.fetch);
+    expect(f.calls.map((c) => c.body)).toEqual([{ itemIds: ['111', '222'] }, {}]);
+  });
+
+  test('despertar e encerrar', async () => {
+    const f = fakeFetch({ 'POST /v1/agentes/despertar': { status: 200, body: { allowed: true } }, 'POST /v1/agentes/encerrar': { status: 200, body: { wakeId: ID } } });
+    await cli(['agentes', 'despertar', 'pesquisador'], f.fetch);
+    await cli(['agentes', 'encerrar', ID, '5'], f.fetch);
+    expect(f.calls.map((c) => c.body)).toEqual([{ agent: 'pesquisador' }, { wakeId: ID, requests: 5 }]);
+    expect((await cli(['agentes', 'encerrar', ID, 'x'], f.fetch)).code).toBe(1);
+  });
+});

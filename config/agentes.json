@@ -11,6 +11,9 @@
   "modeloAgentes": "gemini-3.8-flash",
   "reserva": { "provedor": "groq", "modelo": "openai/gpt-oss-120b" },
   "llmMaxRetries": 2,
+  "reservaAposMin": 180,
+  "tickMin": 2,
+  "resumoHora": 20,
   "recheckMaxMin": 60,
   "personalizado": [
     "personalizado", "personalizada", "personalizados", "personalizadas", "personalizavel", "personalize",

@@ -175,6 +175,12 @@ export function createAgentesService(deps: AgentesDeps) {
     return { ...(await selecionarPropostas()), via: 'regras' as const };
   }
 
+  /** Para o tick: propostas esquecidas pelo agente (despertar recusado ou falho) são confirmadas pela reserva. */
+  async function confirmarSeParado() {
+    const [velha] = (await propostas()).filter((c) => c.createdAt.getTime() <= deps.now().getTime() - cfg.reservaAposMin * 60_000);
+    return velha ? confirmarPelaReserva() : null;
+  }
+
   // ---------------------------------------------------------------- 2. preparação
   async function aberturasUsadasHoje(): Promise<string[]> {
     return (await db.select({ t: agentOpenings.text }).from(agentOpenings).where(eq(agentOpenings.day, today()))).map((r) => r.t);
@@ -349,6 +355,6 @@ export function createAgentesService(deps: AgentesDeps) {
     };
   }
 
-  return { buscar, propostas, selecionarPropostas, despertar, encerrar, confirmarPelaReserva, preparar, processarPedidos, resumoDiario, status };
+  return { buscar, propostas, selecionarPropostas, despertar, encerrar, confirmarPelaReserva, confirmarSeParado, preparar, processarPedidos, resumoDiario, status };
 }
 export type AgentesService = ReturnType<typeof createAgentesService>;

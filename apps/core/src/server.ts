@@ -2,6 +2,13 @@ import type { LinkRules } from '@fuco/shared';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { ZodError } from 'zod';
 import { registerAuth } from './auth.js';
+import { loadAberturas } from './agentes/aberturas.js';
+import { loadAgentesConfig } from './agentes/config.js';
+import { passosReais } from './agentes/passos.js';
+import { createAgentesService, type AgentesService, type PassosDePreparo } from './agentes/service.js';
+import { createLlmGateway, type Provider } from './llm/gateway.js';
+import { loadMediaRules } from './extract/media.js';
+import { registerAgentesRoutes } from './routes/agentes.js';
 import { createApprovalService, type ApprovalService } from './approval/service.js';
 import { createBudgetController, type BudgetController, type CoreEvent } from './budget/guard.js';
 import type { Db } from './db/client.js';
@@ -25,6 +32,7 @@ declare module 'fastify' {
   interface FastifyInstance {
     budget: BudgetController;
     approval: ApprovalService;
+    agentes: AgentesService;
   }
 }
 
@@ -53,6 +61,10 @@ export interface ServerDeps {
   reviewRules?: Omit<ReviewRules, 'links'>;
   /** Prazo do pacote de aprovação pendente (P11). Padrão 24 h. */
   approvalTtlMs?: number;
+  /** Agentes (P12): provedores de LLM (Gemini principal, Groq de reserva), passos do preparo e aviso no Telegram. */
+  llmProviders?: { primary: Provider; reserve?: Provider | undefined } | undefined;
+  agentesPassos?: PassosDePreparo | undefined;
+  agentesNotify?: (() => ((text: string, buttons?: { text: string; data: string }[][]) => Promise<void>) | undefined) | undefined;
 }
 
 /** Nada que possa ter chave ou senha vai para o log. */
@@ -124,6 +136,57 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     });
     app.decorate('budget', budget);
     registerBudgetRoutes(app, deps.db, budget);
+
+    // Agentes (P12)
+    const agentesCfg = loadAgentesConfig();
+    const now = deps.now ?? (() => new Date());
+    const gateway = deps.llmProviders
+      ? createLlmGateway({
+          budget,
+          primary: deps.llmProviders.primary,
+          ...(deps.llmProviders.reserve ? { reserve: deps.llmProviders.reserve } : {}),
+          maxRetries: agentesCfg.llmMaxRetries,
+          baseMs: 2000,
+          sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+          random: Math.random,
+          log: (o) => app.log.warn({ llm: o }, String(o.type)),
+        })
+      : undefined;
+    const mediaDeps = deps.media ?? undefined;
+    const passos =
+      deps.agentesPassos ??
+      (deps.shopee && mediaDeps
+        ? passosReais({ db: deps.db, linkRules: deps.linkRules, shopee: deps.shopee, categorias, media: mediaDeps, now })
+        : {
+            prepararProduto: async () => {
+              throw new RuleError(503, 'shopee_or_media_not_configured');
+            },
+            recheck: async () => {
+              throw new RuleError(503, 'shopee_not_configured');
+            },
+            enfileirar: async () => {
+              throw new RuleError(503, 'media_not_configured');
+            },
+          });
+    const agentes = createAgentesService({
+      db: deps.db,
+      cfg: agentesCfg,
+      aberturas: loadAberturas(),
+      now,
+      random: Math.random,
+      approval,
+      budget,
+      rules: reviewRules,
+      categorias,
+      imageHosts: (mediaDeps?.rules ?? loadMediaRules()).allowedHosts,
+      shopee: deps.shopee,
+      passos,
+      gateway,
+      notify: async (text, buttons) => deps.agentesNotify?.()?.(text, buttons),
+      log: (o) => app.log.info({ agentes: o }, String(o.type)),
+    });
+    app.decorate('agentes', agentes);
+    registerAgentesRoutes(app, agentes, gateway);
   }
 
   return app;
