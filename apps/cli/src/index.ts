@@ -39,7 +39,7 @@ const USAGE = `uso:
   fuco estorno lancar --plataforma <p> --mes AAAA-MM --valor "R$ 12,34" [--origem manual|api] [--id-externo <id>]   (receita/estorno: só admin)
   fuco video <produtoId> [--roteiro <texto> | --roteiro-arquivo <arq>] [--gancho <g>] [--beneficio <b>]…  (máx. 3)
   fuco video ver <jobId>
-  fuco agentes status|propostas|buscar|selecionar [itemId...]|despertar <agente>|encerrar <wakeId> <n>|preparar|reserva|resumo
+  fuco agentes status|propostas|buscar|selecionar [itemId...]|despertar <agente>|encerrar <wakeId> <n>|preparar|reserva [--max N]|resumo
                                                     (agentes do Paperclip, P12: busca e preparo de produtos)
   fuco pedidos [--status open|done|cancelled|all]     (pedidos de novo criativo, do "Pedir outro"; padrão: abertos)
   fuco midia limpar [--dry-run]     (só admin: fica o último render e prévia por produto; apaga órfãos)
@@ -311,9 +311,12 @@ async function agentes(api: Api, sub: string | undefined, args: string[]): Promi
       return api.call('GET', '/v1/agentes/status');
     case 'propostas':
       return api.call('GET', '/v1/agentes/propostas');
+    case 'reserva': {
+      const { values } = parseArgs({ args, options: { max: { type: 'string' } } });
+      return api.call('POST', '/v1/agentes/reserva', values.max !== undefined ? { max: Number(values.max) } : {});
+    }
     case 'buscar':
     case 'preparar':
-    case 'reserva':
     case 'resumo':
       return api.call('POST', `/v1/agentes/${sub}`, {});
     case 'selecionar':

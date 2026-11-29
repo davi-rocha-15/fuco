@@ -160,13 +160,14 @@ export function createAgentesService(deps: AgentesDeps) {
   }
 
   /** Reserva: se o agente não confirmou, o Core pede ao gateway (Gemini pelo contador; Groq se falhar). Sem LLM, vale a regra. */
-  async function confirmarPelaReserva() {
+  async function confirmarPelaReserva(max?: number) {
     const lista = await propostas();
     if (lista.length === 0) return { selected: 0, dismissed: 0, via: 'none' as const };
     if (deps.gateway) {
       const prompt = [
         'Você escolhe achadinhos para um vídeo curto de afiliado (português do Brasil).',
         'Mantenha produtos úteis, comuns e sem risco. Descarte o que for estranho, perigoso ou duvidoso.',
+        ...(max ? [`Mantenha NO MÁXIMO ${max} produtos, de categorias diferentes.`] : []),
         'Responda SÓ com JSON: {"manter":["<itemId>",...]}.',
         ...lista.map((c) => `- ${c.itemId} | ${c.aba} | ${c.title.slice(0, 120)}`),
       ].join('\n');
@@ -176,7 +177,7 @@ export function createAgentesService(deps: AgentesDeps) {
         try {
           const manter = (JSON.parse(m?.[0] ?? '{}') as { manter?: unknown }).manter;
           if (Array.isArray(manter)) {
-            const ids = manter.map(String).filter((id) => lista.some((c) => c.itemId === id));
+            const ids = manter.map(String).filter((id) => lista.some((c) => c.itemId === id)).slice(0, max ?? lista.length);
             return { ...(await selecionarPropostas(ids)), via: r.provider };
           }
         } catch {
@@ -184,7 +185,7 @@ export function createAgentesService(deps: AgentesDeps) {
         }
       }
     }
-    return { ...(await selecionarPropostas()), via: 'regras' as const };
+    return { ...(await selecionarPropostas(max ? lista.slice(0, max).map((c) => c.itemId) : undefined)), via: 'regras' as const };
   }
 
   /** Para o tick: propostas esquecidas pelo agente (despertar recusado ou falho) são confirmadas pela reserva. */

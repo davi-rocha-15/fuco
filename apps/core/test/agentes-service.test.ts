@@ -348,6 +348,16 @@ describe('reserva quando o agente não confirma', () => {
     expect(await svc.confirmarPelaReserva()).toMatchObject({ selected: 1, dismissed: 1, via: 'groq' });
   });
 
+  test('max limita o que a reserva confirma (rodada pequena), na ordem das propostas', async () => {
+    const gateway = { complete: async () => ({ ok: true, text: '{"manter":["1","2","3"]}', provider: 'gemini', model: 'm', attempts: 1 }) };
+    const { svc } = servico({ shopee: shopeeCom({ [CAT.casa]: [oferta('1', 'a', 'Organizador de gaveta'), oferta('2', 'b', 'Cabide giratório'), oferta('3', 'c', 'Gancho de parede')] }), gateway });
+    await svc.buscar();
+    expect(await svc.confirmarPelaReserva(2)).toMatchObject({ selected: 2, dismissed: 1, via: 'gemini' });
+    const { svc: sem } = servico({ shopee: shopeeCom({ [CAT.pets]: [oferta('7', 'a', 'Comedouro para gato'), oferta('8', 'b', 'Brinquedo para gato')] }) });
+    await sem.buscar();
+    expect(await sem.confirmarPelaReserva(1)).toMatchObject({ selected: 1, via: 'regras' });
+  });
+
   test('gateway sem resposta: vale a regra (todas as propostas)', async () => {
     const gateway = { complete: async () => ({ ok: false, reason: 'llm_unavailable' }) };
     const { svc } = servico({ shopee: shopeeCom({ [CAT.casa]: [oferta('1', 'a', 'Organizador de gaveta'), oferta('2', 'b', 'Cabide giratório')] }), gateway });
