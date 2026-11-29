@@ -1,0 +1,26 @@
+{
+  "fonte": "Task P12 (2026-11-29). Limites e regras dos agentes que buscam e preparam produtos. Editável sem código; o Core relê no boot.",
+  "produtosNovosPorDia": 8,
+  "maxPorVendedorPorDia": 2,
+  "maxRendersSimultaneos": 1,
+  "maxPacotesPendentes": 3,
+  "candidatosPorAba": 30,
+  "maxDespertaresPorDia": 2,
+  "requisicoesPorDespertar": 4,
+  "tetoLlmPorModelo": 14,
+  "modeloAgentes": "gemini-3.8-flash",
+  "reserva": { "provedor": "groq", "modelo": "openai/gpt-oss-120b" },
+  "llmMaxRetries": 2,
+  "recheckMaxMin": 60,
+  "personalizado": [
+    "personalizado", "personalizada", "personalizados", "personalizadas", "personalizavel", "personalize",
+    "sob encomenda", "sob medida", "feito sob", "customizado", "customizada", "customizavel",
+    "com nome", "seu nome", "nome do bebe", "nome da crianca", "nome e foto", "com foto", "sua foto", "envie a foto",
+    "arte personalizada", "mdf com nome", "topo de bolo", "lembrancinha", "convite digital", "arte digital", "arquivo digital"
+  ],
+  "abasProibidas": ["saude"],
+  "palavrasProibidas": [
+    "emagrece", "emagrecedor", "emagrecimento", "queima gordura", "cura", "curativo", "remedio", "suplemento",
+    "anabolizante", "milagroso", "milagre", "tarja", "medicamento", "abortivo", "arma", "munição", "municao", "adulto"
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "_regras": "Aberturas do roteiro falado. Sorteio sem repetir no mesmo dia. {produto} = nome curto do produto. Proibido inventar desconto, urgência ou promessa: nada de 'acaba hoje', 'últimas unidades', 'o mais barato', 'garantido'. O preço vem depois, sempre o do último recheck.",
+  "aberturas": [
+    "Fucei e achei: {produto}.",
+    "Olha o que eu achei fuçando a Shopee: {produto}.",
+    "Achadinho do dia: {produto}.",
+    "Sabe aquele {produto} que resolve a vida? Achei.",
+    "Fucei de novo. Hoje é {produto}.",
+    "Se você estava procurando {produto}, para tudo.",
+    "Esse aqui eu tive que mostrar: {produto}.",
+    "Achado de hoje, direto da Shopee: {produto}.",
+    "Fuçando por aí, encontrei {produto}.",
+    "Pequeno, útil e com preço conferido: {produto}.",
+    "Hoje o quati achou {produto}.",
+    "Achadinho que faz sentido: {produto}.",
+    "Olha só o que apareceu na fuçada: {produto}.",
+    "Pra quem gosta de casa arrumada: {produto}.",
+    "Pra cozinha ficar mais fácil: {produto}.",
+    "Esse vale o clique: {produto}.",
+    "Fucei, conferi o preço e trouxe: {produto}.",
+    "Coisa boa não precisa ser cara. Olha {produto}.",
+    "Achei um daqueles que a gente não sabia que precisava: {produto}.",
+    "Atenção, achadinho na área: {produto}.",
+    "Na fuçada de hoje: {produto}.",
+    "Quer uma dica rápida? {produto}.",
+    "Mais um achado conferido: {produto}.",
+    "Esse aqui chamou minha atenção: {produto}."
+  ],
+  "por_categoria": {
+    "cozinha": ["Pra cozinha ficar mais fácil: {produto}.", "Quem cozinha vai gostar: {produto}."],
+    "casa": ["Pra quem gosta de casa arrumada: {produto}.", "Um toque a mais em casa: {produto}."],
+    "beleza": ["Pro seu cuidado do dia a dia: {produto}.", "Achadinho de beleza: {produto}."],
+    "pets": ["Pro seu bicho de estimação: {produto}.", "Achadinho pet: {produto}."]
+  }
+}
