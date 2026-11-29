@@ -15,7 +15,7 @@ import type { ApprovalService } from '../approval/service.js';
 import type { BudgetController } from '../budget/guard.js';
 import type { LlmGateway } from '../llm/gateway.js';
 import type { Categorias } from '../integrations/shopee/categorias.js';
-import type { ShopeeAdapter } from '../integrations/shopee/index.js';
+import type { Offer, ShopeeAdapter } from '../integrations/shopee/index.js';
 import { reviewPackage, saveCaption } from '../review/index.js';
 import type { ReviewRules } from '../review/rules.js';
 import { getFlags } from '../services/flags.js';
@@ -86,8 +86,19 @@ export function createAgentesService(deps: AgentesDeps) {
     const urls = (await db.select({ u: listings.sourceUrl }).from(listings)).map((r) => r.u ?? '');
     const lista: Candidato[] = [];
     const preco = new Map<string, number>();
+    let falhas = 0;
+    let ultimoErro: unknown;
     for (const aba of abas) {
-      const ofertas = await deps.shopee.searchOffers({ productCatId: aba.shopee.productCatId!, sortBy: 'sales', limit: cfg.candidatosPorAba });
+      let ofertas: Offer[];
+      try {
+        ofertas = await deps.shopee.searchOffers({ productCatId: aba.shopee.productCatId!, sortBy: 'sales', limit: cfg.candidatosPorAba });
+      } catch (e) {
+        // A Shopee às vezes devolve "System Error" numa aba só: segue com as outras.
+        falhas++;
+        ultimoErro = e;
+        deps.log({ type: 'agentes.aba_falhou', aba: aba.slug, err: e instanceof Error ? e.message : String(e) });
+        continue;
+      }
       for (const o of ofertas) {
         if (conhecidos.has(o.itemId) || urls.some((u) => u.endsWith(`/${o.itemId}`))) continue;
         conhecidos.add(o.itemId);
@@ -95,6 +106,7 @@ export function createAgentesService(deps: AgentesDeps) {
         lista.push({ itemId: o.itemId, shopId: o.shopId, title: o.title, aba: aba.slug, sales: o.sales, imageUrls: o.imageUrls });
       }
     }
+    if (falhas === abas.length && falhas > 0) throw ultimoErro;
     const r = selecionar(lista, { limit: restante, hosts: deps.imageHosts, doVendedorHoje: await doVendedorHoje(), cfg });
     const day = today();
     const row = (c: Candidato) => ({ day, itemId: c.itemId, shopId: c.shopId, title: c.title, aba: c.aba, sales: c.sales, priceCents: preco.get(c.itemId) ?? null });

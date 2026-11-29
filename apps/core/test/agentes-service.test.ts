@@ -124,6 +124,15 @@ describe('busca e seleção', () => {
     expect((await svc.buscar()).proposed).toBe(0); // meta do dia cumprida
   });
 
+  test('uma aba que falha na Shopee não derruba a busca; todas falhando, sim', async () => {
+    const quebrada = { searchOffers: async (o: { productCatId?: number }) => { if (o.productCatId === CAT.cozinha) throw new Error('System Error'); return o.productCatId === CAT.casa ? [oferta('1', 'a', 'Organizador de gaveta')] : []; } } as unknown as ShopeeAdapter;
+    const { svc, logs } = servico({ shopee: quebrada });
+    expect(await svc.buscar()).toMatchObject({ proposed: 1 });
+    expect(logs.some((l) => l.type === 'agentes.aba_falhou')).toBe(true);
+    const tudoQuebrado = { searchOffers: async () => { throw new Error('System Error'); } } as unknown as ShopeeAdapter;
+    await expect(servico({ shopee: tudoQuebrado }).svc.buscar()).rejects.toThrow('System Error');
+  });
+
   test('agente confirma um subconjunto; o resto sai como dispensado', async () => {
     const { svc } = servico({ shopee: shopeeCom({ [CAT.casa]: [oferta('1', 'a', 'Organizador de gaveta'), oferta('2', 'b', 'Cabide giratório')] }) });
     await svc.buscar();
