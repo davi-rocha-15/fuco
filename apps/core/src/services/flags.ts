@@ -14,6 +14,8 @@ export const DEFAULT_FLAGS: Readonly<Flags> = Object.freeze({
   esteira_ml: false,
   /** Aprovação automática dos agentes (P12): desligada por padrão; ligada, aprova só quem cumpre todos os critérios. */
   aprovacao_automatica: false,
+  /** Gemini como reserva do Groq nos agentes (P12b): desligado por padrão. */
+  llm_gemini: false,
 });
 
 export const isFlagKey = (k: string): k is FlagKey => (FLAG_KEYS as readonly string[]).includes(k);

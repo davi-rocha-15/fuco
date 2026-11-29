@@ -36,14 +36,10 @@ const agentesCfg = loadAgentesConfig(config.AGENTES_PATH);
 let notifyTelegram: ((text: string, buttons?: { text: string; data: string }[][]) => Promise<void>) | undefined;
 const llmModelsCfg = loadLlmModels(config.LLM_MODELS_PATH);
 const app = buildServer({
-  llmProviders: config.GEMINI_API_KEY
-    ? {
-        primary: geminiProvider({ apiKey: config.GEMINI_API_KEY, model: agentesCfg.modeloAgentes }),
-        ...(config.GROQ_API_KEY ? { reserve: groqProvider({ apiKey: config.GROQ_API_KEY, model: agentesCfg.reserva.modelo }) } : {}),
-      }
-    : config.GROQ_API_KEY
-      ? { primary: groqProvider({ apiKey: config.GROQ_API_KEY, model: agentesCfg.reserva.modelo }) }
-      : undefined,
+  llmProviders: {
+    ...(config.GROQ_API_KEY ? { groq: groqProvider({ apiKey: config.GROQ_API_KEY, model: agentesCfg.reserva.modelo }) } : {}),
+    ...(config.GEMINI_API_KEY ? { gemini: geminiProvider({ apiKey: config.GEMINI_API_KEY, model: agentesCfg.modeloAgentes }) } : {}),
+  },
   agentesNotify: () => notifyTelegram,
   agentesCfg,
   aberturas: loadAberturas(config.ABERTURAS_PATH),

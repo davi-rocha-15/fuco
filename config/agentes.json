@@ -10,6 +10,7 @@
   "tetoLlmPorModelo": 14,
   "modeloAgentes": "gemini-3.8-flash",
   "reserva": { "provedor": "groq", "modelo": "openai/gpt-oss-120b" },
+  "llmEspacoMs": 12000,
   "llmMaxRetries": 2,
   "reservaAposMin": 180,
   "tickMin": 2,

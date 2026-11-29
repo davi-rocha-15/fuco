@@ -43,7 +43,7 @@ export const SCHEDULE_STATUSES = ['scheduled', 'paused', 'publishing', 'publishe
 export const REVENUE_STATUSES = ['pending', 'confirmed', 'reversed'] as const;
 export const REVENUE_SOURCES = ['api', 'manual'] as const;
 /** Flags da Fase 1 (P05). Padrão: zero_mode ligado, o resto desligado. */
-export const FLAG_KEYS = ['zero_mode', 'v1', 'v3', 'openseo', 'tiktok_shop', 'esteira_ml', 'aprovacao_automatica'] as const;
+export const FLAG_KEYS = ['zero_mode', 'v1', 'v3', 'openseo', 'tiktok_shop', 'esteira_ml', 'aprovacao_automatica', 'llm_gemini'] as const;
 /** O que pode gastar reais (P05). `llm_paid` = LLM fora do plano gratuito. */
 export const SPEND_FEATURES = ['v1', 'v3', 'openseo', 'llm_paid'] as const;
 

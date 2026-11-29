@@ -31,6 +31,7 @@ const retryAfterMs = (r: Response): number | undefined => {
 export function geminiProvider(o: { apiKey: string; model: string; fetch?: Fetch }): Provider {
   const f = o.fetch ?? fetch;
   return {
+    name: 'gemini',
     model: o.model,
     async call(prompt): Promise<ProviderReply> {
       const r = await post(f, `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(o.model)}:generateContent`, { 'x-goog-api-key': o.apiKey }, {
@@ -49,6 +50,7 @@ export function geminiProvider(o: { apiKey: string; model: string; fetch?: Fetch
 export function groqProvider(o: { apiKey: string; model: string; fetch?: Fetch }): Provider {
   const f = o.fetch ?? fetch;
   return {
+    name: 'groq',
     model: o.model,
     async call(prompt): Promise<ProviderReply> {
       const r = await post(f, 'https://api.groq.com/openai/v1/chat/completions', { authorization: `Bearer ${o.apiKey}` }, {

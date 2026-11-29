@@ -140,6 +140,7 @@ export function createAgentesService(deps: AgentesDeps) {
   async function despertar(agent: string) {
     const day = today();
     const model = cfg.modeloAgentes;
+    if (!(await getFlags(db)).llm_gemini) return { allowed: false as const, reason: 'llm_gemini_off' as const };
     const [{ n }] = (await db.select({ n: count() }).from(agentWakes).where(and(eq(agentWakes.day, day), eq(agentWakes.agent, agent)))) as [{ n: number }];
     if (Number(n) >= cfg.maxDespertaresPorDia) return { allowed: false as const, reason: 'max_wakes_per_day' as const };
     const q = (await deps.budget.llmQuota()).models.find((m) => m.model === model);
@@ -169,7 +170,7 @@ export function createAgentesService(deps: AgentesDeps) {
         'Mantenha produtos úteis, comuns e sem risco. Descarte o que for estranho, perigoso ou duvidoso.',
         ...(max ? [`Mantenha NO MÁXIMO ${max} produtos, de categorias diferentes.`] : []),
         'Responda SÓ com JSON: {"manter":["<itemId>",...]}.',
-        ...lista.map((c) => `- ${c.itemId} | ${c.aba} | ${c.title.slice(0, 120)}`),
+        ...lista.map((c) => `- ${c.itemId} | ${c.aba} | ${c.title.slice(0, 80)}`),
       ].join('\n');
       const r = await deps.gateway.complete({ agent: 'pesquisador', prompt });
       if (r.ok) {
@@ -190,7 +191,10 @@ export function createAgentesService(deps: AgentesDeps) {
 
   /** Para o tick: propostas esquecidas pelo agente (despertar recusado ou falho) são confirmadas pela reserva. */
   async function confirmarSeParado() {
-    const [velha] = (await propostas()).filter((c) => c.createdAt.getTime() <= deps.now().getTime() - cfg.reservaAposMin * 60_000);
+    const lista = await propostas();
+    // Gemini desligado: não há agente para esperar, o Core decide já (Groq pelo gateway, ou a regra).
+    if ((await getFlags(db)).llm_gemini === false) return lista.length > 0 ? confirmarPelaReserva() : null;
+    const [velha] = lista.filter((c) => c.createdAt.getTime() <= deps.now().getTime() - cfg.reservaAposMin * 60_000);
     return velha ? confirmarPelaReserva() : null;
   }
 

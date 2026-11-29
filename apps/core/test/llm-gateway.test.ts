@@ -27,8 +27,8 @@ function setup(gemini: ProviderReply[], groq: ProviderReply[] = [{ ok: false, st
   };
   const gw = createLlmGateway({
     budget: ctx.controller,
-    primary: { model: GEM, call: next(gemini, 'gemini') },
-    reserve: { model: GROQ, call: next(groq, 'groq') },
+    primary: { name: 'gemini', model: GEM, call: next(gemini, 'gemini') },
+    reserve: { name: 'groq', model: GROQ, call: next(groq, 'groq') },
     maxRetries: 2,
     baseMs: 1000,
     sleep: async (ms) => void sleeps.push(ms),
@@ -54,7 +54,7 @@ describe('cota', () => {
     const calls = { n: 0 };
     const gw = createLlmGateway({
       budget: ctx.controller,
-      primary: { model: GEM, call: async () => (calls.n++, OK('x')) },
+      primary: { name: 'gemini', model: GEM, call: async () => (calls.n++, OK('x')) },
       maxRetries: 2,
       baseMs: 1,
       sleep: async () => {},
@@ -131,5 +131,51 @@ describe('reserva (Groq)', () => {
     expect(calls.groq).toBe(3);
     expect(sleeps).toEqual([7000, 7000]);
     expect(await used(GROQ)).toBe(3);
+  });
+});
+
+describe('Groq principal, Gemini só como reserva por flag (P12b)', () => {
+  const mk = (groq: ProviderReply[], gemini: ProviderReply[], gemOn: () => boolean, extra: object = {}) => {
+    const calls = { gemini: 0, groq: 0 };
+    const sleeps: number[] = [];
+    const nxt = (l: ProviderReply[], k: 'gemini' | 'groq') => async () => (calls[k]++, l[Math.min(calls[k] - 1, l.length - 1)]!);
+    const gw = createLlmGateway({
+      budget: ctx.controller,
+      primary: { name: 'groq', model: GROQ, call: nxt(groq, 'groq') },
+      reserve: async () => (gemOn() ? { name: 'gemini', model: GEM, call: nxt(gemini, 'gemini') } : undefined),
+      maxRetries: 2,
+      baseMs: 1000,
+      sleep: async (ms) => void sleeps.push(ms),
+      random: () => 0.5,
+      log: () => {},
+      ...extra,
+    });
+    return { gw, calls, sleeps };
+  };
+
+  test('flag llm_gemini desligada: Groq responde e o Gemini nunca é chamado, nem quando o Groq falha', async () => {
+    const a = mk([OK('groq')], [OK('g')], () => false);
+    expect(await a.gw.complete({ agent: 'pesquisador', prompt: 'x' })).toMatchObject({ ok: true, provider: 'groq', model: GROQ });
+    const b = mk([E503], [OK('g')], () => false);
+    expect(await b.gw.complete({ agent: 'pesquisador', prompt: 'x' })).toMatchObject({ ok: false });
+    expect(b.calls).toEqual({ groq: 3, gemini: 0 });
+    expect(await used(GEM)).toBe(0);
+  });
+
+  test('flag ligada: Gemini entra só como reserva, depois do Groq falhar', async () => {
+    const { gw, calls } = mk([E503], [OK('g')], () => true);
+    expect(await gw.complete({ agent: 'pesquisador', prompt: 'x' })).toMatchObject({ ok: true, provider: 'gemini' });
+    expect(calls).toEqual({ groq: 3, gemini: 1 });
+  });
+
+  test('espaça as chamadas ao mesmo provedor (gapMs), sem dormir na primeira', async () => {
+    let t = 1_000_000;
+    const { gw, sleeps } = mk([OK('a')], [OK('g')], () => false, { gapMs: 15_000, nowMs: () => t, sleep: async (ms: number) => void ((t += ms), sleeps2.push(ms)) });
+    const sleeps2: number[] = [];
+    await gw.complete({ agent: 'pesquisador', prompt: 'x' });
+    t += 4_000;
+    await gw.complete({ agent: 'pesquisador', prompt: 'x' });
+    expect(sleeps2).toEqual([11_000]);
+    expect(sleeps).toEqual([]);
   });
 });

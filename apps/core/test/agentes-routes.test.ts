@@ -19,6 +19,7 @@ describe('/v1/agentes', () => {
   });
 
   test('despertar: 200 com reserva; o terceiro do dia volta 429', async () => {
+    await ctx.put('/v1/flags/llm_gemini', { enabled: true });
     const a = await ctx.post('/v1/agentes/despertar', { agent: 'pesquisador' }, ctx.KEY.shopee);
     expect(a).toMatchObject({ status: 200, body: { allowed: true, reserved: 4 } });
     await ctx.post('/v1/agentes/despertar', { agent: 'pesquisador' }, ctx.KEY.shopee);
