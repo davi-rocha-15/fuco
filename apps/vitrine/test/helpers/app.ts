@@ -3,9 +3,9 @@ import { makeDb } from './d1.ts';
 import { NOW } from './seed.ts';
 
 export const ORIGIN = 'https://vitrine.test';
-export function makeApp() {
+export function makeApp(vars: Record<string, string> = {}) {
   const db = makeDb();
-  const env = { DB: db, ASSETS: { fetch: async () => new Response('asset', { status: 200 }) } } as unknown as Parameters<typeof handle>[1];
+  const env = { ...vars, DB: db, ASSETS: { fetch: async () => new Response('asset', { status: 200 }) } } as unknown as Parameters<typeof handle>[1];
   const get = async (path: string, init?: RequestInit) => {
     const res = await handle(new Request(`${ORIGIN}${path}`, init), env, NOW);
     return { res, text: await res.text(), status: res.status };
