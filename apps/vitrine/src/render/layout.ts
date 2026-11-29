@@ -18,7 +18,15 @@ export type Page = {
   categories?: Category[];  // abas no topo (só onde fazem sentido)
   activeCategory?: string | null;
   tabsAllLabel?: boolean;
+  fullTitle?: string;       // <title> exato, sem o padrão "título · Fuçô"
+  organization?: boolean;   // JSON-LD Organization (home e /sobre)
 };
+
+/** JSON-LD Organization: dado, não script executável (a CSP com script-src 'none' não o bloqueia). `<` escapado. */
+function organizationLd(origin: string): Raw {
+  const ld = { '@context': 'https://schema.org', '@type': 'Organization', name: SITE_NAME, url: `${origin}/`, email: CONTACT_EMAIL, logo: `${origin}${ASSET.quatiAmarelo}` };
+  return raw(`<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>`);
+}
 
 export const tag = (cls: string, text: string): Raw => html`<span class="fc-tag ${cls}">${text}</span>`;
 export const PUBLI = tag('fc-tag-publi', '#publi');
@@ -33,7 +41,7 @@ function tabs(p: Page): Raw {
 }
 
 export function layout(p: Page): string {
-  const full = p.path === '/' ? 'Fuçô · achadinhos com preço conferido' : `${p.title} · ${SITE_NAME}`;
+  const full = p.fullTitle ?? (p.path === '/' ? 'Fuçô · achadinhos com preço conferido' : `${p.title} · ${SITE_NAME}`);
   const url = `${p.origin}${p.path}`;
   const og = `${p.origin}${ASSET.og}`;
   return '<!doctype html>' + html`<html lang="pt-BR"><head>
@@ -59,6 +67,7 @@ ${p.noindex ? raw('<meta name="robots" content="noindex">') : ''}
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Fuçô, o quati que fuça ofertas. Link na bio.">
 <meta name="twitter:card" content="summary_large_image">
+${p.organization ? organizationLd(p.origin) : ''}
 </head><body>
 <a class="skip" href="#conteudo">Pular para o conteúdo</a>
 <header>
@@ -77,7 +86,7 @@ ${tabs(p)}
     <span class="fc-fecho-listras" aria-hidden="true"></span>
   </div>
   <nav aria-label="Rodapé"><ul>
-    <li><a href="/como-funciona">Como funciona</a></li>
+    <li><a href="/sobre">Sobre a Fuçô</a></li>
     <li><a href="/privacidade">Privacidade</a></li>
     <li><a href="/termos">Termos</a></li>
     <li><a href="/contato">Contato</a></li>

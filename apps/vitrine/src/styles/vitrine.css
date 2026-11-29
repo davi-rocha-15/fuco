@@ -97,3 +97,28 @@ main { flex: 1; padding-block: var(--space-8); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* Faixa de entrada da home (P16c): amarelo da marca, texto on-amarelo. No celular ≤ ~180 px. */
+.faixa { background: var(--amarelo); color: var(--on-amarelo); border: 3px solid var(--preto); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-6); display: grid; gap: var(--space-2); }
+.faixa :focus-visible { outline-color: var(--preto); }
+.faixa-topo { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.faixa-titulo { font-family: var(--font-display); font-weight: 400; font-size: var(--fs-titulo); line-height: 1; text-transform: uppercase; }
+.faixa-linha { margin: 0; font-size: var(--fs-corpo-sm); line-height: var(--lh-corpo-sm); }
+.faixa-linha a { font-weight: 600; white-space: nowrap; }
+.faixa-botoes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-2); }
+@media (max-width: 639px) { .faixa-botoes .fc-btn { padding-inline: var(--space-2); font-size: calc(var(--fs-corpo) - 1px); letter-spacing: .01em; line-height: var(--lh-titulo); } }
+.fc-btn-escuro { background: var(--preto); color: var(--creme); border-color: var(--preto); }
+.fc-btn-creme { background: var(--creme); color: var(--preto); border-color: var(--preto); }
+.faixa-redes { display: flex; gap: var(--space-2); }
+.fc-rede { display: inline-flex; align-items: center; justify-content: center; width: var(--tap); height: var(--tap); border: 2px solid var(--preto); border-radius: var(--radius-pill); color: var(--preto); background: var(--creme); }
+.fc-rede:hover, .fc-btn-creme:hover, .fc-btn-escuro:hover { box-shadow: var(--carimbo); }
+.fc-icone { flex: none; }
+@media (min-width: 640px) {
+  .faixa { padding: var(--space-6); gap: var(--space-3); }
+  .faixa-titulo { font-size: var(--fs-headline); }
+  .faixa-linha { font-size: var(--fs-corpo); line-height: var(--lh-corpo); }
+  .faixa-botoes { display: flex; flex-wrap: wrap; }
+}
+.botoes { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: var(--space-4) 0; }
+.encerrada + .grade { padding-top: 0; }
+.passos, .confianca { padding-left: var(--space-6); }

@@ -4,6 +4,7 @@ import { html, raw, type Raw } from '../html.ts';
 import { ASSET } from '../generated/assets.ts';
 import { POLICIES } from '../generated/policies.ts';
 import { isAffiliateUrl, safeImage, type Platform } from '../security.ts';
+import type { Social } from '../social.ts';
 import { CONTACT_EMAIL, DEFAULT_DESCRIPTION, IA, layout, tag, type Page } from './layout.ts';
 
 const PLATFORM: Record<Platform, { name: string; button: string }> = {
@@ -14,7 +15,35 @@ const PLATFORM: Record<Platform, { name: string; button: string }> = {
 /** Tags das lojas separadas por espaço: sem ele o texto sai colado ("Mercado LivreShopee") em leitor de tela e texto puro. */
 const offerTags = (offers: { platform: Platform }[]): Raw => raw(offers.map((o) => tag('', PLATFORM[o.platform].name).toString()).join(' '));
 
-export type Ctx = { origin: string; now: Date };
+export type Ctx = { origin: string; now: Date; social: Social };
+
+// Ícones das redes: SVG inline (sem requisição a mais), cor do texto, escondido do leitor de tela (o nome vai no link).
+const ICON = {
+  instagram: raw('<svg class="fc-icone" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="17.4" cy="6.6" r="1.4" fill="currentColor"/></svg>'),
+  tiktok: raw('<svg class="fc-icone" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="M13.5 2.5h3.2a4.6 4.6 0 0 0 4.3 4.3v3.3a7.8 7.8 0 0 1-4.3-1.4v6.6a6.3 6.3 0 1 1-6.3-6.3h.4v3.4h-.4a2.9 2.9 0 1 0 3.1 2.9Z"/></svg>'),
+} as const;
+const REDE = { instagram: 'Instagram', tiktok: 'TikTok' } as const;
+const EXTERNO = raw(' rel="noopener" target="_blank"');
+const novaAba = raw('<span class="sr"> (abre em outra aba)</span>');
+
+const grupoBtn = (s: Social, cls: string): Raw =>
+  s.grupo ? html`<a class="fc-btn ${cls}" href="${s.grupo}"${EXTERNO}>Entrar no grupo de promoções${novaAba}</a>` : raw('');
+
+/** Ícones das redes configuradas. Sem link, o ícone não aparece. */
+function iconesRedes(s: Social): Raw {
+  const links = (['instagram', 'tiktok'] as const).filter((k) => s[k]).map((k) =>
+    html`<a class="fc-rede" href="${s[k]!}"${EXTERNO}>${ICON[k]}<span class="sr">${REDE[k]}${novaAba}</span></a>`);
+  return links.length ? html`<div class="faixa-redes">${links}</div>` : raw('');
+}
+
+/** Faixa de entrada no topo da home (acima das ofertas). Sem JS. */
+function faixa(s: Social): Raw {
+  return html`<section class="faixa" aria-labelledby="faixa-titulo">
+    <div class="faixa-topo"><h1 id="faixa-titulo" class="faixa-titulo">Fucei e achei.</h1>${iconesRedes(s)}</div>
+    <p class="faixa-linha">Achadinhos da Shopee e do Mercado Livre, com preço conferido. <a href="/sobre">O que é a Fuçô?</a></p>
+    <div class="faixa-botoes"><a class="fc-btn fc-btn-escuro" href="#ofertas">Ver ofertas de hoje</a>${grupoBtn(s, 'fc-btn-creme')}</div>
+  </section>`;
+}
 
 /** Selo DE/POR da marca. DE só quando DE > POR; sem DE confiável, só o POR. */
 function selo(o: Offer): Raw {
@@ -60,18 +89,33 @@ export function homePage(c: Ctx, products: Product[], categories: Category[], op
   const base = opts.category ? `/c/${opts.category.slug}` : '/';
   const title = opts.category ? opts.category.name : 'Fucei e achei';
   const body = html`
-    <div class="hero">
-      <h1 class="titulo-pagina">${title}</h1>
-      <p>${opts.category ? `Achadinhos de ${opts.category.name.toLowerCase()} com o preço visto agora.` : 'Achadinhos da Shopee e do Mercado Livre com o preço visto agora. Toca no que te interessa.'}</p>
-    </div>
+    ${opts.category
+      ? html`<div class="hero"><h1 class="titulo-pagina">${title}</h1><p>Achadinhos de ${opts.category.name.toLowerCase()} com o preço visto agora.</p></div>`
+      : faixa(c.social)}
+    <section id="ofertas" aria-label="Ofertas">
     ${platformFilter(base, opts.platform)}
     ${products.length
       ? html`<ul class="grade">${products.map((p, i) => card(p, i, c.now))}</ul>`
-      : html`<div class="vazio"><h2 class="titulo-pagina">Nada por aqui… ainda.</h2><p>O quati tá fuçando. Volta daqui a pouco que tem achadinho.</p></div>`}`;
+      : html`<div class="vazio"><h2 class="titulo-pagina">Nada por aqui… ainda.</h2><p>O quati tá fuçando. Volta daqui a pouco que tem achadinho.</p></div>`}
+    </section>`;
   return layout({
-    title, path: base, origin: c.origin, body, categories, activeCategory: opts.category?.slug ?? null,
+    title, path: base, origin: c.origin, body, categories, activeCategory: opts.category?.slug ?? null, organization: !opts.category,
     description: opts.category ? `Achadinhos de ${opts.category.name.toLowerCase()} da Shopee e do Mercado Livre com preço conferido. A Fuçô fuça, você economiza.` : DEFAULT_DESCRIPTION,
   });
+}
+
+/** Tem pelo menos uma oferta com preço conferido há no máximo 60 min. */
+export const isActive = (p: Product, now: Date): boolean => bestFresh(p, now) !== null;
+
+/** /p/:slug que saiu da vitrine: 200 + noindex (quem chegou por link compartilhado vê o que tem hoje). */
+export function endedPage(c: Ctx, slug: string, ativos: Product[]): string {
+  const body = html`
+    <div class="vazio encerrada"><h1 class="titulo-pagina">Essa oferta já acabou.</h1>
+    <p>Achadinho bom some rápido. Veja o que a gente conferiu hoje.</p>
+    <div class="botoes"><a class="fc-btn fc-btn-primario" href="/#ofertas">Ver ofertas de hoje</a>${grupoBtn(c.social, '')}</div></div>
+    ${ativos.length ? html`<ul class="grade">${ativos.slice(0, 4).map((p, i) => card(p, i, c.now))}</ul>` : ''}`;
+  return layout({ title: 'Essa oferta já acabou', path: `/p/${slug}`, origin: c.origin, noindex: true, body,
+    description: 'Essa oferta saiu da vitrine. Veja os achadinhos conferidos hoje na Fuçô.' });
 }
 
 function oferta(o: Offer, now: Date): Raw {
@@ -99,7 +143,7 @@ export function productPage(c: Ctx, p: Product): string {
       </div>
     </article>`;
   return layout({
-    title: p.title, path: `/p/${p.slug}`, origin: c.origin, body, ogType: 'website',
+    title: p.title, path: `/p/${p.slug}`, origin: c.origin, body, ogType: 'website', noindex: true, // ofertas expiram em horas
     description: best
       ? `${p.title} por ${formatBrl(best.priceCents)} na ${PLATFORM[best.platform].name}. ${conferido(best)}`
       : `${p.title} na ${p.offers.map((o) => PLATFORM[o.platform].name).join(' e ')}. A Fuçô está conferindo o preço.`,
@@ -115,20 +159,39 @@ export function policyPage(c: Ctx, which: 'privacidade' | 'termos'): string {
   return texto(c, `/${which}`, pol.title.replace(/ da Fuçô$/, ''), `${pol.title}: o que a Fuçô faz e não faz com os seus dados e com as ofertas que divulga.`, raw(pol.html));
 }
 
-export function howPage(c: Ctx): string {
-  return texto(c, '/como-funciona', 'Como funciona', 'Como a Fuçô escolhe, confere e mostra os preços, e como ganha com isso.', html`
-    <h1>Como funciona</h1>
-    <p>A Fuçô fuça Shopee e Mercado Livre atrás de achadinho e mostra o preço que vale a pena. A gente não vende nada: você compra direto na loja.</p>
-    <h2>O preço tem hora</h2>
-    <p>Todo preço aparece com o horário em que foi conferido. O botão de compra só aparece se a conferência tem no máximo 60 minutos. Passou disso, a gente mostra “Conferindo preço” e espera conferir de novo. Mesmo assim, preço pode mudar a qualquer momento.</p>
-    <h2>O DE só aparece quando é de verdade</h2>
-    <p>O preço “DE” riscado só entra quando vem da própria loja e é maior que o preço de agora. Sem preço cheio confiável, a gente mostra só o “POR”.</p>
-    <h2>Como a Fuçô ganha</h2>
-    <p>Os links dos botões são links de afiliado. Ganhamos comissão quando você compra por eles, sem custo extra para você. Por isso tudo aqui leva a etiqueta <strong>#publi</strong>.</p>
-    <h2>Feito com IA</h2>
-    <p>Parte dos textos é escrita com ajuda de inteligência artificial e leva a etiqueta “Feito com IA”. O preço e o link vêm da loja, não da IA.</p>
-    <h2>Dúvida ou problema?</h2>
-    <p>Fala com a gente em <a href="/contato">Contato</a>. Veja também a <a href="/privacidade">Política de Privacidade</a> e os <a href="/termos">Termos de Uso</a>.</p>`);
+export const SOBRE_TITLE = 'O que é a Fuçô · achadinhos com preço conferido';
+export const SOBRE_DESCRIPTION = 'A Fuçô garimpa ofertas da Shopee e do Mercado Livre, confere o preço e mostra a hora da conferência. Você compra direto na loja.';
+
+function ondeMais(s: Social): Raw {
+  const redes = (['instagram', 'tiktok'] as const).filter((k) => s[k]).map((k) =>
+    html`<a class="fc-btn" href="${s[k]!}"${EXTERNO}>${ICON[k]}${REDE[k]}${novaAba}</a>`);
+  if (!s.grupo && !redes.length) return raw('');
+  return html`<h2>Onde mais achar a Fuçô</h2>
+    <div class="botoes">${grupoBtn(s, 'fc-btn-primario')}${redes}</div>`;
+}
+
+export function aboutPage(c: Ctx): string {
+  return layout({ title: 'O que é a Fuçô', fullTitle: SOBRE_TITLE, description: SOBRE_DESCRIPTION, path: '/sobre', origin: c.origin, organization: true, body: html`<div class="texto">
+    <h1>O que é a Fuçô</h1>
+    <p>A Fuçô é uma vitrine de achadinhos. A gente fuça a Shopee e o Mercado Livre atrás de produto útil com preço bom, confere o preço e mostra quando conferiu. Você vê a oferta aqui e compra direto na loja.</p>
+    <h2>Como funciona</h2>
+    <ol class="passos">
+      <li><strong>A gente fuça.</strong> Procura produtos nas lojas e separa os que valem a pena.</li>
+      <li><strong>A gente confere.</strong> Antes de uma oferta aparecer, o preço é conferido na loja. A hora da conferência fica na página.</li>
+      <li><strong>Você compra na loja.</strong> O botão leva para a página do produto na Shopee ou no Mercado Livre. Pagamento, entrega e garantia são com a loja.</li>
+    </ol>
+    <h2>Por que é de graça?</h2>
+    <p>Os links da Fuçô são links de afiliado. Quando você compra por eles, a loja paga uma comissão para a Fuçô. Você não paga nada a mais por isso. É por isso que tudo aqui tem a marca #publi.</p>
+    <h2>Dá pra confiar?</h2>
+    <ul class="confianca">
+      <li><strong>Preço com hora.</strong> Toda oferta mostra quando o preço foi conferido. Se a conferência ficou velha, a gente esconde o preço e o botão até conferir de novo.</li>
+      <li><strong>Desconto só se for de verdade.</strong> O "de/por" só aparece quando o preço anterior existiu de fato.</li>
+      <li><strong>A gente não vende nada.</strong> Não pedimos cadastro, não guardamos cartão e não usamos cookies. A compra acontece no site da loja.</li>
+      <li><strong>Feito com IA, com revisão.</strong> Parte dos textos e vídeos é feita com inteligência artificial e leva a marca "Feito com IA". Cada oferta passa pela aprovação de uma pessoa antes de ser publicada.</li>
+      <li><strong>Empresa registrada.</strong> CNPJ 70.142.637/0001-06. Contato: <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>.</li>
+    </ul>
+    ${ondeMais(c.social)}
+  </div>` });
 }
 
 export function contactPage(c: Ctx): string {

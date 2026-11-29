@@ -1,14 +1,17 @@
-import { getProduct, listCategories, listProducts, listSitemapEntries, SLUG_RE } from './data.ts';
-import { contactPage, errorPage, homePage, howPage, notFoundPage, policyPage, productPage, tiktokReturnPage, type Ctx } from './render/pages.ts';
+import { getProduct, listCategories, listProducts, SLUG_RE } from './data.ts';
+import { aboutPage, contactPage, endedPage, errorPage, homePage, isActive, notFoundPage, policyPage, productPage, tiktokReturnPage, type Ctx } from './render/pages.ts';
+import { readSocial, type SocialEnv } from './social.ts';
 import { securityHeaders, type Platform } from './security.ts';
 
-export interface Env {
+export interface Env extends SocialEnv {
   DB: D1Database;
   ASSETS: Fetcher;
   SITE_URL?: string;
 }
 
-const STATIC_PAGES = ['/como-funciona', '/privacidade', '/termos', '/contato'];
+/** Só páginas que não expiram: produto vive horas e categoria muda de conteúdo a toda hora. */
+const SITEMAP_PAGES = ['/', '/sobre', '/privacidade', '/termos'];
+const NOINDEX = { 'X-Robots-Tag': 'noindex' };
 
 function respond(body: string | null, status: number, type: string, extra: Record<string, string> = {}): Response {
   return new Response(body, {
@@ -22,7 +25,7 @@ function respond(body: string | null, status: number, type: string, extra: Recor
     },
   });
 }
-const page = (body: string, status = 200) => respond(body, status, 'text/html; charset=utf-8');
+const page = (body: string, status = 200, extra: Record<string, string> = {}) => respond(body, status, 'text/html; charset=utf-8', extra);
 
 function platformParam(url: URL): Platform | null {
   const v = url.searchParams.get('plataforma');
@@ -37,7 +40,7 @@ export async function handle(request: Request, env: Env, now: Date = new Date())
   }
   const path = url.pathname.length > 1 ? url.pathname.replace(/\/$/, '') : url.pathname;
   const origin = (env.SITE_URL ?? url.origin).replace(/\/$/, '');
-  const ctx: Ctx = { origin, now };
+  const ctx: Ctx = { origin, now, social: readSocial(env) };
 
   let res: Response;
   try {
@@ -73,10 +76,14 @@ async function route(path: string, url: URL, env: Env, ctx: Ctx): Promise<Respon
     const slug = prod[1]!;
     if (!SLUG_RE.test(slug)) return notFound(ctx, path);
     const p = await getProduct(env.DB, slug);
-    return p ? page(productPage(ctx, p)) : notFound(ctx, path);
+    if (p && p.offers.length) return page(productPage(ctx, p), 200, NOINDEX);
+    // Fora da vitrine: 200 (não 404) para quem chegou por link compartilhado, com o que está ativo hoje.
+    const ativos = (await listProducts(env.DB, { limit: 24 })).filter((x) => isActive(x, ctx.now)).slice(0, 4);
+    return page(endedPage(ctx, slug, ativos), 200, NOINDEX);
   }
   switch (path) {
-    case '/como-funciona': return page(howPage(ctx));
+    case '/como-funciona': return respond(null, 301, 'text/plain; charset=utf-8', { Location: `${ctx.origin}/sobre`, 'Cache-Control': 'public, max-age=86400' });
+    case '/sobre': return page(aboutPage(ctx));
     case '/privacidade': return page(policyPage(ctx, 'privacidade'));
     case '/termos': return page(policyPage(ctx, 'termos'));
     case '/contato': return page(contactPage(ctx));
@@ -85,7 +92,7 @@ async function route(path: string, url: URL, env: Env, ctx: Ctx): Promise<Respon
       return respond(tiktokReturnPage(ctx, url.searchParams), 200, 'text/html; charset=utf-8', { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
     case '/robots.txt':
       return respond(`User-agent: *\nAllow: /\nDisallow: /tiktok/\n\nSitemap: ${ctx.origin}/sitemap.xml\n`, 200, 'text/plain; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
-    case '/sitemap.xml': return sitemap(env, ctx);
+    case '/sitemap.xml': return sitemap(ctx);
     default: return notFound(ctx, path);
   }
 }
@@ -94,12 +101,8 @@ function notFound(ctx: Ctx, path: string): Response {
   return page(notFoundPage(ctx, path === '/' ? '/' : '/404'), 404);
 }
 
-async function sitemap(env: Env, ctx: Ctx): Promise<Response> {
-  const [cats, prods] = await Promise.all([listCategories(env.DB), listSitemapEntries(env.DB)]);
-  const urls = [
-    '/', ...cats.map((c) => `/c/${c.slug}`), ...prods.map((p) => `/p/${p.slug}`), ...STATIC_PAGES,
-  ];
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `  <url><loc>${ctx.origin}${u}</loc></url>`).join('\n')}\n</urlset>\n`;
+function sitemap(ctx: Ctx): Response {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${SITEMAP_PAGES.map((u) => `  <url><loc>${ctx.origin}${u}</loc></url>`).join('\n')}\n</urlset>\n`;
   return respond(xml, 200, 'application/xml; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
 }
 

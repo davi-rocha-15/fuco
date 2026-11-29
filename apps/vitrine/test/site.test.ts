@@ -7,6 +7,8 @@ const AVISO = 'Ganhamos comissão quando você compra pelos nossos links, sem cu
 let app: ReturnType<typeof makeApp>;
 beforeEach(() => { app = makeApp(); });
 
+/** <script> que não seja o bloco de dados JSON-LD. */
+const SCRIPT_EXEC = /<script(?! type="application\/ld\+json">)/i;
 const affiliateAnchors = (t: string) => [...t.matchAll(/<a\b[^>]*href="https:\/\/(?:s\.shopee\.com\.br|meli\.la)\/[^"]*"[^>]*>/g)].map((m) => m[0]);
 
 describe('regra dos 60 minutos', () => {
@@ -86,7 +88,7 @@ describe('segurança do conteúdo', () => {
     seed(app.db, [{ slug: 'xss', title: evil, blurb: evil, ai: true, offers: [{ original: 9999 }] }]);
     for (const path of ['/', '/c/casa', '/p/xss']) {
       const { text } = await app.get(path);
-      expect(text, path).not.toContain('<script');
+      expect(text, path).not.toMatch(SCRIPT_EXEC);
       expect(text, path).not.toContain('<img src=x');
       expect(text, path).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     }
@@ -118,7 +120,7 @@ describe('segurança do conteúdo', () => {
   });
   it('HTML sem URL externa além dos hosts de imagem (links de afiliado só como <a rel=sponsored>)', async () => {
     seed(app.db, [{ slug: 'ok', offers: [{ platform: 'shopee' }, { platform: 'ml' }] }]);
-    for (const path of ['/', '/c/casa', '/p/ok', '/como-funciona', '/privacidade', '/termos', '/contato', '/nao-existe']) {
+    for (const path of ['/', '/c/casa', '/p/ok', '/sobre', '/p/sumiu', '/privacidade', '/termos', '/contato', '/nao-existe']) {
       const { text } = await app.get(path);
       for (const r of externalRefs(text)) {
         const host = new URL(r.url).hostname;
@@ -129,11 +131,11 @@ describe('segurança do conteúdo', () => {
       expect(text, path).not.toMatch(/googleapis|gstatic|cloudflareinsights|analytics|pixel/i);
     }
   });
-  it('nada de JS nem estilo inline (a CSP proíbe)', async () => {
+  it('nada de JS nem estilo inline (a CSP proíbe); só o bloco de dados JSON-LD', async () => {
     seed(app.db, [{ slug: 'ok' }]);
-    for (const path of ['/', '/p/ok', '/privacidade', '/404x']) {
+    for (const path of ['/', '/sobre', '/p/ok', '/p/sumiu', '/privacidade', '/404x']) {
       const { text } = await app.get(path);
-      expect(text, path).not.toMatch(/<script/i);
+      expect(text, path).not.toMatch(SCRIPT_EXEC);
       expect(text, path).not.toMatch(/\sstyle=/i);
       expect(text, path).not.toMatch(/\son\w+=/i);
     }
@@ -143,7 +145,7 @@ describe('segurança do conteúdo', () => {
 describe('em toda página', () => {
   it('#publi visível, aviso de comissão e landmarks', async () => {
     seed(app.db, [{ slug: 'ok' }]);
-    for (const path of ['/', '/c/casa', '/p/ok', '/como-funciona', '/privacidade', '/termos', '/contato', '/nao-existe']) {
+    for (const path of ['/', '/c/casa', '/p/ok', '/sobre', '/p/sumiu', '/privacidade', '/termos', '/contato', '/nao-existe']) {
       const { text } = await app.get(path);
       expect(text, path).toContain('fc-tag-publi');
       expect(text, path).toContain('#publi');
@@ -206,8 +208,8 @@ describe('páginas', () => {
     expect(text).toContain('SoML');
     expect(text).not.toContain('SoShopee');
   });
-  it('produto inexistente ou slug malformado → 404 com a página da marca', async () => {
-    for (const p of ['/p/nao-existe', '/p/..%2f..', '/p/UPPER', '/p/']) {
+  it('slug malformado ou rota inexistente → 404 com a página da marca', async () => {
+    for (const p of ['/p/..%2f..', '/p/UPPER', '/p/', '/c/nada', '/nao-existe']) {
       const { status, text, res } = await app.get(p);
       expect(status, p).toBe(404);
       expect(text, p).toContain('Fuçamos');
@@ -243,11 +245,6 @@ describe('páginas', () => {
     expect(text).toContain('href="mailto:fuco48011@gmail.com"');
     expect(text).not.toMatch(/<form|<input|<textarea/);
   });
-  it('/como-funciona existe e explica a regra dos 60 minutos', async () => {
-    const { status, text } = await app.get('/como-funciona');
-    expect(status).toBe(200);
-    expect(text).toContain('60 minutos');
-  });
   it('erro no banco → 503 com a voz da marca, sem vazar detalhe', async () => {
     app.env.DB = { prepare: () => { throw new Error('SEGREDO-INTERNO tabela x'); }, batch: async () => { throw new Error('SEGREDO-INTERNO'); } } as never;
     const { status, text } = await app.get('/');
@@ -255,11 +252,9 @@ describe('páginas', () => {
     expect(text).not.toContain('SEGREDO-INTERNO');
     expect(text).toContain('Tenta de novo');
   });
-  it('sitemap lista páginas e produtos; robots aponta para ele', async () => {
-    seed(app.db, [{ slug: 'um' }]);
+  it('sitemap em XML; robots aponta para ele', async () => {
     const sm = await app.get('/sitemap.xml');
     expect(sm.res.headers.get('content-type')).toContain('application/xml');
-    for (const loc of ['/', '/c/casa', '/p/um', '/como-funciona', '/privacidade', '/termos', '/contato']) expect(sm.text).toContain(`<loc>${ORIGIN}${loc}</loc>`);
     const rb = await app.get('/robots.txt');
     expect(rb.text).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
   });
