@@ -232,20 +232,28 @@ O controlador de orçamento faz o volume caber no teto. O teto do mês é a meno
 | **3** | Vídeo 3, YouTube Shorts, TikTok (rascunho), Atendente (Instagram, WhatsApp e onde a API deixar), OpenSEO quando liberado, telas extras do Painel | Atendente responde "link?" com convite do grupo e vitrine; TikTok recebe rascunho |
 | **4** | Esteira do TikTok Shop (flag), otimização por métricas (Agendador e Pesquisador aprendem), domínio próprio | Agenda ajustada por dados reais; TikTok Shop liga sem mexer nas outras esteiras |
 
+**Ordem real na Fase 1 (2026-11-29):** a **P16 (vitrine) foi feita antes da P12–P15**, porque os apps das redes precisam das URLs públicas da vitrine. Entraram no plano a **P11b** (última decisão vale), a **P16b** (deploy + sincronização Core → vitrine) e a **P16c** (faixa de entrada, `/sobre`, oferta encerrada). Detalhes no plano da Fase 1.
+
+**Vitrine no ar:** https://fuco-vitrine.fucovitrine.workers.dev. Só aparece produto com preço conferido há **≤ 60 min**; o Core sincroniza **de hora em hora**; páginas de produto levam `noindex`; o `sitemap.xml` lista só `/`, `/sobre`, `/privacidade` e `/termos`.
+
+**Botões do Telegram:** *Reprovar* = o produto sai da vitrine. *Pedir outro* = o produto fica e gera um pedido de novo criativo (consumido pela P12 e pela P13).
+
 **Escada de desbloqueio** (independe da fase): vídeo 3 → vídeo 1 com Gemini pago (P22, só com chave paga e licença do lemo-opuscar confirmada) → OpenSEO → domínio próprio.
 
 ## 9. Pré-requisitos que só o Davi pode fazer
 
-1. Verificar e reservar o @ **fuco** (ou variação) no Instagram, TikTok e YouTube. Criar as contas e converter o Instagram em conta **profissional**.
+1. Verificar e reservar o @ **fuco** (ou variação) no Instagram, TikTok e YouTube. Criar as contas e converter o Instagram em conta **profissional**. **Feito para Instagram e TikTok:** **@fuco_01** nos dois; o Instagram é profissional e está ligado à Página do Facebook. YouTube pendente.
 2. Criar o **grupo de promoções** no WhatsApp do chip dedicado e conectar o chip à Evolution (QR code).
 3. Criar o **bot do Telegram** (BotFather) e pegar o seu chat ID.
 4. Gerar a **chave do Gemini** no AI Studio (plano gratuito), num projeto do Google Cloud **sem faturamento vinculado**. Não vincular cartão a esse projeto.
 5. Pegar o **App ID e o Secret da Shopee Affiliate Open API** no painel de afiliados (seção Open API) e colocá-los no `.env` do servidor como `SHOPEE_APP_ID` e `SHOPEE_SECRET` (destrava a P05b).
 6. Criar o **app da Meta** (publicação, comentários e mensagens do Instagram). Se a P15 adotar o login do Facebook, criar também uma **Página do Facebook** (grátis) ligada à conta profissional.
 7. Criar o **projeto no Google Cloud** com a YouTube Data API.
-8. Criar o **app no TikTok for Developers** (Content Posting API, escopo `video.upload`) e pedir a auditoria.
+8. **App no TikTok for Developers: criado** (Login Kit + Content Posting API com Direct Post; escopos `user.info.basic`, `video.publish`, `video.upload`). **Falta salvar** com as URLs da vitrine, o ícone 1024, a verificação de domínio e o vídeo de demonstração no Sandbox. A análise (auditoria) só se pede **depois da P15 no Sandbox**.
 9. Criar a **conta Cloudflare** (Workers e D1, grátis).
 10. Fazer o **OAuth de cada rede uma única vez**, com o Claude Code, por um cloudflared quick tunnel temporário que é encerrado logo depois. Não é preciso instalar Tailscale nem abrir porta no roteador.
 11. Mandar **2 links reais de afiliado de cada plataforma** para calibrar o validador.
 12. **TikTok Shop afiliados:** pelo TikTok Studio, área TikTok Shop para Criadores. Pelo que foi pesquisado, os requisitos incluem 18 anos ou mais, 1.000 seguidores (algumas páginas citam 2.000 ou 5.000; vale o que o app mostrar para a sua conta), conta em situação regular e verificação de identidade. Faça isso quando a conta Fuçô do TikTok chegar lá.
-13. **Contador:** confirmar se o CNAE do seu MEI cobre receita de comissão de afiliado.
+13. **Políticas:** publicadas em `docs/politicas/` (base: LGPD arts. 7, 9, 18, 41, 46; Marco Civil art. 15; CDC arts. 31, 36, 37). Controlador: o MEI do CNPJ 70.142.637/0001-06; e-mail fuco48011@gmail.com.
+14. **Pendências em aberto:** host de imagem do Mercado Livre (precisa de app do ML); reserva de LLM para a P12; escolha da velocidade da voz (`TTS_SPEED`).
+15. **Contador:** confirmar se o CNAE do seu MEI cobre receita de comissão de afiliado.
