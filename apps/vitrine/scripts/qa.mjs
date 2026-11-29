@@ -1,5 +1,5 @@
 // QA local contra o `wrangler dev` (porta 8787 por padrão): screenshots, axe-core, peso, alvos de toque, CLS e requisições de terceiros.
-// Uso: node scripts/qa.mjs [baseUrl]   Saída: ~/fuco-local/amostras-vitrine/p16/ (fora do git)
+// Uso: node scripts/qa.mjs [baseUrl] [pasta]   Saída: ~/fuco-local/amostras-vitrine/<pasta>/ (padrão p16; fora do git)
 import { brotliCompressSync } from 'node:zlib';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -8,10 +8,10 @@ import { createRequire } from 'node:module';
 import { chromium } from 'playwright';
 
 const base = process.argv[2] ?? 'http://localhost:8787';
-const outDir = join(homedir(), 'fuco-local/amostras-vitrine/p16');
+const outDir = join(homedir(), 'fuco-local/amostras-vitrine', process.argv[3] ?? 'p16');
 mkdirSync(outDir, { recursive: true });
 const axeSrc = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
-const pages = [['home', '/'], ['produto', '/p/borrifador-de-azeite'], ['privacidade', '/privacidade']];
+const pages = [['home', '/'], ['sobre', '/sobre'], ['produto', '/p/borrifador-de-azeite'], ['encerrada', '/p/oferta-que-acabou'], ['privacidade', '/privacidade']];
 const sizes = [['375', { width: 375, height: 812 }], ['1280', { width: 1280, height: 900 }]];
 const allowedHosts = new Set([new URL(base).host, 'cf.shopee.com.br']);
 let failures = 0;

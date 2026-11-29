@@ -53,8 +53,3 @@ export async function getProduct(db: D1Database, slug: string): Promise<Product 
   ]);
   return assemble(prods!.results as ProductRow[], offs!.results as OfferRow[])[0] ?? null;
 }
-
-export async function listSitemapEntries(db: D1Database): Promise<{ slug: string; publishedAt: string }[]> {
-  const { results } = await db.prepare('SELECT slug, published_at FROM products ORDER BY published_at DESC LIMIT 5000').all<{ slug: string; published_at: string }>();
-  return results.map((r) => ({ slug: r.slug, publishedAt: r.published_at }));
-}
