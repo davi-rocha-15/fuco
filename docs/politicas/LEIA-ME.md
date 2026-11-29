@@ -1,5 +1,7 @@
 # Políticas da Fuçô: o que falta preencher
 
+Controlador: o MEI do CNPJ 70.142.637/0001-06. Contato e encarregado: fuco48011@gmail.com.
+
 Já preenchidos: razão social, CNPJ e e-mail (fuco48011@gmail.com) do certificado MEI e do e-mail informado.
 
 Falta só `{{DATA}}`: a data de publicação, nas duas páginas.
