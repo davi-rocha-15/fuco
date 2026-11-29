@@ -1,4 +1,4 @@
-# Cloudflare Workers (Static Assets) + D1: vitrine da Fuçô (P16, P16b)
+# Cloudflare Workers (Static Assets) + D1: vitrine da Fuçô (P16, P16b, P16c)
 
 **Verificado em:** 2026-11-27 na documentação oficial (developers.cloudflare.com) · **Status:** ✅ limites, `assets`, `run_worker_first`, `_headers`, permissões · ⚠️ deploy real **não executado** (sem token; regra da task).
 Substitui o que `cloudflare-pages.md` dizia sobre Pages: a vitrine usa **Workers com arquivos estáticos**, não Pages.
@@ -42,6 +42,24 @@ pnpm --filter @fuco/vitrine run deploy   # nunca importa exemplo (recusa --impor
 O `scripts/deploy.mjs` faz, em ordem: `wrangler d1 create fuco-vitrine` (se o `wrangler.jsonc` ainda tem o id de mentira) e grava o `database_id` real no `wrangler.jsonc` (não é segredo, vai no git); `wrangler d1 migrations apply fuco-vitrine --remote`; build com `{{DATA}}` das políticas = data do deploy; `wrangler deploy`; imprime a URL `https://fuco-vitrine.<subdominio>.workers.dev`. `CI=true` evita perguntas (a doc diz que a confirmação das migrações é pulada em CI).
 ⚠️ A doc da Cloudflare não diz se o `wrangler deploy` cria o subdomínio `workers.dev` da conta quando ele ainda não existe; se o deploy reclamar, registre-o no painel (Workers & Pages → *Your subdomain*) e rode de novo.
 Opcional: fixe a URL canônica com `vars: { "SITE_URL": "https://..." }` no `wrangler.jsonc`; sem isso o Worker usa a origem da requisição.
+
+## Grupo e redes na vitrine (P16c)
+Os `vars` do `wrangler.jsonc` controlam o que aparece na faixa da home, em `/sobre` e na página de oferta encerrada:
+
+| var | o que faz |
+|---|---|
+| `VITRINE_GRUPO_WHATSAPP` | a flag `vitrine_grupo_whatsapp`. Só `true` (ou `1`) mostra o botão "Entrar no grupo de promoções" |
+| `GRUPO_WHATSAPP_URL` | link de convite (`https://chat.whatsapp.com/...`). Sem ele, o botão não aparece nem com a flag ligada |
+| `INSTAGRAM_URL`, `TIKTOK_URL` | perfis (`https://www.instagram.com/...`, `https://www.tiktok.com/@...`). Sem link, o ícone não aparece |
+
+- Link de outro host, sem `https` ou com usuário/porta é ignorado (`src/social.ts`).
+- A flag fica **na vitrine**, não na tabela `feature_flags` do Core: o Worker não lê o Postgres. Para ligar, edite o `wrangler.jsonc` e rode o deploy. O `wrangler deploy` sobrescreve o que estiver no painel.
+
+## SEO da vitrine (P16c)
+- `sitemap.xml` só lista `/`, `/sobre`, `/privacidade` e `/termos`. Produto e categoria mudam a toda hora.
+- `/p/:slug` sempre leva `noindex` (meta + `X-Robots-Tag`), porque a oferta expira em horas. Se o produto saiu da vitrine, a página responde 200 (não 404) com "Essa oferta já acabou." e até 4 ofertas com preço fresco, para quem chegou por link compartilhado.
+- `/como-funciona` → 301 para `/sobre`.
+- JSON-LD `Organization` na home e em `/sobre`. É um bloco de dados que a CSP (`script-src 'none'`) não bloqueia e que não executa nada. Não há `Product` nem `Offer`.
 
 ## Sincronização Core → vitrine (P16b)
 O Core (`apps/core/src/vitrine/`) escreve no D1 **pela API HTTP do D1**; a vitrine segue sem nenhuma rota de escrita.
