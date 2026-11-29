@@ -2,8 +2,8 @@ import type { LinkRules } from '@fuco/shared';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { ZodError } from 'zod';
 import { registerAuth } from './auth.js';
-import { loadAberturas } from './agentes/aberturas.js';
-import { loadAgentesConfig } from './agentes/config.js';
+import { loadAberturas, type Aberturas } from './agentes/aberturas.js';
+import { loadAgentesConfig, type AgentesConfig } from './agentes/config.js';
 import { passosReais } from './agentes/passos.js';
 import { createAgentesService, type AgentesService, type PassosDePreparo } from './agentes/service.js';
 import { createLlmGateway, type Provider } from './llm/gateway.js';
@@ -64,6 +64,9 @@ export interface ServerDeps {
   /** Agentes (P12): provedores de LLM (Gemini principal, Groq de reserva), passos do preparo e aviso no Telegram. */
   llmProviders?: { primary: Provider; reserve?: Provider | undefined } | undefined;
   agentesPassos?: PassosDePreparo | undefined;
+  /** config/agentes.json e config/aberturas.json já lidos (o index lê pelos caminhos do ambiente). */
+  agentesCfg?: AgentesConfig | undefined;
+  aberturas?: Aberturas | undefined;
   agentesNotify?: (() => ((text: string, buttons?: { text: string; data: string }[][]) => Promise<void>) | undefined) | undefined;
 }
 
@@ -138,7 +141,7 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     registerBudgetRoutes(app, deps.db, budget);
 
     // Agentes (P12)
-    const agentesCfg = loadAgentesConfig();
+    const agentesCfg = deps.agentesCfg ?? loadAgentesConfig();
     const now = deps.now ?? (() => new Date());
     const gateway = deps.llmProviders
       ? createLlmGateway({
@@ -171,7 +174,7 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     const agentes = createAgentesService({
       db: deps.db,
       cfg: agentesCfg,
-      aberturas: loadAberturas(),
+      aberturas: deps.aberturas ?? loadAberturas(),
       now,
       random: Math.random,
       approval,

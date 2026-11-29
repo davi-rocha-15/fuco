@@ -13,6 +13,7 @@ import { loadPronuncia } from './tts/normalize.js';
 import { loadRoteiroRules } from './tts/roteiro.js';
 import { loadReviewRules } from './review/rules.js';
 import { geminiProvider, groqProvider } from './llm/providers.js';
+import { loadAberturas } from './agentes/aberturas.js';
 import { loadAgentesConfig } from './agentes/config.js';
 import { startAgentesTick } from './agentes/tick.js';
 import { createD1Client } from './vitrine/d1.js';
@@ -31,7 +32,7 @@ const shopee =
     ? createShopeeAdapter({ appId: config.SHOPEE_APP_ID, secret: config.SHOPEE_SECRET, linkRules, log: (e) => shopeeLog(e) })
     : undefined;
 let tts: Tts | undefined;
-const agentesCfg = loadAgentesConfig();
+const agentesCfg = loadAgentesConfig(config.AGENTES_PATH);
 let notifyTelegram: ((text: string, buttons?: { text: string; data: string }[][]) => Promise<void>) | undefined;
 const llmModelsCfg = loadLlmModels(config.LLM_MODELS_PATH);
 const app = buildServer({
@@ -44,6 +45,8 @@ const app = buildServer({
       ? { primary: groqProvider({ apiKey: config.GROQ_API_KEY, model: agentesCfg.reserva.modelo }) }
       : undefined,
   agentesNotify: () => notifyTelegram,
+  agentesCfg,
+  aberturas: loadAberturas(config.ABERTURAS_PATH),
   tts: () => tts,
   db,
   adminKey: config.ADMIN_KEY,
