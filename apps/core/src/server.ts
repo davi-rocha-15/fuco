@@ -1,3 +1,4 @@
+import { getFlags } from './services/flags.js';
 import type { LinkRules } from '@fuco/shared';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { ZodError } from 'zod';
@@ -62,7 +63,8 @@ export interface ServerDeps {
   /** Prazo do pacote de aprovação pendente (P11). Padrão 24 h. */
   approvalTtlMs?: number;
   /** Agentes (P12): provedores de LLM (Gemini principal, Groq de reserva), passos do preparo e aviso no Telegram. */
-  llmProviders?: { primary: Provider; reserve?: Provider | undefined } | undefined;
+  /** `groq` é o principal; `gemini` só entra como reserva com a flag llm_gemini ligada (P12b). */
+  llmProviders?: { groq?: Provider | undefined; gemini?: Provider | undefined } | undefined;
   agentesPassos?: PassosDePreparo | undefined;
   /** config/agentes.json e config/aberturas.json já lidos (o index lê pelos caminhos do ambiente). */
   agentesCfg?: AgentesConfig | undefined;
@@ -143,11 +145,15 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     // Agentes (P12)
     const agentesCfg = deps.agentesCfg ?? loadAgentesConfig();
     const now = deps.now ?? (() => new Date());
-    const gateway = deps.llmProviders
+    const db = deps.db;
+    const { groq, gemini } = deps.llmProviders ?? {};
+    const geminiLigado = async () => (await getFlags(db)).llm_gemini;
+    const gateway = groq || gemini
       ? createLlmGateway({
           budget,
-          primary: deps.llmProviders.primary,
-          ...(deps.llmProviders.reserve ? { reserve: deps.llmProviders.reserve } : {}),
+          primary: groq ?? gemini!,
+          ...(groq && gemini ? { reserve: async () => ((await geminiLigado()) ? gemini : undefined) } : {}),
+          gapMs: agentesCfg.llmEspacoMs,
           maxRetries: agentesCfg.llmMaxRetries,
           baseMs: 2000,
           sleep: (ms) => new Promise((r) => setTimeout(r, ms)),

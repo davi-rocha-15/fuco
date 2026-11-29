@@ -30,6 +30,19 @@ Ganchos de exemplo: "ACHADINHO DO DIA", "FUCEI E ACHEI", "TÁ BARATO, HEIN?", "Q
 3. **Preço sempre com horário** de conferência (`legenda`, ex.: "Conferido 26/11 · 14:02"). Preço com mais de 60 min não é publicado.
 4. **DE só aparece se for maior que o POR** e vier da plataforma. Sem preço cheio confiável, o selo mostra só o POR.
 
+## Categorias proibidas
+
+Nunca entram na esteira, nem pelos agentes. A lista executável está em `config/agentes.json` (`proibidas`, `registro`, `abasProibidas`) e o Core confere o título de cada candidato (um teste por item).
+
+1. Remédios, suplementos e qualquer produto com promessa de saúde, emagrecimento ou cura.
+2. Cosméticos com promessa de efeito terapêutico (ex.: "acaba com a queda", "clareia mancha em 7 dias").
+3. Produtos adultos e sex shop.
+4. Armas, simulacros, facas táticas e itens de defesa pessoal.
+5. Cigarro, vape, narguilé e bebida alcoólica.
+6. Apostas e jogos de azar.
+7. Réplicas e falsificados.
+8. Itens que exigem registro na Anvisa ou Inmetro sem o registro visível no anúncio. O Core só enxerga o título: item de categoria regulada (protetor solar, brinquedo, carregador, mamadeira etc.) sem "Anvisa", "Inmetro" ou "registro" no título é barrado.
+
 ## Cores
 
 Fundo da marca é `amarelo`; o texto sobre ele é sempre `on-amarelo` (preto). `laranja` é o **POR**: o preço novo e o desconto, sempre como fundo com texto `on-laranja` (preto). `preto` e `creme` são fixos nos dois temas; `surface`, `ink` e `ink-muted` mudam de tema.

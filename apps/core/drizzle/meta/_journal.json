@@ -71,6 +71,13 @@
       "when": 1795967940075,
       "tag": "0009_agentes_p12",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796054340075,
+      "tag": "0010_flag_llm_gemini",
+      "breakpoints": true
     }
   ]
 }

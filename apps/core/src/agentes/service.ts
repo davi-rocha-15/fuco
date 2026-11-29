@@ -20,9 +20,9 @@ import { reviewPackage, saveCaption } from '../review/index.js';
 import type { ReviewRules } from '../review/rules.js';
 import { getFlags } from '../services/flags.js';
 import { bahiaDay } from '../time.js';
-import { legendas, montarRoteiro, nomeCurto, sortearAbertura, type Aberturas } from './aberturas.js';
+import { legendas, montarRoteiro, nomeCurtoFinal, sortearAbertura, type Aberturas } from './aberturas.js';
 import type { AgentesConfig } from './config.js';
-import { isPersonalizado, selecionar, type Candidato } from './regras.js';
+import { isPersonalizado, proibidoPelaMarca, selecionar, type Candidato } from './regras.js';
 
 export type CandidateRow = typeof agentCandidates.$inferSelect;
 
@@ -140,6 +140,7 @@ export function createAgentesService(deps: AgentesDeps) {
   async function despertar(agent: string) {
     const day = today();
     const model = cfg.modeloAgentes;
+    if (!(await getFlags(db)).llm_gemini) return { allowed: false as const, reason: 'llm_gemini_off' as const };
     const [{ n }] = (await db.select({ n: count() }).from(agentWakes).where(and(eq(agentWakes.day, day), eq(agentWakes.agent, agent)))) as [{ n: number }];
     if (Number(n) >= cfg.maxDespertaresPorDia) return { allowed: false as const, reason: 'max_wakes_per_day' as const };
     const q = (await deps.budget.llmQuota()).models.find((m) => m.model === model);
@@ -169,7 +170,7 @@ export function createAgentesService(deps: AgentesDeps) {
         'Mantenha produtos úteis, comuns e sem risco. Descarte o que for estranho, perigoso ou duvidoso.',
         ...(max ? [`Mantenha NO MÁXIMO ${max} produtos, de categorias diferentes.`] : []),
         'Responda SÓ com JSON: {"manter":["<itemId>",...]}.',
-        ...lista.map((c) => `- ${c.itemId} | ${c.aba} | ${c.title.slice(0, 120)}`),
+        ...lista.map((c) => `- ${c.itemId} | ${c.aba} | ${c.title.slice(0, 80)}`),
       ].join('\n');
       const r = await deps.gateway.complete({ agent: 'pesquisador', prompt });
       if (r.ok) {
@@ -190,7 +191,10 @@ export function createAgentesService(deps: AgentesDeps) {
 
   /** Para o tick: propostas esquecidas pelo agente (despertar recusado ou falho) são confirmadas pela reserva. */
   async function confirmarSeParado() {
-    const [velha] = (await propostas()).filter((c) => c.createdAt.getTime() <= deps.now().getTime() - cfg.reservaAposMin * 60_000);
+    const lista = await propostas();
+    // Gemini desligado: não há agente para esperar, o Core decide já (Groq pelo gateway, ou a regra).
+    if ((await getFlags(db)).llm_gemini === false) return lista.length > 0 ? confirmarPelaReserva() : null;
+    const [velha] = lista.filter((c) => c.createdAt.getTime() <= deps.now().getTime() - cfg.reservaAposMin * 60_000);
     return velha ? confirmarPelaReserva() : null;
   }
 
@@ -198,6 +202,18 @@ export function createAgentesService(deps: AgentesDeps) {
   async function aberturasUsadasHoje(): Promise<string[]> {
     return (await db.select({ t: agentOpenings.text }).from(agentOpenings).where(eq(agentOpenings.day, today()))).map((r) => r.t);
   }
+
+  /** Nome curto por regra; sobrando menos de 2 palavras, o gateway (Groq) escolhe entre as palavras do título. */
+  const nomeDoProduto = (title: string) =>
+    nomeCurtoFinal(
+      title,
+      deps.gateway
+        ? async (prompt) => {
+            const r = await deps.gateway!.complete({ agent: 'preparador', prompt });
+            return r.ok ? r.text : null;
+          }
+        : undefined,
+    );
 
   async function novaAbertura(productId: string, aba: string, evitar: string[]): Promise<string> {
     const t = sortearAbertura(deps.aberturas, { aba, usadasHoje: await aberturasUsadasHoje(), evitar, random: deps.random });
@@ -219,6 +235,11 @@ export function createAgentesService(deps: AgentesDeps) {
       await db.update(agentCandidates).set({ status: 'skipped', skipReason: 'personalizado', updatedAt: deps.now() }).where(eq(agentCandidates.id, c.id));
       return;
     }
+    const proibido = proibidoPelaMarca({ aba: c.aba, title: c.title }, cfg);
+    if (proibido) {
+      await db.update(agentCandidates).set({ status: 'skipped', skipReason: proibido, updatedAt: deps.now() }).where(eq(agentCandidates.id, c.id));
+      return;
+    }
     try {
       const p = await deps.passos.prepararProduto(c);
       if (!p) {
@@ -226,7 +247,7 @@ export function createAgentesService(deps: AgentesDeps) {
         return;
       }
       const abertura = await novaAbertura(p.productId, c.aba, []);
-      const produto = nomeCurto(c.title);
+      const produto = await nomeDoProduto(c.title);
       const l = legendas({ produto, priceCents: p.priceCents, affiliateUrl: p.affiliateUrl });
       const rd = { db, rules: deps.rules, now: deps.now };
       await saveCaption(rd, { productId: p.productId, network: 'instagram', text: l.instagram }, 'all');
@@ -307,7 +328,7 @@ export function createAgentesService(deps: AgentesDeps) {
       if (preco === null || !prod) continue;
       const abertura = await novaAbertura(r.productId, cand?.aba ?? prod.category, antes);
       await deps.passos.recheck(r.productId);
-      await deps.passos.enfileirar(r.productId, { script: montarRoteiro({ abertura, produto: nomeCurto(prod.title), priceCents: (await precoAtual(r.productId)) ?? preco }) });
+      await deps.passos.enfileirar(r.productId, { script: montarRoteiro({ abertura, produto: await nomeDoProduto(prod.title), priceCents: (await precoAtual(r.productId)) ?? preco }) });
       out.started++;
     }
     return out;

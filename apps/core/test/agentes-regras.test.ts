@@ -31,8 +31,36 @@ describe('produto personalizado', () => {
 describe('MARCA', () => {
   test('aba proibida e promessa de saúde no título', () => {
     expect(proibidoPelaMarca({ aba: 'saude', title: 'Vitamina C' }, cfg)).toBe('categoria_proibida');
-    expect(proibidoPelaMarca({ aba: 'casa', title: 'Chá que emagrece rápido' }, cfg)).toBe('palavra_proibida');
+    expect(proibidoPelaMarca({ aba: 'casa', title: 'Chá que emagrece rápido' }, cfg)).toBe('proibida:remedios_saude');
     expect(proibidoPelaMarca({ aba: 'casa', title: 'Organizador de gaveta' }, cfg)).toBeNull();
+  });
+
+  // Uma linha por item da lista de categorias proibidas (docs/marca/MARCA.md): título proibido e um parecido que passa.
+  test.each([
+    ['remedios_saude', 'Suplemento Whey Protein 900g', 'Garrafa térmica 500ml'],
+    ['remedios_saude', 'Chá termogênico para emagrecer', 'Chá de camomila 20 sachês'],
+    ['cosmetico_terapeutico', 'Sérum que acaba com a queda de cabelo', 'Escova de cabelo desembaraçadora'],
+    ['cosmetico_terapeutico', 'Creme clareia mancha em 7 dias', 'Necessaire de viagem impermeável'],
+    ['adulto', 'Vibrador recarregável sex shop', 'Cadeira de escritório adulto ergonômica'],
+    ['armas', 'Faca tática militar com bainha', 'Faca de cozinha 8 polegadas'],
+    ['armas', 'Simulacro de pistola airsoft', 'Armário organizador de sapatos'],
+    ['armas', 'Spray de pimenta defesa pessoal', 'Spray borrifador de azeite'],
+    ['fumo_alcool', 'Narguilé completo com mangueira', 'Garrafa de água 1 litro'],
+    ['fumo_alcool', 'Vape pod descartável 5000 puffs', 'Cinzeiro de cerâmica decorativo'],
+    ['fumo_alcool', 'Kit para drinks com vodka e whisky', 'Taça de vidro para sobremesa'],
+    ['apostas', 'Jogo do tigrinho portátil cassino', 'Jogo da memória infantil'],
+    ['replicas', 'Tênis réplica 1:1 primeira linha', 'Tênis de corrida masculino'],
+    ['replicas', 'Bolsa falsificada igual ao original', 'Bolsa transversal pequena'],
+  ])('%s: "%s" é barrado e "%s" passa', (id, ruim, bom) => {
+    expect(proibidoPelaMarca({ aba: 'casa', title: ruim }, cfg)).toBe(`proibida:${id}`);
+    expect(proibidoPelaMarca({ aba: 'casa', title: bom }, cfg)).toBeNull();
+  });
+
+  test('exige registro: protetor solar sem Anvisa/Inmetro no título é barrado; com o registro, passa', () => {
+    expect(proibidoPelaMarca({ aba: 'beleza', title: 'Protetor solar facial FPS 60' }, cfg)).toBe('sem_registro');
+    expect(proibidoPelaMarca({ aba: 'beleza', title: 'Protetor solar facial FPS 60 registro Anvisa' }, cfg)).toBeNull();
+    expect(proibidoPelaMarca({ aba: 'eletronicos', title: 'Carregador turbo 20W' }, cfg)).toBe('sem_registro');
+    expect(proibidoPelaMarca({ aba: 'eletronicos', title: 'Carregador turbo 20W certificado Inmetro' }, cfg)).toBeNull();
   });
 });
 

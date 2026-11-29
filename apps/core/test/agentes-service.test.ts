@@ -178,6 +178,13 @@ describe('preparo e limites', () => {
     expect(await porItem('9')).toMatchObject({ status: 'skipped', skipReason: 'personalizado', productId: null });
   });
 
+  test('categoria proibida que chegou até o preparo é pulada sem criar produto', async () => {
+    const { svc } = servico();
+    await ctx.db.insert(agentCandidates).values({ day: '2026-11-26', itemId: '8', shopId: 'z', title: 'Faca tática militar', aba: 'casa', status: 'selected' });
+    await svc.preparar();
+    expect(await porItem('8')).toMatchObject({ status: 'skipped', skipReason: 'proibida:armas', productId: null });
+  });
+
   test('aberturas não repetem no mesmo dia', async () => {
     const { svc } = await selecionados([['a', 'Organizador de gaveta'], ['b', 'Cabide giratório'], ['c', 'Prateleira de canto']], { cfg: { maxRendersSimultaneos: 5, maxPacotesPendentes: 5 } });
     await svc.preparar();
@@ -313,7 +320,28 @@ describe('"Pedir outro"', () => {
   });
 });
 
+describe('Gemini desligado (flag llm_gemini, P12b)', () => {
+  test('agentes não acordam e a decisão vai direto pelo Groq, sem esperar 3 h', async () => {
+    const gateway = { complete: async () => ({ ok: true, text: '{"manter":["1"]}', provider: 'groq', model: 'm', attempts: 1 }) };
+    const { svc } = servico({ shopee: shopeeCom({ [CAT.casa]: [oferta('1', 'a', 'Organizador de gaveta'), oferta('2', 'b', 'Cabide giratório')] }), gateway });
+    expect(await svc.despertar('pesquisador')).toEqual({ allowed: false, reason: 'llm_gemini_off' });
+    await svc.buscar();
+    expect(await svc.confirmarSeParado()).toMatchObject({ selected: 1, via: 'groq' });
+  });
+
+  test('ligada: despertar volta a valer e propostas novas esperam o agente', async () => {
+    await ctx.put('/v1/flags/llm_gemini', { enabled: true });
+    const { svc } = servico({ shopee: shopeeCom({ [CAT.casa]: [oferta('1', 'a', 'Organizador de gaveta')] }) });
+    expect((await svc.despertar('pesquisador')).allowed).toBe(true);
+    await svc.buscar();
+    expect(await svc.confirmarSeParado()).toBeNull();
+  });
+});
+
 describe('despertares dos agentes (cota do Gemini)', () => {
+  beforeEach(async () => {
+    await ctx.put('/v1/flags/llm_gemini', { enabled: true });
+  });
   test('no máximo 2 por dia por agente; reserva 4 requisições no contador do modelo', async () => {
     const { svc } = servico();
     expect(await svc.despertar('pesquisador')).toMatchObject({ allowed: true, reserved: 4 });

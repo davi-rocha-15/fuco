@@ -31,7 +31,7 @@
         "nomeShopee": "Home & Living",
         "nivel": 1,
         "status": "nao_verificado",
-        "fonte": "global_catid1 = 100636 'Home & Living' no feed; 1º id de productCatIds de 3 ofertas (luzes, copo térmico, parafusadeira). Nível 1, como o 100001 testado na P06; o filtro com este id não foi testado."
+        "fonte": "global_catid1 = 100636 'Home & Living' no feed; 1º id de productCatIds de 3 ofertas (luzes, copo térmico, parafusadeira). Nível 1, como o 100001 testado na P06; o filtro com este id não foi testado. P12b (2026-11-29): 1 chamada de diagnóstico productOfferV2(page 1, limit 50, productCatId 100636) devolveu 50 ofertas; o 'System Error' (10000) da rodada anterior não se repetiu, então foi falha intermitente da Shopee, não id ou parâmetro errado. A aba segue ativa; a busca dos agentes tolera falha por aba."
       }
     },
     {

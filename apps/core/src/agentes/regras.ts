@@ -14,7 +14,8 @@ export interface Candidato {
 export type MotivoPulo =
   | 'personalizado'
   | 'categoria_proibida'
-  | 'palavra_proibida'
+  | 'sem_registro'
+  | `proibida:${string}`
   | 'host_nao_permitido'
   | 'vendedor_no_limite';
 
@@ -33,10 +34,18 @@ const hasPhrase = (text: string, phrases: string[]): boolean => {
 /** Nome/arte sob encomenda, "personalizado", MDF com nome etc. (config.personalizado). */
 export const isPersonalizado = (title: string, cfg: AgentesConfig): boolean => hasPhrase(title, cfg.personalizado);
 
-/** MARCA.md não lista categorias; vale o que o Davi aprovou em config/agentes.json (ver docs/integrations/paperclip-agentes.md). */
-export function proibidoPelaMarca(c: { aba: string; title: string }, cfg: AgentesConfig): 'categoria_proibida' | 'palavra_proibida' | null {
+/**
+ * Categorias proibidas (docs/marca/MARCA.md, config/agentes.json): aba inteira, palavras/padrões do título por
+ * categoria (`proibida:<id>`) e itens que exigem Anvisa/Inmetro sem o registro no título (`sem_registro`).
+ * Só o título é conferido: a busca não traz a página do anúncio.
+ */
+export function proibidoPelaMarca(c: { aba: string; title: string }, cfg: AgentesConfig): MotivoPulo | null {
   if (cfg.abasProibidas.includes(c.aba)) return 'categoria_proibida';
-  if (hasPhrase(c.title, cfg.palavrasProibidas)) return 'palavra_proibida';
+  const t = norm(c.title).replace(/[^\p{L}\p{N}:+]+/gu, ' ');
+  for (const p of cfg.proibidas) {
+    if (hasPhrase(c.title, p.palavras) || p.padroes.some((r) => new RegExp(r, 'u').test(t))) return `proibida:${p.id}`;
+  }
+  if (hasPhrase(c.title, cfg.registro.exigem) && !cfg.registro.marcadores.some((m) => t.includes(norm(m)))) return 'sem_registro';
   return null;
 }
 
