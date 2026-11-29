@@ -14,8 +14,7 @@
     {
       "binding": "DB",
       "database_name": "fuco-vitrine",
-      // Placeholder: troque pelo id real depois de `wrangler d1 create fuco-vitrine` (ver docs/integrations/cloudflare.md).
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "52dbe4c2-48fb-44c6-b21a-750f4919ac50",
       "migrations_dir": "migrations"
     }
   ]
