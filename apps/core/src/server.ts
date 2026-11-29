@@ -2,6 +2,7 @@ import type { LinkRules } from '@fuco/shared';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { ZodError } from 'zod';
 import { registerAuth } from './auth.js';
+import { createApprovalService, type ApprovalService } from './approval/service.js';
 import { createBudgetController, type BudgetController, type CoreEvent } from './budget/guard.js';
 import type { Db } from './db/client.js';
 import { RuleError } from './errors.js';
@@ -10,6 +11,7 @@ import { ShopeeApiError, type ShopeeAdapter } from './integrations/shopee/index.
 import { loadLlmModels, type LlmModels } from './llm/models.js';
 import type { MediaDeps } from './extract/media.js';
 import { registerBudgetRoutes } from './routes/budget.js';
+import { registerPackageRoutes } from './routes/packages.js';
 import { registerExtractRoutes } from './routes/extract.js';
 import { registerRenderRoutes } from './routes/render.js';
 import { registerReviewRoutes } from './routes/review.js';
@@ -22,6 +24,7 @@ import { registerV1 } from './routes/v1.js';
 declare module 'fastify' {
   interface FastifyInstance {
     budget: BudgetController;
+    approval: ApprovalService;
   }
 }
 
@@ -48,6 +51,8 @@ export interface ServerDeps {
   tts?: Tts | (() => Tts | undefined) | undefined;
   /** config/revisor.json (P10). Padrão: o arquivo do repositório. */
   reviewRules?: Omit<ReviewRules, 'links'>;
+  /** Prazo do pacote de aprovação pendente (P11). Padrão 24 h. */
+  approvalTtlMs?: number;
 }
 
 /** Nada que possa ter chave ou senha vai para o log. */
@@ -102,7 +107,11 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     const tts = deps.tts;
     registerTtsRoutes(app, typeof tts === 'function' ? tts : () => tts);
     registerRenderRoutes(app, deps.db, deps.media);
-    registerReviewRoutes(app, deps.db, { ...(deps.reviewRules ?? loadReviewRules()), links: deps.linkRules }, deps.now ?? (() => new Date()));
+    const reviewRules = { ...(deps.reviewRules ?? loadReviewRules()), links: deps.linkRules };
+    registerReviewRoutes(app, deps.db, reviewRules, deps.now ?? (() => new Date()));
+    const approval = createApprovalService({ db: deps.db, rules: reviewRules, now: deps.now ?? (() => new Date()), ...(deps.approvalTtlMs !== undefined ? { ttlMs: deps.approvalTtlMs } : {}) });
+    app.decorate('approval', approval);
+    registerPackageRoutes(app, approval);
     const budget = createBudgetController({
       db: deps.db,
       now: deps.now ?? (() => new Date()),

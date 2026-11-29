@@ -77,6 +77,27 @@ const env = z.object({
   TTS_PRONUNCIA_PATH: z.string().default(DEFAULT_PRONUNCIA_PATH),
   TTS_ROTEIRO_PATH: z.string().default(DEFAULT_ROTEIRO_PATH),
   REVISOR_PATH: z.string().default(DEFAULT_REVISOR_PATH),
+  /** Aprovação pelo Telegram (P11). Sem token ou sem chat, o bot fica desligado. Nunca vão para log. */
+  TELEGRAM_BOT_TOKEN: optionalSecret,
+  /** chat_id permitido (o do Davi); vários, separados por vírgula. */
+  TELEGRAM_ADMIN_ID: z
+    .string()
+    .optional()
+    .transform((v, c) => {
+      const parts = (v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+      const ids = parts.map(Number);
+      if (ids.some((n) => !Number.isSafeInteger(n))) {
+        c.addIssue({ code: 'custom', message: 'TELEGRAM_ADMIN_ID precisa ser número (ou lista separada por vírgula)' });
+        return z.NEVER;
+      }
+      return ids;
+    }),
+  /** Prazo do pacote sem resposta, em horas (padrão 24; o plano não fixa o valor). */
+  APPROVAL_TTL_HOURS: z
+    .string()
+    .optional()
+    .transform((v) => (v === undefined || v.trim() === '' ? 24 : Number(v)))
+    .refine((n) => Number.isFinite(n) && n >= 1 && n <= 168, 'APPROVAL_TTL_HOURS entre 1 e 168'),
   PORT: z.coerce.number().int().default(8080),
   HOST: z.string().default('0.0.0.0'),
   MIGRATE_ON_START: z.enum(['true', 'false']).default('true'),

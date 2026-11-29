@@ -15,6 +15,8 @@ import { loadReviewRules } from './review/rules.js';
 import { createD1Client } from './vitrine/d1.js';
 import { startVitrineSync } from './vitrine/schedule.js';
 import { runSync } from './vitrine/sync.js';
+import { createApprovalBot } from './approval/bot.js';
+import { createTelegramClient } from './approval/telegram.js';
 
 const config = loadConfig();
 const { db, sql } = createDb(config.DATABASE_URL);
@@ -38,6 +40,7 @@ const app = buildServer({
   reviewRules: loadReviewRules(config.REVISOR_PATH),
   llmModels: loadLlmModels(config.LLM_MODELS_PATH),
   llmDailyRequests: config.LLM_DAILY_REQUESTS,
+  approvalTtlMs: config.APPROVAL_TTL_HOURS * 3_600_000,
 });
 
 const ttsLog = (e: TtsLogEvent) => (e.type === 'tts.synthesized' ? app.log.info({ tts: e }, e.type) : app.log.warn({ tts: e }, e.type));
@@ -80,12 +83,33 @@ if (config.CLOUDFLARE_ACCOUNT_ID && config.VITRINE_D1_DATABASE_ID && config.VITR
   app.log.warn('CLOUDFLARE_ACCOUNT_ID / VITRINE_D1_DATABASE_ID / VITRINE_D1_API_TOKEN vazias: sincronização com a vitrine desligada');
 }
 
+// Aprovação pelo Telegram (P11): long polling, só saída. Sem token e chat, fica desligada.
+let approvalBot: { stop(): Promise<void> } | undefined;
+if (config.TELEGRAM_BOT_TOKEN && config.TELEGRAM_ADMIN_ID.length > 0) {
+  const bot = createApprovalBot({
+    db,
+    approval: app.approval,
+    tg: createTelegramClient({ token: config.TELEGRAM_BOT_TOKEN }),
+    rules: { ...loadReviewRules(config.REVISOR_PATH), links: linkRules },
+    allowedChatIds: config.TELEGRAM_ADMIN_ID,
+    mediaRoot: config.MEDIA_ROOT,
+    now: () => new Date(),
+    log: (level, obj, msg) => app.log[level]({ approval: obj }, msg),
+  });
+  app.addHook('onReady', async () => {
+    approvalBot = bot.start();
+  });
+  app.log.info({ chats: config.TELEGRAM_ADMIN_ID.length }, 'aprovação pelo Telegram ligada (long polling)');
+} else {
+  app.log.warn('TELEGRAM_BOT_TOKEN/TELEGRAM_ADMIN_ID vazias: aprovação pelo Telegram desligada');
+}
+
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   process.on(sig, () => {
     app.log.info({ sig }, 'encerrando');
     vitrineSync?.stop();
-    void app
-      .close()
+    void (approvalBot?.stop() ?? Promise.resolve())
+      .then(() => app.close())
       .then(() => sql.end())
       .then(() => process.exit(0));
   });

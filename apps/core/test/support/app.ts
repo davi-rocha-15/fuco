@@ -29,7 +29,7 @@ export interface TestCtx {
   db: Db;
   logs: string[];
   events: CoreEvent[];
-  clock: { set(d: Date): void };
+  clock: { set(d: Date): void; now(): Date };
   controller: BudgetController;
   KEY: { admin: string; renderWorker: string } & Record<Platform, string>;
   get(url: string, key?: string | null): Promise<Res>;
@@ -95,6 +95,7 @@ export async function setupTestApp(extra: Pick<ServerDeps, 'shopee' | 'categoria
       set(d) {
         now = d;
       },
+      now: () => now,
     },
     controller: app.budget,
     KEY,

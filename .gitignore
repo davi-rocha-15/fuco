@@ -17,3 +17,7 @@ paperclip/.gemini/*
 # Vitrine (Worker): saída do build e estado local do wrangler
 apps/vitrine/src/generated/
 apps/vitrine/.wrangler/
+
+# Python: caches de bytecode nunca versionados
+__pycache__/
+*.pyc
