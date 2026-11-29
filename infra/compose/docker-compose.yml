@@ -14,6 +14,9 @@ name: fuco
 
 x-base: &base
   restart: unless-stopped
+  # P13a: tini como PID 1 recolhe processos órfãos. Sem ele, o node do render-worker (PID 1)
+  # acumulava zumbis de chrome-headless do Remotion (36 em 2 dias).
+  init: true
   networks: [fuco]
   logging:
     driver: json-file
@@ -96,8 +99,8 @@ services:
       timeout: 3s
       retries: 6
       start_period: 10s
-    mem_limit: 512m
-    memswap_limit: 512m
+    mem_limit: 384m
+    memswap_limit: 384m
 
   n8n:
     <<: *base
@@ -219,8 +222,8 @@ services:
       timeout: 5s
       retries: 10
       start_period: 40s
-    mem_limit: 768m
-    memswap_limit: 768m
+    mem_limit: 512m
+    memswap_limit: 512m
 
   tts:
     <<: *base
@@ -274,11 +277,12 @@ services:
       timeout: 5s
       retries: 6
       start_period: 10s
-    # Remotion "hello world" mediu 1,4 GB na P01; o V2 real foi medido na P09 (docs/medicoes.md).
+    # Remotion "hello world" mediu 1,4 GB na P01; o V2 real: 0,93 GiB (P09) e pico de 1,12 GiB em 2 dias
+    # de rodada real com 3 renders em paralelo (P13a). 2g = ~1,8x o pico.
     depends_on:
       core: { condition: service_healthy }
-    mem_limit: 3g
-    memswap_limit: 3g
+    mem_limit: 2g
+    memswap_limit: 2g
 
 networks:
   fuco:
