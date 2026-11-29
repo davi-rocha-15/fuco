@@ -32,6 +32,13 @@ describe('regra dos 60 minutos', () => {
     expect(text).not.toContain('R$ 79,90');
   });
 
+  it('tags das lojas no cartão não saem coladas no texto', async () => {
+    seed(app.db, [{ slug: 'duas', offers: [{ platform: 'ml', minAgo: 5 }, { platform: 'shopee', minAgo: 5 }] }]);
+    const { text } = await app.get('/');
+    expect(text).not.toContain('LivreShopee');
+    expect(text).toMatch(/Mercado Livre<\/span> <span[^>]*>Shopee/);
+  });
+
   it('exatamente 60 min ainda vale; só a oferta velha perde o botão quando há duas plataformas', async () => {
     seed(app.db, [{ slug: 'm', offers: [{ platform: 'shopee', minAgo: 60 }, { platform: 'ml', minAgo: 90 }] }]);
     const { text } = await app.get('/p/m');

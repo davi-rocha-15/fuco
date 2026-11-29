@@ -1,12 +1,16 @@
 // Deploy da vitrine em workers.dev (P16b). Lê CLOUDFLARE_API_TOKEN e CLOUDFLARE_ACCOUNT_ID do .env da raiz do repo
 // (ou do ambiente) e NUNCA imprime os valores. Passos: cria o D1 se wrangler.jsonc ainda tem o id de mentira,
 // grava o database_id (não é segredo), aplica as migrações no remoto, builda com {{DATA}} = hoje e faz o deploy.
-// Uso: node scripts/deploy.mjs [--import-exemplo]   (importa data/amostras.exemplo.json só se pedir; produção real vem da sincronização)
+// Uso: node scripts/deploy.mjs   (nunca importa exemplo: produção só recebe dado real, vindo da sincronização do Core)
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+if (process.argv.includes('--import-exemplo')) {
+  console.error('recusado: dado de exemplo nunca vai para produção. A vitrine real é alimentada só pela sincronização do Core.');
+  process.exit(2);
+}
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const repo = join(root, '..', '..');
 const PLACEHOLDER = '00000000-0000-0000-0000-000000000000';
@@ -52,11 +56,6 @@ if (cfg.includes(PLACEHOLDER)) {
 }
 console.log('aplicando migrações no D1 remoto…');
 console.log(wrangler(['d1', 'migrations', 'apply', 'fuco-vitrine', '--remote']).trim().split('\n').slice(-6).join('\n'));
-if (process.argv.includes('--import-exemplo')) {
-  const r = spawnSync('node', ['scripts/import-products.mjs', 'data/amostras.exemplo.json', '--remote'], { cwd: root, env, encoding: 'utf8' });
-  if (r.status !== 0) { console.error(scrub(r.stderr || r.stdout)); process.exit(1); }
-  console.log('amostras importadas no remoto');
-}
 const date = new Date().toISOString();
 console.log(`build com {{DATA}} = ${new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' }).format(new Date(date))}`);
 const b = spawnSync('node', ['scripts/build.mjs'], { cwd: root, env: { ...env, BUILD_DATE: date }, encoding: 'utf8' });

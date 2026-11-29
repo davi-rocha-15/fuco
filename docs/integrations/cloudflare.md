@@ -37,7 +37,7 @@ CLOUDFLARE_ACCOUNT_ID=...      # painel → Workers & Pages (barra lateral)
 ```
 Depois, um comando (lê só essas duas variáveis, nunca as imprime):
 ```bash
-pnpm --filter @fuco/vitrine deploy          # + --import-exemplo se quiser as amostras no ar
+pnpm --filter @fuco/vitrine run deploy   # nunca importa exemplo (recusa --import-exemplo); produção só recebe dado real do Core
 ```
 O `scripts/deploy.mjs` faz, em ordem: `wrangler d1 create fuco-vitrine` (se o `wrangler.jsonc` ainda tem o id de mentira) e grava o `database_id` real no `wrangler.jsonc` (não é segredo, vai no git); `wrangler d1 migrations apply fuco-vitrine --remote`; build com `{{DATA}}` das políticas = data do deploy; `wrangler deploy`; imprime a URL `https://fuco-vitrine.<subdominio>.workers.dev`. `CI=true` evita perguntas (a doc diz que a confirmação das migrações é pulada em CI).
 ⚠️ A doc da Cloudflare não diz se o `wrangler deploy` cria o subdomínio `workers.dev` da conta quando ele ainda não existe; se o deploy reclamar, registre-o no painel (Workers & Pages → *Your subdomain*) e rode de novo.

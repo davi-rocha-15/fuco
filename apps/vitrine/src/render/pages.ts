@@ -11,6 +11,9 @@ const PLATFORM: Record<Platform, { name: string; button: string }> = {
   ml: { name: 'Mercado Livre', button: 'Ver no Mercado Livre' },
 };
 
+/** Tags das lojas separadas por espaço: sem ele o texto sai colado ("Mercado LivreShopee") em leitor de tela e texto puro. */
+const offerTags = (offers: { platform: Platform }[]): Raw => raw(offers.map((o) => tag('', PLATFORM[o.platform].name).toString()).join(' '));
+
 export type Ctx = { origin: string; now: Date };
 
 /** Selo DE/POR da marca. DE só quando DE > POR; sem DE confiável, só o POR. */
@@ -41,7 +44,7 @@ function card(p: Product, i: number, now: Date): Raw {
   return html`<li><article class="fc-card">
     <span class="fc-card-num"><span class="sr">Número </span>${p.number}</span>
     <div class="fc-card-foto">${foto(p, { eager: i === 0 })}</div>
-    <div class="fc-card-tags">${p.offers.map((o) => tag('', PLATFORM[o.platform].name))}</div>
+    <div class="fc-card-tags">${offerTags(p.offers)}</div>
     <h2 class="fc-card-titulo"><a href="/p/${p.slug}">${p.title}</a></h2>
     ${best ? html`${selo(best)}<p class="fc-card-hora">${conferido(best)}</p>` : html`<p class="conferindo">Conferindo preço</p>`}
   </article></li>`;
@@ -89,7 +92,7 @@ export function productPage(c: Ctx, p: Product): string {
     <article class="produto">
       <div class="produto-foto">${foto(p, { eager: true })}</div>
       <div class="produto-info">
-        <div class="produto-tags"><span class="num"><span class="sr">Número </span>${p.number}</span>${p.offers.map((o) => tag('', PLATFORM[o.platform].name))}</div>
+        <div class="produto-tags"><span class="num"><span class="sr">Número </span>${p.number}</span>${offerTags(p.offers)}</div>
         <h1>${p.title}</h1>
         ${p.blurb ? html`<p class="blurb">${p.blurb}</p>${p.blurbAi ? html`<p>${IA}</p>` : ''}` : ''}
         ${p.offers.map((o) => oferta(o, c.now))}
