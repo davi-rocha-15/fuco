@@ -23,7 +23,7 @@ beforeEach(async () => {
   ctx.clock.set(NOW);
 });
 
-const baseCfg = loadAgentesConfig();
+const baseCfg = { ...loadAgentesConfig(), pausaEntreAbasMs: 0, llmEspacoMs: 0 };
 const categorias = loadCategorias();
 const oferta = (itemId: string, shopId: string, title: string, over: Partial<Offer> = {}): Offer => ({
   itemId, shopId, title, priceCents: 1099, originalPriceCents: null, discountPercent: null,

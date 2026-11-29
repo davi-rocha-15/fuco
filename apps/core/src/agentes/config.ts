@@ -18,6 +18,8 @@ const schema = z.object({
   reserva: z.object({ provedor: z.literal('groq'), modelo: z.string().min(1) }),
   /** Intervalo mínimo entre chamadas ao mesmo provedor (Groq: 8K tokens/min). */
   llmEspacoMs: z.number().int().min(0).default(0),
+  /** Pausa entre as consultas de cada aba na busca (a Shopee devolve "System Error" 10000 em rajada). */
+  pausaEntreAbasMs: z.number().int().min(0).default(0),
   llmMaxRetries: z.number().int().min(0).max(2),
   /** Propostas sem confirmação do agente por mais que isso: o Core decide (gateway; Groq de reserva; senão a regra). */
   reservaAposMin: z.number().int().min(1),

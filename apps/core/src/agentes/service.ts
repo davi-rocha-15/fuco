@@ -88,7 +88,10 @@ export function createAgentesService(deps: AgentesDeps) {
     const preco = new Map<string, number>();
     let falhas = 0;
     let ultimoErro: unknown;
+    let primeira = true;
     for (const aba of abas) {
+      if (!primeira && cfg.pausaEntreAbasMs > 0) await new Promise((r) => setTimeout(r, cfg.pausaEntreAbasMs));
+      primeira = false;
       let ofertas: Offer[];
       try {
         ofertas = await deps.shopee.searchOffers({ productCatId: aba.shopee.productCatId!, sortBy: 'sales', limit: cfg.candidatosPorAba });
