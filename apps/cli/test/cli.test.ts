@@ -274,3 +274,20 @@ describe('P10b: fuco midia limpar', () => {
     expect((await cli(['midia', 'limpar'], f.fetch)).code).toBe(2);
   });
 });
+
+describe('fuco pedidos', () => {
+  test('lista os pedidos de novo criativo ("Pedir outro"); padrão só abertos', async () => {
+    const body = { requests: [{ id: ID, productId: ID, productTitle: 'Spray', sourcePackageId: ID, sourceVersion: 2, status: 'open', createdAt: '2026-11-27T15:00:00.000Z' }] };
+    const f = fakeFetch({ 'GET /v1/creative-requests': { status: 200, body } });
+    const r = await cli(['pedidos'], f.fetch);
+    expect(r.code).toBe(0);
+    expect(r.json).toEqual(body);
+    expect(f.calls[0]!.url).toBe('/v1/creative-requests');
+  });
+
+  test('--status all repassa o filtro', async () => {
+    const f = fakeFetch({ 'GET /v1/creative-requests': { status: 200, body: { requests: [] } } });
+    await cli(['pedidos', '--status', 'all'], f.fetch);
+    expect(f.calls[0]!.url).toBe('/v1/creative-requests?status=all');
+  });
+});

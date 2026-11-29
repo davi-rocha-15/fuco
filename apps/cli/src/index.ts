@@ -39,6 +39,7 @@ const USAGE = `uso:
   fuco estorno lancar --plataforma <p> --mes AAAA-MM --valor "R$ 12,34" [--origem manual|api] [--id-externo <id>]   (receita/estorno: só admin)
   fuco video <produtoId> [--roteiro <texto> | --roteiro-arquivo <arq>] [--gancho <g>] [--beneficio <b>]…  (máx. 3)
   fuco video ver <jobId>
+  fuco pedidos [--status open|done|cancelled|all]     (pedidos de novo criativo, do "Pedir outro"; padrão: abertos)
   fuco midia limpar [--dry-run]     (só admin: fica o último render e prévia por produto; apaga órfãos)
   fuco llm cota | autorizar --agente <a> --modelo <m> | registrar --agente <a> --modelo <m> --qtd <n> [--status 503]
 ambiente: FUCO_URL, FUCO_KEY (opcional: FUCO_LINK_RULES)`;
@@ -257,6 +258,11 @@ async function llm(api: Api, sub: string | undefined, args: string[]): Promise<u
 }
 
 /** Vídeo 2 (P09): enfileira no Core; o render-worker faz TTS + render, um por vez. */
+async function pedidos(api: Api, args: string[]): Promise<unknown> {
+  const { values } = parseArgs({ args, options: { status: { type: 'string' } } });
+  return api.call('GET', `/v1/creative-requests${values.status === undefined ? '' : `?status=${encodeURIComponent(values.status)}`}`);
+}
+
 async function video(api: Api, sub: string | undefined, args: string[]): Promise<unknown> {
   if (sub === 'ver') {
     const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
@@ -295,7 +301,7 @@ async function midia(api: Api, sub: string | undefined, args: string[]): Promise
   return api.call('POST', '/v1/media/cleanup', { dryRun: values['dry-run'] === true });
 }
 
-const COMMANDS = ['produto', 'link', 'preco', 'orcamento', 'flags', 'receita', 'estorno', 'llm', 'video', 'midia'];
+const COMMANDS = ['produto', 'link', 'preco', 'orcamento', 'flags', 'receita', 'estorno', 'llm', 'video', 'midia', 'pedidos'];
 
 export async function run(argv: string[], deps: CliDeps): Promise<number> {
   const print = (o: unknown) => deps.stdout(`${JSON.stringify(o, null, 2)}\n`);
@@ -327,8 +333,10 @@ export async function run(argv: string[], deps: CliDeps): Promise<number> {
                   ? await lancamento(api, cmd, sub, rest)
                   : cmd === 'video'
                     ? await video(api, sub, rest)
-                    : cmd === 'midia'
-                      ? await midia(api, sub, rest)
+                    : cmd === 'pedidos'
+                      ? await pedidos(api, sub === undefined ? [] : [sub, ...rest])
+                      : cmd === 'midia'
+                        ? await midia(api, sub, rest)
                       : await llm(api, sub, rest);
     print(out);
     return 0;
