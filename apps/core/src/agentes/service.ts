@@ -7,7 +7,7 @@
 // Estados do candidato: proposed → selected → preparing → packaged (skipped/failed saem).
 // Limites (config/agentes.json): produtos novos por dia, produtos por vendedor por dia, 1 render por vez,
 // pacotes pendentes no Telegram, despertares por agente. Nenhum gasta reais.
-import { and, asc, count, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { agentCandidates, agentOpenings, agentWakes, approvalPackages, creativeRequests, listings, products, renderJobs } from '../db/schema.js';
 import { RuleError } from '../errors.js';
@@ -280,7 +280,7 @@ export function createAgentesService(deps: AgentesDeps) {
     const out = { packaged: 0, started: 0, failed: 0, autoApproved: 0 };
     // a) renders prontos → recheck → Revisor → pacote (e aprovação automática, se ligada e elegível)
     for (const c of await db.select().from(agentCandidates).where(eq(agentCandidates.status, 'preparing')).orderBy(asc(agentCandidates.createdAt))) {
-      const [job] = await db.select({ status: renderJobs.status }).from(renderJobs).where(eq(renderJobs.productId, c.productId!)).orderBy(sql`${renderJobs.createdAt} desc`).limit(1);
+      const [job] = await db.select({ status: renderJobs.status }).from(renderJobs).where(and(eq(renderJobs.productId, c.productId!), eq(renderJobs.kind, 'v2'))).orderBy(sql`${renderJobs.createdAt} desc`).limit(1);
       if (job?.status === 'failed') {
         await db.update(agentCandidates).set({ status: 'failed', skipReason: 'render_falhou', updatedAt: deps.now() }).where(eq(agentCandidates.id, c.id));
         out.failed++;
@@ -316,10 +316,10 @@ export function createAgentesService(deps: AgentesDeps) {
   async function processarPedidos() {
     const out = { started: 0, packaged: 0 };
     for (const r of await deps.approval.listRequests('open')) {
-      const [open] = await db.select({ n: count() }).from(renderJobs).where(and(eq(renderJobs.productId, r.productId), inArray(renderJobs.status, ['queued', 'running'])));
+      const [open] = await db.select({ n: count() }).from(renderJobs).where(and(eq(renderJobs.productId, r.productId), eq(renderJobs.kind, 'v2'), inArray(renderJobs.status, ['queued', 'running'])));
       if (Number(open!.n) > 0) continue; // já está renderizando o novo criativo
       const [latest] = await db.select().from(approvalPackages).where(eq(approvalPackages.productId, r.productId)).orderBy(sql`${approvalPackages.version} desc`).limit(1);
-      const [lastJob] = await db.select({ status: renderJobs.status, finishedAt: renderJobs.finishedAt }).from(renderJobs).where(eq(renderJobs.productId, r.productId)).orderBy(sql`${renderJobs.createdAt} desc`).limit(1);
+      const [lastJob] = await db.select({ status: renderJobs.status, finishedAt: renderJobs.finishedAt }).from(renderJobs).where(and(eq(renderJobs.productId, r.productId), eq(renderJobs.kind, 'v2'))).orderBy(sql`${renderJobs.createdAt} desc`).limit(1);
       const [src] = await db.select({ at: approvalPackages.decidedAt }).from(approvalPackages).where(eq(approvalPackages.id, r.sourcePackageId));
       const novoRenderPronto = lastJob?.status === 'done' && lastJob.finishedAt !== null && src?.at != null && lastJob.finishedAt > src.at;
       if (novoRenderPronto && latest && latest.version === r.sourceVersion) {
@@ -386,24 +386,31 @@ export function createAgentesService(deps: AgentesDeps) {
       .innerJoin(products, eq(products.id, approvalPackages.productId))
       .where(and(eq(approvalPackages.autoApproved, true), eq(approvalPackages.status, 'approved'), isNull(approvalPackages.autoNotifiedAt)))
       .orderBy(asc(approvalPackages.decidedAt));
+    // P15b: os aprovados por mim (Telegram ou Painel) nas últimas 24 h também vêm, com Reprovar (rp:).
+    const manuais = await db
+      .select({ id: approvalPackages.id, title: products.title, n: products.vitrineNumber })
+      .from(approvalPackages)
+      .innerJoin(products, eq(products.id, approvalPackages.productId))
+      .where(and(eq(approvalPackages.autoApproved, false), eq(approvalPackages.status, 'approved'), inArray(approvalPackages.decidedVia, ['telegram', 'api']), gt(approvalPackages.decidedAt, new Date(deps.now().getTime() - 86_400_000))))
+      .orderBy(asc(approvalPackages.decidedAt));
     let agenda: string | null = null;
     try {
       agenda = (await deps.agendaAmanha?.()) ?? null;
     } catch (e) {
       deps.log({ type: 'agentes.resumo_agenda_falhou', err: e instanceof Error ? e.message : String(e) });
     }
-    if (rows.length === 0) {
+    if (rows.length === 0 && manuais.length === 0) {
       if (agenda) await deps.notify(agenda);
       return { sent: 0 };
     }
     const text = [
-      `🤖 Aprovados automaticamente hoje (${rows.length}):`,
-      ...rows.map((r) => `• #${r.n} ${r.title.slice(0, 70)}`),
-      '',
-      'Se algum não deveria ter entrado, toque em Reprovar: ele sai da vitrine na próxima sincronização.',
+      ...(rows.length > 0 ? [`🤖 Aprovados automaticamente hoje (${rows.length}):`, ...rows.map((r) => `• #${r.n} ${r.title.slice(0, 70)}`), ''] : []),
+      ...(manuais.length > 0 ? [`👤 Aprovados por você nas últimas 24 h (${manuais.length}):`, ...manuais.map((r) => `• #${r.n} ${r.title.slice(0, 70)}`), ''] : []),
+      'Se algum não deveria ter entrado, toque em Reprovar (ou mande /reprovar <nº>): ele sai da vitrine na próxima sincronização.',
       ...(agenda ? ['', agenda] : []),
     ].join('\n');
-    await deps.notify(text, rows.map((r) => [{ text: `❌ Reprovar #${r.n}`, data: `au:${r.id}:r` }]));
+    await deps.notify(text, [...rows.map((r) => [{ text: `❌ Reprovar #${r.n}`, data: `au:${r.id}:r` }]), ...manuais.map((r) => [{ text: `❌ Reprovar #${r.n}`, data: `rp:${r.id}` }])]);
+    if (rows.length === 0) return { sent: 0 };
     await db.update(approvalPackages).set({ autoNotifiedAt: deps.now() }).where(inArray(approvalPackages.id, rows.map((r) => r.id)));
     return { sent: rows.length };
   }

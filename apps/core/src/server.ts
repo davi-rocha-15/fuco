@@ -28,11 +28,12 @@ import { registerShopeeRoutes } from './routes/shopee.js';
 import { registerTtsRoutes } from './routes/tts.js';
 import type { Tts } from './tts/index.js';
 import { registerV1 } from './routes/v1.js';
-import { loadAgendaConfig, proximoDia, type AgendaConfig, type Channel } from './agenda/config.js';
+import { loadAgendaConfig, loadStoriesConfig, proximoDia, type AgendaConfig, type Channel, type StoriesConfig } from './agenda/config.js';
 import { createAgendaService, dryRunPublisher, type AgendaService, type Publisher } from './agenda/service.js';
 import type { EvolutionClient } from './channels/evolution.js';
 import { createWhatsappPublisher, loadWhatsappConfig, type WhatsappConfig, type WhatsappService } from './channels/whatsapp.js';
-import { canaisCallback, createInstagramPrimeiro, registerCanaisRoutes, type InstagramPrimeiro } from './routes/canais.js';
+import { canaisCallback, createInstagramPrimeiro, createStoryPrimeiro, registerCanaisRoutes, type InstagramPrimeiro, type StoryPrimeiro } from './routes/canais.js';
+import { enqueueStory } from './render/jobs.js';
 import type { MetaIgClient } from './channels/meta-ig.js';
 import { createInstagramPublisher, loadInstagramConfig, type InstagramConfig, type InstagramService } from './channels/instagram.js';
 import { registerAgendaRoutes } from './routes/agenda.js';
@@ -50,6 +51,8 @@ declare module 'fastify' {
     instagram: InstagramService;
     /** P15: prévia e publicação do 1º Reel (aprovação no Telegram). */
     instagramPrimeiro: InstagramPrimeiro;
+    /** P15b: prévia e publicação do 1º story (aprovação no Telegram). */
+    storyPrimeiro: StoryPrimeiro;
   }
 }
 
@@ -88,6 +91,8 @@ export interface ServerDeps {
   agentesNotify?: (() => ((text: string, buttons?: { text: string; data: string }[][]) => Promise<void>) | undefined) | undefined;
   /** config/agenda.json já lido (P13). */
   agendaCfg?: AgendaConfig | undefined;
+  /** P15b: config/stories.json (horários já entram pela agenda; aqui a antecedência do render). */
+  storiesCfg?: StoriesConfig | undefined;
   /** Publicadores por canal (P13). Padrão: todos dry-run. P14/P15 trocam pelo real. */
   agendaPublishers?: Partial<Record<Channel, Publisher>> | undefined;
   /** WhatsApp (P14): cliente da Evolution e JIDs dos grupos. Sem cliente, o canal fica em dry-run. */
@@ -151,7 +156,8 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     registerExtractRoutes(app, deps.db, deps.shopee, categorias, deps.media);
     const tts = deps.tts;
     registerTtsRoutes(app, typeof tts === 'function' ? tts : () => tts);
-    registerRenderRoutes(app, deps.db, deps.media);
+    let storyPrevia: ((jobId: string) => Promise<void>) | undefined;
+    registerRenderRoutes(app, deps.db, deps.media, () => storyPrevia, deps.now);
     const reviewRules = { ...(deps.reviewRules ?? loadReviewRules()), links: deps.linkRules };
     registerReviewRoutes(app, deps.db, reviewRules, deps.now ?? (() => new Date()));
     const now = deps.now ?? (() => new Date());
@@ -208,9 +214,12 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
       publishers: {
         ...(Object.fromEntries(CHANNELS.map((c) => [c, dryRunPublisher()])) as Record<Channel, Publisher>),
         ...(deps.evolution ? { whatsapp: whatsapp.publisher } : {}),
-        ...(deps.instagram ? { instagram_reels: instagram.publisher } : {}),
+        ...(deps.instagram ? { instagram_reels: instagram.publisher, instagram_stories: instagram.storiesPublisher } : {}),
         ...deps.agendaPublishers,
       },
+      // P15b: o story é renderizado perto do horário (config/stories.json), com o preço conferido há ≤ 60 min.
+      ...(mediaDeps ? { enqueueStory: (productId: string, scheduleItemId: string | null) => enqueueStory({ db, root: mediaDeps.root, rules: mediaDeps.rules, now }, { productId, scheduleItemId }) } : {}),
+      storyRenderAntecedenciaMin: (deps.storiesCfg ?? loadStoriesConfig()).renderAntecedenciaMin,
       notify: notifyTg,
       log: (o) => app.log.info({ agenda: o }, String(o.type)),
     });
@@ -233,8 +242,11 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     };
     const primeiro = createInstagramPrimeiro(canais);
     app.decorate('instagramPrimeiro', primeiro);
-    app.decorate('canaisCallback', canaisCallback(canais, primeiro));
-    registerCanaisRoutes(app, canais, primeiro);
+    const story = createStoryPrimeiro(canais);
+    app.decorate('storyPrimeiro', story);
+    storyPrevia = (jobId) => story.pronta(jobId);
+    app.decorate('canaisCallback', canaisCallback(canais, primeiro, story));
+    registerCanaisRoutes(app, canais, primeiro, story);
     const approval = createApprovalService({
       db,
       rules: reviewRules,

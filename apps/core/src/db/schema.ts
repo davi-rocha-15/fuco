@@ -30,9 +30,10 @@ export const MEDIA_KINDS = ['photo', 'audio', 'video', 'thumbnail', 'preview'] a
 /** De onde veio o arquivo de mídia (P07). `shopee_api` = imageUrl devolvida pela API de afiliados. `tts` = narração (P08). `render` = vídeo do Remotion (P09). */
 export const MEDIA_ORIGINS = ['shopee_api', 'generated', 'tts', 'render'] as const;
 /** Fila de render (P09). Um job `running` por vez (índice único parcial). */
-export const RENDER_JOB_KINDS = ['v2'] as const;
+/** P15b: `story` = Story de oferta (StoryOferta, sem voz), renderizado perto do horário do story. */
+export const RENDER_JOB_KINDS = ['v2', 'story'] as const;
 export const RENDER_JOB_STATUSES = ['queued', 'running', 'done', 'failed'] as const;
-export const CREATIVE_KINDS = ['photo', 'v1', 'v2', 'v3'] as const;
+export const CREATIVE_KINDS = ['photo', 'v1', 'v2', 'v3', 'story'] as const;
 export const CREATIVE_STATUSES = ['pending', 'rendering', 'ready', 'failed', 'discarded'] as const;
 /** P11: pending → approved | rejected | expired | regenerate ("Pedir outro"). Estado final não muda mais. */
 export const APPROVAL_STATUSES = ['pending', 'approved', 'rejected', 'expired', 'regenerate'] as const;
@@ -57,6 +58,8 @@ export const FLAG_KEYS = [
   'whatsapp_grupo_real',
   /** P15: o 1º Reel foi aprovado no Telegram e publicado. Antes disso, canal_instagram_reels não liga. Só liga pelo botão. */
   'instagram_1o_reel',
+  /** P15b: o 1º story foi aprovado no Telegram (prévia em vídeo) e publicado. Antes disso, canal_instagram_stories não liga. */
+  'instagram_1o_story',
 ] as const;
 /** O que pode gastar reais (P05). `llm_paid` = LLM fora do plano gratuito. */
 export const SPEND_FEATURES = ['v1', 'v3', 'openseo', 'llm_paid'] as const;

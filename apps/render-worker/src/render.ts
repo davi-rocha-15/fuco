@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bundle, type WebpackOverrideFn } from '@remotion/bundler';
 import { ensureBrowser, makeCancelSignal, renderMedia, renderStill, selectComposition } from '@remotion/renderer';
-import { COMPOSITION_ID, parseVideo2Props, type Video2Input } from '@fuco/video2';
+import { COMPOSITION_ID, parseStoryProps, parseVideo2Props, STORY_COMPOSITION_ID, type StoryInput, type Video2Input } from '@fuco/video2';
 import { serveAssets } from './assets.js';
 import { makePreview } from './preview.js';
 import type { RenderResult } from './core-client.js';
@@ -23,9 +23,23 @@ export interface RenderInput {
   audioAbs: string;
 }
 
+/** P15b: Story de oferta. Só a foto; sem áudio de voz. */
+export interface StoryRenderInput {
+  productId: string;
+  props: Omit<StoryInput, 'imageSrc'>;
+  imageAbs: string;
+}
+
 export interface Renderer {
   render(input: RenderInput): Promise<RenderResult>;
+  renderStory(input: StoryRenderInput): Promise<RenderResult>;
 }
+
+/**
+ * Story (doc da Meta, IG User Media, "Story Video Specifications", conferida em 2026-12-01): MP4, H.264, 4:2:0,
+ * 23–60 fps, AAC ≤ 48 kHz e 128 kbps, 3–60 s, ≤ 100 MB. A doc não exige áudio; a trilha AAC muda segue o formato.
+ */
+export const STORY_AUDIO = { enforceAudioTrack: true, audioCodec: 'aac', audioBitrate: '128k', sampleRate: 48_000 } as const;
 
 export interface RemotionRenderer extends Renderer {
   still(input: Omit<RenderInput, 'productId'> & { frame: number; output: string }): Promise<void>;
@@ -109,61 +123,76 @@ export function createRenderer(opts: RendererOptions): RemotionRenderer {
     }
   }
 
+  type WithProps = <T>(fn: (inputProps: Record<string, unknown>) => Promise<T>) => Promise<T>;
+
+  /** Render de uma composição → MP4 em produtos/<id>/video/<sha256>.mp4 + prévia 720p. */
+  async function renderComp(productId: string, withProps: WithProps, compositionId: string, extra: Partial<typeof STORY_AUDIO>): Promise<RenderResult> {
+    if (!UUID.test(productId)) throw new RangeError('productId inválido');
+    const url = await serveUrl();
+    const dir = join(opts.root, 'produtos', productId, 'video');
+    await mkdir(dir, { recursive: true });
+    const tmp = join(dir, `.tmp-${randomBytes(6).toString('hex')}.mp4`);
+    const { cancelSignal, cancel } = makeCancelSignal();
+    const timer = setTimeout(cancel, opts.timeoutMs ?? 300_000);
+    const t0 = Date.now();
+    try {
+      const composition = await withProps(async (inputProps) => {
+        const composition = await selectComposition({ serveUrl: url, id: compositionId, inputProps, logLevel: 'warn' });
+        await renderMedia({
+          composition,
+          serveUrl: url,
+          codec: 'h264',
+          outputLocation: tmp,
+          inputProps,
+          concurrency: opts.concurrency ?? 3,
+          x264Preset: opts.x264Preset ?? 'veryfast',
+          cancelSignal,
+          logLevel: 'warn',
+          ...extra,
+        });
+        return composition;
+      });
+      const renderMs = Date.now() - t0;
+      const sha256 = await sha256File(tmp);
+      const path = `produtos/${productId}/video/${sha256}.mp4`;
+      const abs = join(opts.root, path);
+      if (await exists(abs)) await rm(tmp, { force: true });
+      else await rename(tmp, abs);
+      const { size } = await stat(abs);
+      const durationMs = Math.round((composition.durationInFrames * 1000) / composition.fps);
+      const pv = await makePreview({ root: opts.root, productId, srcAbs: abs, durationMs });
+      const preview = { path: pv.path, sha256: pv.sha256, sizeBytes: pv.sizeBytes };
+      log({ type: 'render.done', composition: compositionId, productId, renderMs, durationMs, sizeBytes: size, previewBytes: pv.sizeBytes, previewMs: pv.transcodeMs, previewAttempts: pv.attempts });
+      return { path, sha256, sizeBytes: size, durationMs, renderMs, preview };
+    } catch (err) {
+      await rm(tmp, { force: true });
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   return {
     bundleDir: serveUrl,
 
-    async render(input) {
-      if (!UUID.test(input.productId)) throw new RangeError('productId inválido');
-      const url = await serveUrl();
-      const dir = join(opts.root, 'produtos', input.productId, 'video');
-      await mkdir(dir, { recursive: true });
-      const tmp = join(dir, `.tmp-${randomBytes(6).toString('hex')}.mp4`);
-      const { cancelSignal, cancel } = makeCancelSignal();
-      const timer = setTimeout(cancel, opts.timeoutMs ?? 300_000);
-      const t0 = Date.now();
-      try {
-        const composition = await withAssets(input, async (inputProps) => {
-          const composition = await selectComposition({ serveUrl: url, id: COMPOSITION_ID, inputProps, logLevel: 'warn' });
-          await renderMedia({
-            composition,
-            serveUrl: url,
-            codec: 'h264',
-            outputLocation: tmp,
-            inputProps,
-            concurrency: opts.concurrency ?? 3,
-            x264Preset: opts.x264Preset ?? 'veryfast',
-            cancelSignal,
-            logLevel: 'warn',
-          });
-          return composition;
-        });
-        const renderMs = Date.now() - t0;
-        const sha256 = await sha256File(tmp);
-        const path = `produtos/${input.productId}/video/${sha256}.mp4`;
-        const abs = join(opts.root, path);
-        if (await exists(abs)) await rm(tmp, { force: true });
-        else await rename(tmp, abs);
-        const { size } = await stat(abs);
-        const durationMs = Math.round((composition.durationInFrames * 1000) / composition.fps);
-        const pv = await makePreview({ root: opts.root, productId: input.productId, srcAbs: abs, durationMs });
-        const preview = { path: pv.path, sha256: pv.sha256, sizeBytes: pv.sizeBytes };
-        log({
-          type: 'render.done',
-          productId: input.productId,
-          renderMs,
-          durationMs,
-          sizeBytes: size,
-          previewBytes: pv.sizeBytes,
-          previewMs: pv.transcodeMs,
-          previewAttempts: pv.attempts,
-        });
-        return { path, sha256, sizeBytes: size, durationMs, renderMs, preview };
-      } catch (err) {
-        await rm(tmp, { force: true });
-        throw err;
-      } finally {
-        clearTimeout(timer);
-      }
+    render(input) {
+      return renderComp(input.productId, (cb) => withAssets(input, cb), COMPOSITION_ID, {});
+    },
+
+    renderStory(input) {
+      return renderComp(
+        input.productId,
+        async (cb) => {
+          const assets = await serveAssets({ image: input.imageAbs });
+          try {
+            return await cb(parseStoryProps({ ...input.props, imageSrc: assets.urls.image }) as unknown as Record<string, unknown>);
+          } finally {
+            await assets.close();
+          }
+        },
+        STORY_COMPOSITION_ID,
+        STORY_AUDIO,
+      );
     },
 
     async still(input) {

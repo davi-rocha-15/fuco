@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
+import { renderJobs } from '../db/schema.js';
 import { RuleError } from '../errors.js';
 import type { MediaDeps } from '../extract/media.js';
 import { cleanMedia } from '../media/cleanup.js';
@@ -36,10 +38,17 @@ const failBody = z.object({ reason: z.string().regex(/^[a-z_]{1,64}$/) });
  * - GET  /v1/render-jobs/:id
  * - POST /v1/render-jobs/claim | /:id/complete | /:id/fail → admin ou RENDER_WORKER_KEY.
  */
-export function registerRenderRoutes(app: FastifyInstance, db: Db, mediaDeps: MediaDeps | undefined): void {
+export function registerRenderRoutes(
+  app: FastifyInstance,
+  db: Db,
+  mediaDeps: MediaDeps | undefined,
+  /** P15b: story de prévia (sem item da agenda) pronto → manda ao Telegram. Chamado sem esperar. */
+  onStoryPrevia?: () => ((jobId: string) => Promise<void>) | undefined,
+  now?: () => Date,
+): void {
   const deps = () => {
     if (!mediaDeps) throw new RuleError(503, 'media_not_configured');
-    return { db, root: mediaDeps.root, rules: mediaDeps.rules };
+    return { db, root: mediaDeps.root, rules: mediaDeps.rules, ...(now ? { now } : {}) };
   };
 
   app.post('/v1/render-jobs', async (req, reply) => {
@@ -67,6 +76,11 @@ export function registerRenderRoutes(app: FastifyInstance, db: Db, mediaDeps: Me
     const { audioMediaId: _a, ...body } = completeBody.parse(req.body);
     const r = await completeJob(deps(), id, body);
     req.log.info({ render: { type: 'render.done', jobId: id, renderMs: body.renderMs, durationMs: body.durationMs } }, 'render.done');
+    const [j] = await db.select({ kind: renderJobs.kind, props: renderJobs.props }).from(renderJobs).where(eq(renderJobs.id, id));
+    const previa = onStoryPrevia?.();
+    if (j?.kind === 'story' && (j.props as { scheduleItemId?: string | null }).scheduleItemId == null && previa) {
+      void previa(id).catch((e) => req.log.warn({ render: { type: 'render.story_previa_falhou', jobId: id, err: e instanceof Error ? e.message : String(e) } }, 'render.story_previa_falhou'));
+    }
     return { id, status: 'done', ...r };
   });
 

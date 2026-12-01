@@ -23,6 +23,11 @@ export const DEFAULT_MAX_SEND_ATTEMPTS = 5;
 const CALLBACK = /^ap:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):([arg])$/;
 /** Botão do resumo diário dos aprovados automáticos (P12): reprova depois. */
 const CALLBACK_AUTO = /^au:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):r$/;
+/** P15b: botão Reprovar do resumo das 20h para os aprovados por mim (reprova depois qualquer aprovado). */
+const CALLBACK_REPROVAR = /^rp:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+/** P15b: `/reprovar <nº da vitrine | id do pacote>` (também `/reprovar@bot`, `#12`). */
+const CMD_REPROVAR = /^\/reprovar(?:@\w+)?(?:\s+(.*))?$/i;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ACTION = { a: 'approve', r: 'reject', g: 'regenerate' } as const;
 
 export type BotLog = (level: 'info' | 'warn' | 'error', obj: Record<string, unknown>, msg: string) => void;
@@ -173,9 +178,42 @@ export function createApprovalBot(deps: BotDeps): ApprovalBot {
     await tg.answerCallbackQuery(q.id, row ? 'Reprovado ❌ — sai da vitrine na próxima sincronização' : 'Já mudou: nada a fazer').catch((e) => log('warn', { err: String(e) }, 'approval.answer_failed'));
   }
 
+  async function onReprovarCallback(q: TgCallbackQuery, id: string): Promise<void> {
+    const row = await approval.reprovarDepois(id, 'telegram');
+    log('info', { packageId: id, reverted: row !== null }, 'approval.reprovado_depois');
+    await tg.answerCallbackQuery(q.id, row ? 'Reprovado ❌ — sai da vitrine na próxima sincronização' : 'Já mudou: nada a fazer').catch((e) => log('warn', { err: String(e) }, 'approval.answer_failed'));
+  }
+
+  /** `/reprovar <nº | id>`: só chega aqui do chat permitido (handleUpdate filtra). Responde no mesmo chat. */
+  async function onMessage(chatId: number, text: string): Promise<void> {
+    const m = CMD_REPROVAR.exec(text.trim());
+    if (!m) return;
+    const arg = (m[1] ?? '').trim().replace(/^#/, '');
+    let row: PackageRow | null = null;
+    let resposta: string;
+    if (UUID_RE.test(arg)) {
+      row = await approval.reprovarDepois(arg, 'telegram').catch(() => null);
+    } else if (/^\d{1,9}$/.test(arg)) {
+      row = await approval.reprovarPorVitrine(Number(arg), 'telegram');
+    } else {
+      await tg.sendMessage(chatId, 'Uso: /reprovar <nº da vitrine> ou /reprovar <id do pacote>. Ex.: /reprovar 12');
+      return;
+    }
+    log('info', { arg, reverted: row !== null }, 'approval.reprovado_depois');
+    if (row) {
+      const [p] = await db.select({ n: products.vitrineNumber, t: products.title }).from(products).where(eq(products.id, row.productId));
+      resposta = `Reprovado ❌ #${p?.n} ${p?.t.slice(0, 60) ?? ''}\nSai da vitrine na próxima sincronização; o que não saiu da agenda foi cancelado.`;
+    } else {
+      resposta = `Nada a reprovar: não achei pacote aprovado para "${arg.slice(0, 40)}".`;
+    }
+    await tg.sendMessage(chatId, resposta);
+  }
+
   async function onCallback(q: TgCallbackQuery): Promise<void> {
     const auto = CALLBACK_AUTO.exec(q.data ?? '');
     if (auto) return onAutoCallback(q, auto[1]!);
+    const rp = CALLBACK_REPROVAR.exec(q.data ?? '');
+    if (rp) return onReprovarCallback(q, rp[1]!);
     if (deps.extraCallback && q.data) {
       const txt = await deps.extraCallback(q.data);
       if (txt !== null) {
@@ -268,6 +306,7 @@ export function createApprovalBot(deps: BotDeps): ApprovalBot {
         return;
       }
       if (q) await onCallback(q);
+      else if (m?.text && chatId !== undefined) await onMessage(chatId, m.text);
     },
 
     async pollOnce(timeoutSec) {

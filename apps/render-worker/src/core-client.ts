@@ -13,12 +13,25 @@ export interface JobInput {
   imagePath: string;
 }
 
+/** P15b: Story de oferta (sem roteiro, sem voz). */
+export interface StoryJobInput {
+  title: string;
+  priceCents: number;
+  originalPriceCents: number | null;
+  checkedAt: string;
+  vitrineNumber: number;
+  imagePath: string;
+  scheduleItemId: string | null;
+}
+
 export interface ClaimedJob {
   id: string;
+  /** P15b: ausente num Core antigo = v2. */
+  kind?: 'v2' | 'story';
   productId: string;
   platform: string | null;
   attempts: number;
-  input: JobInput;
+  input: JobInput | StoryJobInput;
 }
 
 export interface PreviewFile {
@@ -49,7 +62,7 @@ export interface CoreClient {
   claim(): Promise<ClaimedJob | null>;
   tts(req: { productId: string; text: string }): Promise<TtsResult>;
   unloadTts(): Promise<void>;
-  complete(id: string, r: RenderResult & { audioMediaId: string }): Promise<void>;
+  complete(id: string, r: RenderResult & { audioMediaId: string | null }): Promise<void>;
   fail(id: string, reason: string): Promise<void>;
 }
 

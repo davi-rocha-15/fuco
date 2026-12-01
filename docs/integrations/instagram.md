@@ -1,4 +1,4 @@
-# Instagram Platform API — Reels
+# Instagram Platform API — Reels e stories
 
 > **P15 (2026-12-01): caminho em uso = Instagram API com login unificado** (Facebook Login for Business, token de usuário do sistema, `graph.facebook.com` + `rupload.facebook.com`, Graph API **v25.0**). As seções abaixo da linha "Registro de 2026-11-26" são o levantamento antigo (login do Instagram) e ficam só como histórico.
 
@@ -20,6 +20,18 @@ Fontes: `instagram-platform/content-publishing`, `content-publishing/resumable-u
 - **Vídeo de Reels:** MP4/MOV com moov no início, H.264 ou HEVC, 4:2:0, AAC ≤ 48 kHz, 23–60 fps, largura ≤ 1920, 9:16 recomendado, 3 s a 15 min, ≤ 300 MB.
 - **Erros que pausam o canal:** token (`190`, `102`, HTTP 401), permissão (`3`, `10`, `200–299`, `24/2207006`), limite (`9/2207042`, `4`, `17`, `341`). O resto (ex.: `352/2207026` formato, `ERROR` no processamento, timeout) falha só o item.
 - **Token:** vai só no header (`Authorization: Bearer` na Graph, `Authorization: OAuth` no rupload), nunca na URL, e é apagado de qualquer mensagem de erro.
+
+## P15b — stories em vídeo (conferido na doc oficial em 2026-12-01)
+
+Fontes: `instagram-graph-api/reference/ig-user/media` (seções "Video Story Containers", "Story Video Specifications", "Story Limitations" e a tabela de parâmetros), `instagram-platform/content-publishing` (Rate Limit, Story posts), `content-publishing/resumable-uploads`, `.../ig-user/media_publish`, `.../ig-user/content_publishing_limit` (developers.facebook.com/docs).
+
+- **Por que vídeo:** story de imagem só por `image_url` (URL pública); o vídeo aceita `upload_type=resumable` ("`media_type` – Set to `REELS`, `STORIES`, or `VIDEO`", página de upload resumível). Nada de URL pública: o story vai pelo mesmo `rupload.facebook.com` dos Reels.
+- **Contêiner:** `POST /{IG_USER_ID}/media` com `media_type=STORIES`, `upload_type=resumable` → `{id, uri}`; depois upload, `status_code` e `media_publish`, iguais aos Reels.
+- **`caption`:** a doc não lista para story ("A caption for the image, video, or carousel"; os exemplos de story não têm). **Não mandamos.** A data do preço não vai em lugar nenhum (o vídeo não tem data, regra da marca).
+- **`is_ai_generated`:** a linha do parâmetro diz só "self-disclosure of AI usage in the post. Not available for carousel children"; a página de upload resumível o lista só para Reels. **A doc não confirma para story → não mandamos** (`config/instagram.json`, `storiesAiGenerated: false`). O vídeo tem a etiqueta "Feito com IA" em todos os quadros. Testar 1 chamada com `true` fica como pendência (não foi feita para não arriscar o 1º story).
+- **Especificação do vídeo de story:** MOV ou MP4, sem edit lists, `moov` no início; H.264 ou HEVC, progressivo, GOP fechado, 4:2:0; 23–60 fps; largura ≤ 1920; proporção entre 0,1:1 e 10:1 (9:16 recomendado); vídeo ≤ 25 Mbps; **3 a 60 s**; **≤ 100 MB**; áudio AAC ≤ 48 kHz, 1 ou 2 canais, 128 kbps. **A doc não diz que o áudio é obrigatório.** O render sai H.264 yuv420p 1080×1920 30 fps, 7 s, com trilha AAC 48 kHz 128 kbps **muda** (segue o formato sem pôr som); o teste do render-worker confere com `ffprobe` e o `moov` antes do `mdat`.
+- **Limites do story:** expira em 24 h; **adesivos (link, enquete, localização) não são publicados** pela API.
+- **Limite de publicação:** a página de publicação diz 100 posts/24 h; a referência e `content_publishing_limit` dizem 50 (a chamada real de 2026-12-01 devolveu `quota_total: 100`). **A doc não diz se story conta**: tratamos como se contasse. O story usa o **mesmo teto compartilhado** dos Reels (o menor entre a API e o "instagram" de `config/agenda.json`, 50) e o mesmo tratamento de erro: token, permissão ou limite → canal pausa e aviso no Telegram com Retomar.
 
 ---
 

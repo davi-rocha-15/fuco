@@ -41,7 +41,7 @@ async function loadInput(db: Db, productId: string, scope: Scope): Promise<Revie
   const js = await db
     .select({ platform: renderJobs.platform, props: renderJobs.props })
     .from(renderJobs)
-    .where(and(eq(renderJobs.productId, productId), eq(renderJobs.status, 'done')))
+    .where(and(eq(renderJobs.productId, productId), eq(renderJobs.kind, 'v2'), eq(renderJobs.status, 'done')))
     .orderBy(desc(renderJobs.finishedAt), desc(renderJobs.createdAt));
   const videos = new Map<string, ReviewInput['videos'][number]>();
   for (const j of js) {

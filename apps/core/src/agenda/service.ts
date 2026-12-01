@@ -69,6 +69,13 @@ export interface AgendaDeps {
   /** Nova conferência do preço na API (atualiza o listing e a hora). Falha → item `skipped`. */
   recheck: (productId: string) => Promise<void>;
   publishers: Record<Channel, Publisher>;
+  /**
+   * P15b: enfileira o render do Story de oferta de um item (preço conferido há ≤ 60 min). Sem ele (sem mídia
+   * configurada), o canal de stories só roda em dry-run.
+   */
+  enqueueStory?: ((productId: string, scheduleItemId: string | null) => Promise<{ id: string }>) | undefined;
+  /** P15b: o story é renderizado até isto antes do horário (config/stories.json). */
+  storyRenderAntecedenciaMin?: number | undefined;
   /** Aviso no Telegram ("preço mudou, reaprove", "canal pausado"), com botões opcionais. */
   notify?: ((text: string, buttons?: { text: string; data: string }[][]) => Promise<void>) | undefined;
   log: (o: Record<string, unknown>) => void;
@@ -272,14 +279,42 @@ export function createAgendaService(deps: AgendaDeps) {
     await db.update(scheduleItems).set({ status, reason: o.reason ?? null, error: o.error ?? null, updatedAt: deps.now() }).where(eq(scheduleItems.id, id));
   }
 
-  async function montarPayload(item: { channel: Channel; network: ItemRow['network']; id: string | null }, pkg: PackageRow, listing: typeof listings.$inferSelect): Promise<PublishPayload | null> {
+  /** DE que vale (só maior que o POR). */
+  const deDe = (l: typeof listings.$inferSelect): number | null => (l.originalPriceCents !== null && l.priceCents !== null && l.originalPriceCents > l.priceCents ? l.originalPriceCents : null);
+
+  /**
+   * P15b: o vídeo do story pronto para um item da agenda (ou um job de prévia), só se o preço do vídeo (POR e DE)
+   * for o mesmo do listing agora (que acabou de ser conferido há ≤ 60 min). Senão devolve o motivo.
+   */
+  async function storyPronto(
+    productId: string,
+    alvo: { scheduleItemId: string } | { jobId: string },
+    listing: typeof listings.$inferSelect,
+  ): Promise<{ ok: true; caminho: string; jobId: string } | { ok: false; motivo: 'story_sem_render' | 'story_preco_diferente' }> {
+    const filtro = 'jobId' in alvo ? eq(renderJobs.id, alvo.jobId) : sql`${renderJobs.props}->>'scheduleItemId' = ${alvo.scheduleItemId}`;
+    const [j] = await db
+      .select({ id: renderJobs.id, props: renderJobs.props, path: media.path })
+      .from(renderJobs)
+      .innerJoin(media, eq(media.id, renderJobs.mediaId))
+      .where(and(eq(renderJobs.productId, productId), eq(renderJobs.kind, 'story'), eq(renderJobs.status, 'done'), filtro, isNull(media.deletedAt)))
+      .orderBy(desc(renderJobs.finishedAt))
+      .limit(1);
+    if (!j) return { ok: false, motivo: 'story_sem_render' };
+    const pr = j.props as { priceCents: number; originalPriceCents: number | null };
+    if (pr.priceCents !== listing.priceCents || pr.originalPriceCents !== deDe(listing)) return { ok: false, motivo: 'story_preco_diferente' };
+    return { ok: true, caminho: j.path, jobId: j.id };
+  }
+
+  async function montarPayload(item: { channel: Channel; network: ItemRow['network']; id: string | null }, pkg: PackageRow, listing: typeof listings.$inferSelect, storyVideo?: string): Promise<PublishPayload | null> {
     const c = item.channel;
     const [prod] = await db.select().from(products).where(eq(products.id, pkg.productId));
     const redesLegenda = c === 'whatsapp' ? ['whatsapp'] : c === 'tiktok' ? ['tiktok', 'instagram'] : ['instagram'];
     const caps = await db.select().from(captions).where(and(eq(captions.productId, pkg.productId), inArray(captions.network, redesLegenda as ('whatsapp' | 'tiktok' | 'instagram')[]))).orderBy(desc(captions.createdAt));
     const legenda = redesLegenda.map((r) => caps.find((x) => x.network === r)).find(Boolean);
     let midia: PublishPayload['midia'] | null = null;
-    if (c === 'whatsapp' || c === 'instagram_stories') {
+    if (c === 'instagram_stories' && storyVideo) {
+      midia = { tipo: 'video', caminho: storyVideo };
+    } else if (c === 'whatsapp' || c === 'instagram_stories') {
       const [foto] = await db.select({ path: media.path }).from(media).where(and(eq(media.productId, pkg.productId), eq(media.kind, 'photo'), isNull(media.deletedAt))).orderBy(asc(media.createdAt)).limit(1);
       if (foto) midia = { tipo: 'photo', caminho: foto.path };
     } else {
@@ -287,7 +322,7 @@ export function createAgendaService(deps: AgendaDeps) {
         .select({ path: media.path })
         .from(renderJobs)
         .innerJoin(media, eq(media.id, renderJobs.mediaId))
-        .where(and(eq(renderJobs.productId, pkg.productId), eq(renderJobs.status, 'done'), isNull(media.deletedAt)))
+        .where(and(eq(renderJobs.productId, pkg.productId), eq(renderJobs.kind, 'v2'), eq(renderJobs.status, 'done'), isNull(media.deletedAt)))
         .orderBy(desc(renderJobs.finishedAt))
         .limit(1);
       if (video) midia = { tipo: 'video', caminho: video.path };
@@ -300,6 +335,8 @@ export function createAgendaService(deps: AgendaDeps) {
     if (c === 'whatsapp') texto = textoWhatsapp({ produto: prod.title, porCents: precoCents, deCents, link: listing.affiliateUrl, conferidoEm: listing.priceCheckedAt });
     // P15: o Reel também sai com texto próprio (sem link: "Link na bio"), #publi e "Feito com IA".
     else if (c === 'instagram_reels') texto = textoReels({ produto: prod.title, porCents: precoCents, deCents, conferidoEm: listing.priceCheckedAt });
+    // P15b: story não tem legenda (a API não lista caption para story); #publi e "Feito com IA" estão no vídeo.
+    else if (c === 'instagram_stories' && storyVideo) texto = '';
     else if (legenda) texto = textoComConferido(legenda.text, listing.priceCheckedAt);
     else return null;
     return {
@@ -357,12 +394,22 @@ export function createAgendaService(deps: AgendaDeps) {
       await precoMudou(pkg, snap?.priceCents ?? null, listing.priceCents);
       return 'changed';
     }
-    const payload = await montarPayload({ channel: c, network: item.network, id: item.id }, pkg, listing);
+    const pub = deps.publishers[c];
+    // P15b: o story real sai do vídeo StoryOferta deste item, com o mesmo preço conferido agora.
+    let storyVideo: string | undefined;
+    if (c === 'instagram_stories' && !pub.dryRun) {
+      const st = await storyPronto(pkg.productId, { scheduleItemId: item.id }, listing);
+      if (!st.ok) {
+        await encerrar(item.id, 'skipped', { reason: st.motivo });
+        return 'skipped';
+      }
+      storyVideo = st.caminho;
+    }
+    const payload = await montarPayload({ channel: c, network: item.network, id: item.id }, pkg, listing, storyVideo);
     if (!payload) {
       await encerrar(item.id, 'skipped', { reason: 'sem_midia_ou_legenda' });
       return 'skipped';
     }
-    const pub = deps.publishers[c];
     try {
       const r = await pub.publish(payload);
       await db.transaction(async (tx) => {
@@ -440,6 +487,50 @@ export function createAgendaService(deps: AgendaDeps) {
     return p;
   }
 
+  /**
+   * P15b: o 1º story (prévia aprovada no Telegram): payload do vídeo do job `jobId`, com o preço conferido de novo se
+   * passou de 60 min, e só se o vídeo mostrar o preço de agora e o produto ainda tiver pacote aprovado.
+   */
+  async function payloadStoryDeTeste(productId: string, jobId: string): Promise<PublishPayload> {
+    const [pkg] = await db.select().from(approvalPackages).where(and(eq(approvalPackages.productId, productId), eq(approvalPackages.status, 'approved'))).orderBy(desc(approvalPackages.version)).limit(1);
+    if (!pkg || pkg.version < (await ultimaVersao(productId))) throw new RuleError(404, 'sem_pacote_aprovado');
+    const listingDe = async () => (await db.select().from(listings).where(eq(listings.productId, productId)).orderBy(asc(listings.platform)).limit(1))[0];
+    let listing = await listingDe();
+    if (!listing) throw new RuleError(404, 'sem_listing');
+    const now = deps.now();
+    if (listing.priceCheckedAt === null || now.getTime() - listing.priceCheckedAt.getTime() > cfg.recheckMaxMin * 60_000) {
+      await deps.recheck(productId);
+      listing = (await listingDe())!;
+      if (listing.priceCheckedAt === null || now.getTime() - listing.priceCheckedAt.getTime() > cfg.recheckMaxMin * 60_000) throw new RuleError(409, 'recheck_falhou');
+    }
+    const st = await storyPronto(productId, { jobId }, listing);
+    if (!st.ok) throw new RuleError(409, st.motivo);
+    const p = await montarPayload({ channel: 'instagram_stories', network: 'instagram', id: null }, pkg, listing, st.caminho);
+    if (!p) throw new RuleError(409, 'sem_midia');
+    return p;
+  }
+
+  /**
+   * P15b: prévia do 1º story: produto com pacote aprovado na versão atual, preço conferido há ≤ 60 min (recheck
+   * antes, se preciso) e igual ao aprovado → enfileira o render (sem item da agenda). Devolve o job.
+   */
+  async function previaStory(productId: string): Promise<{ id: string }> {
+    if (!deps.enqueueStory) throw new RuleError(503, 'media_not_configured');
+    const [pkg] = await db.select().from(approvalPackages).where(and(eq(approvalPackages.productId, productId), eq(approvalPackages.status, 'approved'))).orderBy(desc(approvalPackages.version)).limit(1);
+    if (!pkg || pkg.version < (await ultimaVersao(productId))) throw new RuleError(404, 'sem_pacote_aprovado');
+    const listingDe = async () => (await db.select().from(listings).where(eq(listings.productId, productId)).orderBy(asc(listings.platform)).limit(1))[0];
+    let l = await listingDe();
+    if (!l) throw new RuleError(404, 'sem_listing');
+    const now = deps.now();
+    if (l.priceCheckedAt === null || now.getTime() - l.priceCheckedAt.getTime() > cfg.recheckMaxMin * 60_000) {
+      await deps.recheck(productId);
+      l = (await listingDe())!;
+    }
+    const snap = ((pkg.snapshot ?? { listings: [] }) as { listings: { id: string; priceCents: number | null }[] }).listings.find((x) => x.id === l!.id);
+    if (!snap || snap.priceCents !== l.priceCents) throw new RuleError(409, 'preco_mudou');
+    return deps.enqueueStory(productId, null);
+  }
+
   /** Preço mudou: o pacote todo sai da agenda (`changed`), pede novo criativo com o preço novo e avisa uma vez. */
   async function precoMudou(pkg: PackageRow, de: number | null, para: number | null) {
     const now = deps.now();
@@ -457,9 +548,55 @@ export function createAgendaService(deps: AgendaDeps) {
     }
   }
 
+  /**
+   * P15b: pede o render do story dos itens que saem nos próximos `storyRenderAntecedenciaMin`. Antes, confere o
+   * preço (recheck se passou de 60 min) e só enfileira se ele ainda for o do pacote aprovado: o vídeo nasce com um
+   * preço conferido há ≤ 60 min. Falha aqui não decide nada: o despacho, no horário, pula o item com o motivo.
+   */
+  async function prepararStories(): Promise<number> {
+    const enqueue = deps.enqueueStory;
+    if (!enqueue || deps.publishers.instagram_stories.dryRun) return 0;
+    if (!(await getFlags(db)).canal_instagram_stories) return 0;
+    const now = deps.now();
+    const ate = new Date(now.getTime() + (deps.storyRenderAntecedenciaMin ?? 40) * 60_000);
+    const itens = await db
+      .select()
+      .from(scheduleItems)
+      .where(and(eq(scheduleItems.channel, 'instagram_stories'), eq(scheduleItems.status, 'scheduled'), gt(scheduleItems.scheduledAt, now), lte(scheduleItems.scheduledAt, ate)));
+    let n = 0;
+    for (const it of itens) {
+      const [ja] = await db
+        .select({ id: renderJobs.id })
+        .from(renderJobs)
+        .where(and(eq(renderJobs.kind, 'story'), sql`${renderJobs.props}->>'scheduleItemId' = ${it.id}`, inArray(renderJobs.status, ['queued', 'running', 'done'])))
+        .limit(1);
+      if (ja) continue;
+      try {
+        const [pkg] = await db.select().from(approvalPackages).where(eq(approvalPackages.id, it.packageId));
+        if (!pkg || pkg.status !== 'approved' || pkg.version < (await ultimaVersao(pkg.productId))) continue;
+        const listingDe = async () => (await db.select().from(listings).where(eq(listings.productId, pkg.productId)).orderBy(asc(listings.platform)).limit(1))[0];
+        let l = await listingDe();
+        if (!l) continue;
+        if (l.priceCheckedAt === null || now.getTime() - l.priceCheckedAt.getTime() > cfg.recheckMaxMin * 60_000) {
+          await deps.recheck(pkg.productId);
+          l = (await listingDe())!;
+        }
+        const snap = ((pkg.snapshot ?? { listings: [] }) as { listings: { id: string; priceCents: number | null }[] }).listings.find((x) => x.id === l!.id);
+        if (!snap || snap.priceCents !== l.priceCents) continue; // o despacho marca `changed` no horário
+        const j = await enqueue(pkg.productId, it.id);
+        n++;
+        deps.log({ type: 'agenda.story_render', itemId: it.id, jobId: j.id, at: it.scheduledAt.toISOString() });
+      } catch (e) {
+        deps.log({ type: 'agenda.story_render_falhou', itemId: it.id, err: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    return n;
+  }
+
   async function despachar(): Promise<DespachoResult> {
     const out: DespachoResult = { published: 0, skipped: 0, changed: 0, cancelled: 0, failed: 0 };
     await preencher();
+    await prepararStories();
     const due = await db
       .select()
       .from(scheduleItems)
@@ -533,7 +670,7 @@ export function createAgendaService(deps: AgendaDeps) {
     return ligados.length === 0 ? null : capacidadeDiaria(cfg, ligados);
   }
 
-  return { planejar, preencher, capacidadeLigada, pausarCanal, retomarCanal, payloadDeTeste, cancelarPacote, despachar, agendaDoDia, textoAgenda, hoje };
+  return { planejar, preencher, prepararStories, capacidadeLigada, pausarCanal, retomarCanal, payloadDeTeste, payloadStoryDeTeste, previaStory, cancelarPacote, despachar, agendaDoDia, textoAgenda, hoje };
 }
 
 export type AgendaService = ReturnType<typeof createAgendaService>;

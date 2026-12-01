@@ -7,7 +7,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { MetaIgClient } from '../src/channels/meta-ig.js';
 import { loadMediaRules } from '../src/extract/media.js';
-import { media, renderJobs } from '../src/db/schema.js';
+import { listings, media, renderJobs } from '../src/db/schema.js';
 import { getFlags, setFlag } from '../src/services/flags.js';
 import { NOW, produtoPronto } from './support/package.js';
 import { setupTestApp, type TestCtx } from './support/app.js';
@@ -18,6 +18,7 @@ const meta = { log: [] as string[], falhaPublicar: null as Error | null };
 const client: MetaIgClient = {
   igUserId: IG,
   async criarContainerReels() { meta.log.push('criar'); return { id: 'C1', uri: 'https://rupload.facebook.com/ig-api-upload/v25.0/C1' }; },
+  async criarContainerStory() { meta.log.push('criar_story'); return { id: 'S1', uri: 'https://rupload.facebook.com/ig-api-upload/v25.0/S1' }; },
   async enviarVideo() { meta.log.push('enviar'); },
   async statusContainer() { meta.log.push('status'); return { statusCode: 'FINISHED', status: null }; },
   async publicar() { meta.log.push('publicar'); if (meta.falhaPublicar) throw meta.falhaPublicar; return { mediaId: 'M1' }; },
@@ -120,5 +121,80 @@ describe('1º Reel: prévia → aprovação no Telegram → publica → liga o c
     expect(notes.at(-1)!.buttons!.flat().map((b) => b.data)).toEqual(['canal:instagram_reels:retomar']);
     expect(await ctx.app.canaisCallback('canal:instagram_reels:retomar')).toMatch(/Retomado/);
     expect((await getFlags(ctx.db)).canal_instagram_reels).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------- P15b: 1º story
+
+/** Produto aprovado com a foto da API no disco (o StoryOferta usa a foto). */
+async function aprovadoComFoto() {
+  const productId = await aprovadoComVideo();
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 7]);
+  const sha = createHash('sha256').update(jpeg).update(productId).digest('hex');
+  mkdirSync(join(ROOT, 'produtos', productId, 'img'), { recursive: true });
+  writeFileSync(join(ROOT, 'produtos', productId, 'img', `${sha}.jpg`), jpeg);
+  await ctx.db.insert(media).values({ productId, kind: 'photo', path: `produtos/${productId}/img/${sha}.jpg`, sha256: sha, sourceUrl: 'https://cf.shopee.com.br/file/a', origin: 'shopee_api', mimeType: 'image/jpeg', sizeBytes: jpeg.length });
+  return productId;
+}
+
+/** Faz o papel do render-worker: pega o job do story e conclui com um MP4 de mentira. */
+async function workerConclui(productId: string) {
+  const c = await ctx.post('/v1/render-jobs/claim', {}, ctx.KEY.renderWorker);
+  expect(c.body).toMatchObject({ kind: 'story', productId });
+  const bytes = randomBytes(16);
+  const s1 = createHash('sha256').update(bytes).digest('hex');
+  writeFileSync(join(ROOT, 'produtos', productId, 'video', `${s1}.mp4`), bytes);
+  const pv = randomBytes(8);
+  const s2 = createHash('sha256').update(pv).digest('hex');
+  writeFileSync(join(ROOT, 'produtos', productId, 'video', `${s2}-720p.mp4`), pv);
+  const done = await ctx.post(`/v1/render-jobs/${c.body.id}/complete`, { path: `produtos/${productId}/video/${s1}.mp4`, sha256: s1, sizeBytes: 16, durationMs: 7000, renderMs: 100, audioMediaId: null, preview: { path: `produtos/${productId}/video/${s2}-720p.mp4`, sha256: s2, sizeBytes: 8 } }, ctx.KEY.renderWorker);
+  expect(done.status).toBe(200);
+  await new Promise((r) => setTimeout(r, 50)); // a prévia vai ao Telegram sem bloquear o complete
+  return { jobId: c.body.id as string, path: `produtos/${productId}/video/${s1}.mp4` };
+}
+
+describe('1º story: prévia em vídeo → aprovação no Telegram → publica → liga o canal', () => {
+  test('prévia renderiza o story; pronto, o vídeo vai ao Telegram com "Publicar o 1º story?"; nada sai antes do botão', async () => {
+    const productId = await aprovadoComFoto();
+    const r = await ctx.post('/v1/channels/instagram_stories/previa', { productId });
+    expect(r.status).toBe(202);
+    expect(videos).toHaveLength(0);
+    const { jobId, path } = await workerConclui(productId);
+    expect(videos).toEqual([{ path: join(ROOT, path), caption: expect.stringMatching(/Prévia do 1º story/) }]);
+    expect(notes.at(-1)!.text).toMatch(/Publicar o 1º story\?/);
+    expect(notes.at(-1)!.buttons!.flat().map((b) => b.data)).toEqual([`igs:1:${jobId}`, 'igs:1:nao']);
+    expect(meta.log).toEqual([]);
+    expect((await getFlags(ctx.db)).canal_instagram_stories).toBe(false);
+  });
+
+  test('aprovado: publica o story (contêiner STORIES), avisa com o link e liga o canal; 2º clique não publica de novo', async () => {
+    const productId = await aprovadoComFoto();
+    await ctx.post('/v1/channels/instagram_stories/previa', { productId });
+    const { jobId } = await workerConclui(productId);
+    expect(await ctx.app.canaisCallback('igs:1:nao')).toMatch(/Ok/);
+    expect(await ctx.app.canaisCallback(`igs:1:${jobId}`)).toMatch(/Publicando/);
+    await ctx.app.storyPrimeiro.aguardar();
+    expect(meta.log).toEqual(['limite', 'criar_story', 'enviar', 'status', 'publicar']);
+    const f = await getFlags(ctx.db);
+    expect(f).toMatchObject({ instagram_1o_story: true, canal_instagram_stories: true });
+    expect(notes.at(-1)!.text).toMatch(/1º story publicado: https:\/\/www\.instagram\.com\//);
+    expect(await ctx.app.canaisCallback(`igs:1:${jobId}`)).toMatch(/já/);
+    expect((await ctx.get('/v1/channels/instagram_stories')).body).toMatchObject({ configurado: true, primeiroStory: true });
+  });
+
+  test('preço mudou entre a prévia e o botão → não publica e o canal continua desligado', async () => {
+    const productId = await aprovadoComFoto();
+    await ctx.post('/v1/channels/instagram_stories/previa', { productId });
+    const { jobId } = await workerConclui(productId);
+    await ctx.db.update(listings).set({ priceCents: 1299, priceCheckedAt: NOW }).where(eq(listings.productId, productId));
+    await ctx.app.canaisCallback(`igs:1:${jobId}`);
+    await ctx.app.storyPrimeiro.aguardar();
+    expect(meta.log).toEqual([]);
+    expect(notes.at(-1)!.text).toMatch(/não saiu: story_preco_diferente/);
+    expect((await getFlags(ctx.db)).canal_instagram_stories).toBe(false);
+  });
+
+  test('prévia só com chave de admin', async () => {
+    expect((await ctx.post('/v1/channels/instagram_stories/previa', { productId: '00000000-0000-4000-8000-000000000000' }, ctx.KEY.renderWorker)).status).toBe(403);
   });
 });

@@ -43,6 +43,16 @@ describe('cliente Meta (login unificado, v25.0)', () => {
     expect(c.url).not.toContain(TOKEN);
   });
 
+  test('P15b: contêiner STORIES com upload_type=resumable, sem caption; is_ai_generated só se pedido', async () => {
+    const { f, calls } = mockFetch(() => ({ body: { id: 'S1', uri: 'https://rupload.facebook.com/ig-api-upload/v25.0/S1' } }));
+    const r = await client(f).criarContainerStory({ aiGenerated: false });
+    expect(r).toEqual({ id: 'S1', uri: 'https://rupload.facebook.com/ig-api-upload/v25.0/S1' });
+    expect(calls[0]!.url).toBe(`https://graph.facebook.com/v25.0/${IG}/media`);
+    expect(calls[0]!.body).toEqual({ media_type: 'STORIES', upload_type: 'resumable' });
+    await client(f).criarContainerStory({ aiGenerated: true });
+    expect(calls[1]!.body).toEqual({ media_type: 'STORIES', upload_type: 'resumable', is_ai_generated: true });
+  });
+
   test('upload resumível: POST no uri do rupload com Authorization OAuth, offset 0, file_size e o binário', async () => {
     const { f, calls } = mockFetch(() => ({ body: { success: true, message: 'Upload successful.' } }));
     const bytes = new Uint8Array([1, 2, 3, 4, 5]);
@@ -159,6 +169,7 @@ interface FakeMeta extends MetaIgClient {
   usado: number;
   falha?: Partial<Record<'criar' | 'enviar' | 'status' | 'publicar' | 'limite', Error>>;
   criado?: { caption: string; aiGenerated: boolean };
+  story?: { aiGenerated: boolean };
   bytes?: number;
   since?: Date;
 }
@@ -173,6 +184,12 @@ function fakeMeta(): FakeMeta {
       if (m.falha?.criar) throw m.falha.criar;
       m.criado = o;
       return { id: 'C1', uri: 'https://rupload.facebook.com/ig-api-upload/v25.0/C1' };
+    },
+    async criarContainerStory(o) {
+      m.log.push('criar_story');
+      if (m.falha?.criar) throw m.falha.criar;
+      m.story = o;
+      return { id: 'S1', uri: 'https://rupload.facebook.com/ig-api-upload/v25.0/S1' };
     },
     async enviarVideo(_uri, bytes) {
       m.log.push('enviar');
@@ -328,5 +345,48 @@ describe('publicador de Reels', () => {
     await recusa(payload({ midia: { tipo: 'photo', caminho: 'render/p1/v2.mp4' } }), 'so_video');
     await recusa(payload({ midia: { tipo: 'video', caminho: '../../etc/passwd.mp4' } }), 'midia_fora_do_disco');
     await recusa(payload({ midia: { tipo: 'video', caminho: 'render/p1/nao.mp4' } }), 'midia_sumiu');
+  });
+});
+
+// ---------------------------------------------------------------- P15b: stories
+
+function storyPayload(o: Partial<PublishPayload> = {}): PublishPayload {
+  return payload({ canal: 'instagram_stories', texto: '', midia: { tipo: 'video', caminho: 'render/p1/v2.mp4' }, ...o });
+}
+
+describe('publicador de stories', () => {
+  test('limite → contêiner STORIES → upload do MP4 → FINISHED → publica; sem is_ai_generated (a doc não cita para story)', async () => {
+    const { svc, meta } = ig();
+    const r = await svc.storiesPublisher.publish(storyPayload());
+    expect(meta.log).toEqual(['limite', 'criar_story', 'enviar', 'status', 'status', 'publicar']);
+    expect(meta.story).toEqual({ aiGenerated: false });
+    expect(r.externalId).toBe('M1');
+  });
+
+  test('teto compartilhado com os Reels: a API já conta 50 publicações (Reels + stories) → não publica e pausa', async () => {
+    const meta = fakeMeta();
+    meta.usado = 50;
+    const { svc } = ig({ meta });
+    await expect(svc.storiesPublisher.publish(storyPayload())).rejects.toBeInstanceOf(CanalIndisponivel);
+    expect(meta.log).toEqual(['limite']);
+    // o teto da config (compartilhado "instagram") também vale para o story
+    const m2 = fakeMeta();
+    m2.usado = 10;
+    await expect(ig({ meta: m2, tetoDiario: 10 }).svc.storiesPublisher.publish(storyPayload())).rejects.toBeInstanceOf(CanalIndisponivel);
+  });
+
+  test('token, permissão ou limite no story → CanalIndisponivel (o despacho pausa e avisa)', async () => {
+    for (const [code, sub] of [[190, undefined], [10, undefined], [9, 2207042]] as const) {
+      const meta = fakeMeta();
+      meta.falha = { criar: new MetaError('criar', 400, { message: 'x', code, ...(sub ? { error_subcode: sub } : {}) }) };
+      await expect(ig({ meta }).svc.storiesPublisher.publish(storyPayload())).rejects.toBeInstanceOf(CanalIndisponivel);
+    }
+  });
+
+  test('travas: só vídeo MP4 do disco, só canal de stories', async () => {
+    const { svc } = ig();
+    await expect(svc.storiesPublisher.publish(storyPayload({ midia: { tipo: 'photo', caminho: 'render/p1/v2.mp4' } }))).rejects.toBeInstanceOf(EnvioRecusado);
+    await expect(svc.storiesPublisher.publish(storyPayload({ midia: { tipo: 'video', caminho: '../fora.mp4' } }))).rejects.toBeInstanceOf(EnvioRecusado);
+    await expect(svc.storiesPublisher.publish(storyPayload({ canal: 'instagram_reels' }))).rejects.toBeInstanceOf(EnvioRecusado);
   });
 });

@@ -314,6 +314,21 @@ describe('aprovação automática', () => {
     expect(ctx.app.agenda.hoje()).toBe('2026-11-26');
   });
 
+  test('P15b: o resumo das 20h traz também os aprovados por mim nas últimas 24 h, cada um com Reprovar', async () => {
+    await aprovadoAntes('a');
+    const [p] = await ctx.db.select().from(approvalPackages);
+    const enviados: { text: string; buttons: any }[] = [];
+    const { svc } = servico({ notify: async (text: string, buttons: any) => void enviados.push({ text, buttons }) });
+    expect(await svc.resumoDiario()).toEqual({ sent: 0 });
+    expect(enviados[0]!.text).toContain('Aprovados por você nas últimas 24 h (1)');
+    expect(enviados[0]!.buttons.flat()).toEqual([expect.objectContaining({ data: `rp:${p!.id}` })]);
+    expect(await ctx.app.approval.reprovarDepois(p!.id, 'telegram')).toMatchObject({ status: 'rejected' });
+    ctx.clock.set(new Date(NOW.getTime() + 25 * 3_600_000)); // passou de 24 h: sai do resumo
+    enviados.length = 0;
+    await svc.resumoDiario();
+    expect(enviados).toEqual([]);
+  });
+
   test('revertAuto não mexe em pacote aprovado por mim', async () => {
     await aprovadoAntes('a');
     const [p] = await ctx.db.select().from(approvalPackages);

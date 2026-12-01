@@ -75,6 +75,7 @@ describe('fila do render-worker', () => {
     let running = 0;
     let maxRunning = 0;
     const renderer: Renderer = {
+      renderStory: async () => { throw new Error('não usado'); },
       async render({ productId }) {
         running++;
         maxRunning = Math.max(maxRunning, running);
@@ -94,6 +95,7 @@ describe('fila do render-worker', () => {
     const root = await mediaRoot();
     const log: string[] = [];
     const renderer: Renderer = {
+      renderStory: async () => { throw new Error('não usado'); },
       async render(input) {
         log.push(`render ${input.props.audioDurationMs} ${input.imageAbs.endsWith('.jpg')} ${input.audioAbs.endsWith('.wav')} words=${input.props.words?.length}`);
         return { path: `produtos/${PID}/video/${'c'.repeat(64)}.mp4`, sha256: 'c'.repeat(64), sizeBytes: 10, durationMs: 6500, renderMs: 1, preview: PV };
@@ -110,6 +112,7 @@ describe('fila do render-worker', () => {
     const log: string[] = [];
     let n = 0;
     const renderer: Renderer = {
+      renderStory: async () => { throw new Error('não usado'); },
       async render() {
         if (n++ === 0) throw new Error('chrome caiu com /caminho/secreto');
         return { path: `produtos/${PID}/video/${'c'.repeat(64)}.mp4`, sha256: 'c'.repeat(64), sizeBytes: 10, durationMs: 6500, renderMs: 1, preview: PV };
@@ -128,6 +131,7 @@ describe('fila do render-worker', () => {
     const bad = job('j1');
     bad.input.imagePath = `produtos/${PID}/../../etc/passwd`;
     const renderer: Renderer = {
+      renderStory: async () => { throw new Error('não usado'); },
       async render() {
         throw new Error('não devia renderizar');
       },
@@ -142,6 +146,7 @@ describe('fila do render-worker', () => {
     const root = await mediaRoot();
     const log: string[] = [];
     const renderer: Renderer = {
+      renderStory: async () => { throw new Error('não usado'); },
       async render() {
         throw new PreviewError('preview_too_large');
       },
@@ -149,6 +154,34 @@ describe('fila do render-worker', () => {
     const w = createWorker({ core: fakeCore([job('j1')], log), renderer, root, unloadTtsBeforeRender: false });
     await w.tick();
     expect(log).toContain('fail j1 preview_too_large');
+  });
+
+  test('P15b: story não chama o TTS, descarrega o TTS antes e manda o MP4 sem áudio de voz', async () => {
+    const root = await mediaRoot();
+    const log: string[] = [];
+    const story: ClaimedJob = {
+      id: 's1',
+      kind: 'story',
+      productId: PID,
+      platform: null,
+      attempts: 1,
+      input: { title: 'Lanterna', priceCents: 4990, originalPriceCents: null, checkedAt: '2026-12-01T12:00:00.000Z', vitrineNumber: 7, imagePath: `produtos/${PID}/img/${SHA}.jpg`, scheduleItemId: null },
+    };
+    const seen: unknown[] = [];
+    const renderer: Renderer = {
+      async render() {
+        throw new Error('story não usa o render do v2');
+      },
+      async renderStory(input) {
+        log.push('renderStory');
+        seen.push(input.props);
+        return { path: `produtos/${PID}/video/${SHA}.mp4`, sha256: SHA, sizeBytes: 10, durationMs: 7000, renderMs: 5, preview: PV };
+      },
+    };
+    const w = createWorker({ core: fakeCore([story], log), renderer, root, unloadTtsBeforeRender: true });
+    await w.tick();
+    expect(log).toEqual(['claim s1', 'unload', 'renderStory', `complete s1 produtos/${PID}/video/${SHA}.mp4`]);
+    expect(seen[0]).toEqual({ title: 'Lanterna', priceCents: 4990, originalPriceCents: null, vitrineNumber: 7 });
   });
 
   test('JobFailure leva o código para o Core', () => {

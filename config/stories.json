@@ -1,0 +1,5 @@
+{
+  "fonte": "Task P15b (2026-12-01). Stories automáticos do Instagram: horários (America/Bahia) e antecedência do render. Editável sem código; o Core relê no boot. O teto diário e a janela de silêncio do canal ficam em config/agenda.json (instagram_stories), e o teto compartilhado com os Reels (50/24 h) também. O story é um vídeo curto (StoryOferta) renderizado perto do horário, com o preço conferido há no máximo 60 min; na hora de publicar o Core confere o preço de novo (≤ 60 min) e só publica se for igual ao do vídeo.",
+  "slots": ["09:00", "12:30", "18:00", "21:00"],
+  "renderAntecedenciaMin": 40
+}

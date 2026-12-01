@@ -167,7 +167,7 @@ const vigia = evolution
     })
   : undefined;
 if (!evolution) app.log.warn('EVOLUTION_API_KEY vazia: canal do WhatsApp em dry-run');
-app.log.info({ instagramReels: metaIg ? 'real' : 'dry-run', graph: instagramCfg.graphVersion }, 'canal de Reels');
+app.log.info({ instagramReels: metaIg ? 'real' : 'dry-run', instagramStories: metaIg ? 'real' : 'dry-run', graph: instagramCfg.graphVersion }, 'canais do Instagram');
 
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   process.on(sig, () => {
