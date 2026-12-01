@@ -79,8 +79,21 @@ O quati aparece de perfil, focinho comprido para a direita (sempre "indo atrás"
 ## Formatos
 
 - **Vídeo V2 (9:16, 1080×1920):** margem segura `space-12` (48px) em cima e dos lados, 320px livres embaixo para a interface das redes. Ordem: gancho (`display-l`) → foto real → selo DE/POR → `Fecho`. Etiquetas `#publi` e `Feito com IA` no canto superior esquerdo. O vídeo mostra o preço, **nunca a data ou a hora**: o vídeo pode sair dias depois de renderizado. A data entra no **texto da publicação**, gerado na hora de publicar: "Conferido hoje às HH:MM. Preço pode mudar." (P14).
+- **Story de oferta (9:16, 1080×1920, vídeo de 7 s, P15b):** composição `StoryOferta` (`packages/video2`). Ver a seção abaixo.
 - **Vitrine (celular primeiro):** abas de categoria em `radius-pill`, cartões `CardProduto` numerados, botão "Entrar no grupo de promoções" fixo.
 - **Post do grupo de WhatsApp:** 1 foto + texto curto: nome, preço POR (DE só se existir de verdade), "Conferido hoje às HH:MM. Preço pode mudar.", 1 único link (o de afiliado validado) e `#publi`. Sem vídeo (P14).
+
+## Story de oferta
+
+Story automático do Instagram (P15b), publicado como **vídeo curto** (a API só aceita imagem por URL pública; vídeo aceita upload resumível). Composição `StoryOferta` em `packages/video2`.
+
+- **Tamanho e duração:** 1080×1920, 30 fps, **7 s**. Sem voz e sem trilha; o MP4 leva uma trilha AAC muda só para seguir o formato de áudio da doc da Meta (que não exige áudio).
+- **Zonas seguras:** **250 px livres em cima** (barra de progresso e perfil do Instagram) e **340 px livres embaixo** (campo de resposta); 64 px dos lados. Nenhum texto, preço ou etiqueta fora delas (um teste confere).
+- **Etiquetas `#publi` e `Feito com IA`** em **todos os quadros**, por cima de tudo, no canto superior esquerdo logo abaixo da zona de cima (regras 1 e 2).
+- **Ordem:** foto real **inteira** (`contain`, nunca cortada, zoom lento ≤ 1,04) num cartão creme → **nome** do produto (até 2 linhas, `condensed`) → **selo DE/POR** carimbado em 0,8 s (DE só se existir e for maior que o POR, regra 4; desconto em % só com DE) → nos 2 s finais, o **fecho "Fuçô? Link na bio."** com "procura o nº N na vitrine" e o POR.
+- **Sem data e sem hora no vídeo.** Story não tem legenda pela API, então a data não vai em lugar nenhum; o Core garante o preço: confere até 60 min antes de renderizar e de novo na hora de publicar, e só publica se o preço for igual ao do vídeo.
+- **Animação leve:** só entrada da foto, do nome e do selo, listras do rabo descendo e o fecho subindo.
+- Story não leva link (a API não publica adesivo): o caminho é a bio + o número da vitrine.
 
 ## Pendências
 
