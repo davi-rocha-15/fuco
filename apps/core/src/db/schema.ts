@@ -12,6 +12,7 @@ import {
   numeric,
   pgTable,
   primaryKey,
+  real,
   text,
   timestamp,
   uniqueIndex,
@@ -469,6 +470,12 @@ export const clicks = pgTable(
   (t) => [index('clicks_listing_idx').on(t.listingId, t.clickedAt), uniqueIndex('clicks_external_uq').on(t.externalId)],
 );
 
+/** P20: tipo de publicação medida e de onde veio a métrica. */
+export const METRIC_KINDS = ['reel', 'story', 'carrossel', 'short'] as const;
+export const METRIC_SOURCES = ['instagram', 'youtube', 'tiktok'] as const;
+/** P20: `perdida` = a janela passou sem coleta (story depois de 24 h): nenhuma chamada foi feita. */
+export const METRIC_STATUSES = ['ok', 'perdida', 'erro'] as const;
+
 export const metrics = pgTable(
   'metrics',
   {
@@ -479,9 +486,84 @@ export const metrics = pgTable(
     likes: bigint('likes', { mode: 'number' }),
     comments: bigint('comments', { mode: 'number' }),
     raw: jsonb('raw'),
+    /** P20 */
+    kind: text('kind', { enum: METRIC_KINDS }),
+    source: text('source', { enum: METRIC_SOURCES }).notNull().default('instagram'),
+    status: text('status', { enum: METRIC_STATUSES }).notNull().default('ok'),
+    /** Horas depois de publicar da coleta planejada que esta linha cobre (config/metricas.json). */
+    slotH: real('slot_h'),
+    /** Métrica → valor (null = a API não deu: poucos espectadores, dado inexistente). */
+    values: jsonb('values'),
   },
-  (t) => [index('metrics_publication_idx').on(t.publicationId, t.collectedAt)],
+  (t) => [
+    index('metrics_publication_idx').on(t.publicationId, t.collectedAt),
+    check('metrics_kind_ck', sql`${t.kind} is null or ${oneOf(t.kind, METRIC_KINDS)}`),
+    check('metrics_source_ck', oneOf(t.source, METRIC_SOURCES)),
+    check('metrics_status_ck', oneOf(t.status, METRIC_STATUSES)),
+  ],
 );
+
+/** P20: insights da conta por dia (America/Bahia). Uma linha por rede e dia. */
+export const accountMetrics = pgTable(
+  'account_metrics',
+  {
+    id: id(),
+    source: text('source', { enum: METRIC_SOURCES }).notNull(),
+    day: date('day', { mode: 'string' }).notNull(),
+    values: jsonb('values').notNull(),
+    raw: jsonb('raw'),
+    collectedAt: ts('collected_at').notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('account_metrics_source_day_uq').on(t.source, t.day), check('account_metrics_source_ck', oneOf(t.source, METRIC_SOURCES))],
+);
+
+/** P20: status de uma conversão no relatório da plataforma (o pedido, não a receita). */
+export const CONVERSION_STATUSES = ['pending', 'confirmed', 'cancelled'] as const;
+
+/**
+ * P20: conversões do relatório da Shopee (conversionReport), coletadas por dia. A receita do teto sai daqui:
+ * `confirmed` vira revenue_entries `confirmed` (comissão líquida); queda depois de confirmada vira `reversed` (estorno).
+ */
+export const conversions = pgTable(
+  'conversions',
+  {
+    id: id(),
+    platform: text('platform', { enum: PLATFORMS }).notNull(),
+    externalId: text('external_id').notNull(),
+    status: text('status', { enum: CONVERSION_STATUSES }).notNull(),
+    purchasedAt: ts('purchased_at').notNull(),
+    completedAt: ts('completed_at'),
+    /** Comissão líquida (netCommission) agora, em centavos. */
+    netCents: cents('net_cents').notNull(),
+    /** Quanto já foi lançado como receita confirmada e quanto já foi estornado. */
+    confirmedCents: cents('confirmed_cents').notNull().default(0),
+    reversedCents: cents('reversed_cents').notNull().default(0),
+    utmContent: text('utm_content'),
+    itemIds: text('item_ids').array().notNull().default(sql`'{}'::text[]`),
+    /** Atribuição: a publicação do subId; senão o listing do itemId (veio pela vitrine); senão nenhuma. */
+    publicationId: uuid('publication_id').references(() => publications.id, { onDelete: 'set null' }),
+    listingId: uuid('listing_id').references(() => listings.id, { onDelete: 'set null' }),
+    raw: jsonb('raw'),
+    createdAt: createdAt(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('conversions_external_uq').on(t.platform, t.externalId),
+    index('conversions_purchased_idx').on(t.purchasedAt),
+    index('conversions_publication_idx').on(t.publicationId),
+    check('conversions_platform_ck', oneOf(t.platform, PLATFORMS)),
+    check('conversions_status_ck', oneOf(t.status, CONVERSION_STATUSES)),
+    check('conversions_cents_ck', sql`${t.netCents} >= 0 and ${t.confirmedCents} >= 0 and ${t.reversedCents} >= 0`),
+  ],
+);
+
+/** P20 (o `alert()` da P18 ainda não existe): um aviso por chave. A chave já enviada não manda de novo. */
+export const alerts = pgTable('alerts', {
+  dedupeKey: text('dedupe_key').primaryKey(),
+  kind: text('kind').notNull(),
+  message: text('message').notNull(),
+  sentAt: ts('sent_at').notNull().defaultNow(),
+});
 
 export const budgetMonths = pgTable(
   'budget_months',

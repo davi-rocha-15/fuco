@@ -1,0 +1,23 @@
+{
+  "fonte": "Task P20 (2026-12-01). Coleta de insights do Instagram e das conversões da Shopee. Métricas só com nomes da doc oficial e aceitas numa chamada real na v27.0 (docs/integrations/instagram.md, seção P20). Editável sem código; o Core relê no boot.",
+  "cicloMin": 30,
+  "maxChamadasPorCiclo": 40,
+  "usoMaxPct": 75,
+  "esperaLimiteMin": 60,
+  "reels": {
+    "coletasHoras": [1, 24, 168, 672],
+    "metricas": ["views", "reach", "likes", "comments", "saved", "shares", "total_interactions", "ig_reels_avg_watch_time", "ig_reels_video_view_total_time", "reposts"]
+  },
+  "stories": {
+    "coletasHoras": [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 23],
+    "metricas": ["views", "reach", "replies", "navigation", "follows", "profile_visits", "shares", "total_interactions"]
+  },
+  "conta": {
+    "hora": 3,
+    "metricas": ["reach", "views", "accounts_engaged", "total_interactions", "likes", "comments", "shares", "saves", "replies", "profile_links_taps"]
+  },
+  "conversoes": {
+    "hora": 6,
+    "diasJanela": 89
+  }
+}

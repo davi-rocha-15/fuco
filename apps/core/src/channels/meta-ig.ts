@@ -8,12 +8,15 @@
 //   POST https://graph.facebook.com/{v}/{IG_USER_ID}/media_publish    creation_id   → {"id": MEDIA_ID}
 //   GET  https://graph.facebook.com/{v}/{IG_USER_ID}/content_publishing_limit?fields=quota_usage,config&since=<unix>
 //   GET  https://graph.facebook.com/{v}/{MEDIA_ID}?fields=permalink
+//   GET  https://graph.facebook.com/{v}/{MEDIA_ID}/insights?metric=...                       (P20; período sempre lifetime)
+//   GET  https://graph.facebook.com/{v}/{IG_USER_ID}/insights?metric=...&period=day&metric_type=total_value&since&until (P20)
+// P20: o cabeçalho X-Business-Use-Case-Usage (tipo instagram) de cada resposta fica em uso().
 // O token vai SÓ no header Authorization (nunca na URL) e é apagado de toda mensagem de erro.
 // O IG_USER_ID é fixo no cliente: não existe chamada que publique em outra conta.
 // Sem retry: repetir criação/publicação pode duplicar o Reel.
 
-export type MetaOp = 'criar' | 'enviar' | 'status' | 'publicar' | 'limite' | 'permalink';
-/** token = 102/190/401; permissao = 3/10/200-299 e 24/2207006; limite = 9/2207042, 4, 17, 341; outro = o resto. */
+export type MetaOp = 'criar' | 'enviar' | 'status' | 'publicar' | 'limite' | 'permalink' | 'insights';
+/** token = 102/190/401; permissao = 3/10/200-299 e 24/2207006; limite = 9/2207042, 4, 17, 32, 341, 613, 80002 (BUC Instagram); outro = o resto. */
 export type MetaTipo = 'token' | 'permissao' | 'limite' | 'outro';
 
 interface GraphErro {
@@ -28,7 +31,7 @@ function classificar(http: number | null, e: GraphErro): MetaTipo {
   const s = e.error_subcode;
   if (c === 190 || c === 102 || (http === 401 && c === undefined)) return 'token';
   if (c === 9 && s === 2207042) return 'limite';
-  if (c === 4 || c === 17 || c === 341) return 'limite';
+  if (c === 4 || c === 17 || c === 32 || c === 341 || c === 613 || c === 80002) return 'limite';
   if (c === 3 || c === 10 || (c !== undefined && c >= 200 && c <= 299) || (c === 24 && s === 2207006)) return 'permissao';
   return 'outro';
 }
@@ -68,6 +71,32 @@ export interface MetaIgClient {
   publicar(containerId: string): Promise<{ mediaId: string }>;
   limitePublicacao(since: Date): Promise<{ usado: number; total: number | null; duracaoSeg: number | null }>;
   permalink(mediaId: string): Promise<string | null>;
+  /** P20: corpo cru de GET /{media-id}/insights. */
+  insightsMidia(mediaId: string, metricas: string[]): Promise<Record<string, unknown>>;
+  /** P20: corpo cru de GET /{ig-user-id}/insights (period=day, metric_type=total_value). */
+  insightsConta(metricas: string[], since: Date, until: Date): Promise<Record<string, unknown>>;
+  /** P20: o maior uso (%) do app no último X-Business-Use-Case-Usage tipo instagram, e a espera dada. null = sem cabeçalho ainda. */
+  uso(): { pct: number; esperaMin: number } | null;
+}
+
+/** Lê o X-Business-Use-Case-Usage (doc de rate limiting): {<id>: [{type, call_count, total_cputime, total_time, estimated_time_to_regain_access}]}. */
+export function lerUsoBuc(header: string | null): { pct: number; esperaMin: number } | null {
+  if (!header) return null;
+  try {
+    const o = JSON.parse(header) as Record<string, { type?: string; call_count?: number; total_cputime?: number; total_time?: number; estimated_time_to_regain_access?: number }[]>;
+    let r: { pct: number; esperaMin: number } | null = null;
+    for (const lista of Object.values(o)) {
+      for (const u of Array.isArray(lista) ? lista : []) {
+        if (u.type !== 'instagram') continue;
+        const pct = Math.max(Number(u.call_count) || 0, Number(u.total_cputime) || 0, Number(u.total_time) || 0);
+        const esperaMin = Number(u.estimated_time_to_regain_access) || 0;
+        r = { pct: Math.max(pct, r?.pct ?? 0), esperaMin: Math.max(esperaMin, r?.esperaMin ?? 0) };
+      }
+    }
+    return r;
+  } catch {
+    return null;
+  }
 }
 
 const RUPLOAD = /^https:\/\/rupload\.facebook\.com\/ig-api-upload\/v\d+\.\d+\/[A-Za-z0-9_]+$/;
@@ -79,6 +108,7 @@ export function createMetaIgClient(o: { token: string; igUserId: string; version
   if (!/^\d+$/.test(o.igUserId)) throw new Error('META_IG_USER_ID inválido');
   const base = `https://graph.facebook.com/${o.version}`;
   const segredos = [o.token];
+  let ultimoUso: { pct: number; esperaMin: number } | null = null;
 
   async function call(op: MetaOp, url: string, init: RequestInit, auth: string, timeoutMs: number): Promise<Record<string, unknown>> {
     let res: Response;
@@ -87,6 +117,8 @@ export function createMetaIgClient(o: { token: string; igUserId: string; version
     } catch (e) {
       throw new MetaError(op, null, { message: `rede: ${e instanceof Error ? e.message : String(e)}` }, segredos);
     }
+    const uso = lerUsoBuc(res.headers.get('x-business-use-case-usage'));
+    if (uso) ultimoUso = uso;
     const body = ((await res.json().catch(() => null)) ?? {}) as Record<string, unknown>;
     const err = body.error as GraphErro | undefined;
     if (!res.ok || err) throw new MetaError(op, res.status, err ?? { message: `HTTP ${res.status}` }, segredos);
@@ -154,5 +186,23 @@ export function createMetaIgClient(o: { token: string; igUserId: string; version
       const b = await graph('permalink', `/${mediaId}?${new URLSearchParams({ fields: 'permalink' })}`);
       return typeof b.permalink === 'string' ? b.permalink : null;
     },
+
+    async insightsMidia(mediaId, metricas) {
+      checaId('insights', mediaId);
+      return graph('insights', `/${mediaId}/insights?${new URLSearchParams({ metric: metricas.join(',') })}`);
+    },
+
+    async insightsConta(metricas, since, until) {
+      const q = new URLSearchParams({
+        metric: metricas.join(','),
+        period: 'day',
+        metric_type: 'total_value',
+        since: String(Math.floor(since.getTime() / 1000)),
+        until: String(Math.floor(until.getTime() / 1000)),
+      });
+      return graph('insights', `/${o.igUserId}/insights?${q}`);
+    },
+
+    uso: () => ultimoUso,
   };
 }
