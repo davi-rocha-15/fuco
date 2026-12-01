@@ -160,6 +160,7 @@ interface FakeMeta extends MetaIgClient {
   falha?: Partial<Record<'criar' | 'enviar' | 'status' | 'publicar' | 'limite', Error>>;
   criado?: { caption: string; aiGenerated: boolean };
   bytes?: number;
+  since?: Date;
 }
 function fakeMeta(): FakeMeta {
   const m: FakeMeta = {
@@ -189,8 +190,9 @@ function fakeMeta(): FakeMeta {
       if (m.falha?.publicar) throw m.falha.publicar;
       return { mediaId: 'M1' };
     },
-    async limitePublicacao() {
+    async limitePublicacao(since) {
       m.log.push('limite');
+      m.since = since;
       if (m.falha?.limite) throw m.falha.limite;
       return { usado: m.usado, total: 50, duracaoSeg: 86400 };
     },
@@ -227,6 +229,8 @@ describe('publicador de Reels', () => {
     expect(meta.bytes).toBe(8);
     expect(sleeps).toEqual([60_000, 60_000]);
     expect(r.externalId).toBe('M1');
+    // a API recusa since de 24 h exatas ("has to be within 1 days ago", code 100): 23h55
+    expect(meta.since!.toISOString()).toBe('2026-11-30T15:35:00.000Z');
     expect(logs.find((l) => l.type === 'instagram.limite')).toMatchObject({ usado: 0, total: 50, duracaoSeg: 86400 });
     expect(logs.find((l) => l.type === 'instagram.publicado')).toMatchObject({ mediaId: 'M1', permalink: 'https://www.instagram.com/reel/XYZ/' });
   });

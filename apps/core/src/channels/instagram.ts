@@ -111,7 +111,8 @@ export function createInstagramPublisher(deps: InstagramDeps) {
   /** Consulta o limite e trava se não couber mais um. Devolve o número real que a API mandou. */
   async function checarLimite(meta: MetaIgClient) {
     const now = deps.now();
-    const l = await meta.limitePublicacao(new Date(now.getTime() - 86_400_000));
+    // `since` de 24 h exatas volta code 100 ("has to be within 1 days ago", testado em 2026-12-01): 23h55.
+    const l = await meta.limitePublicacao(new Date(now.getTime() - 86_400_000 + 5 * 60_000));
     ultimoLimite = { at: now.toISOString(), ...l };
     deps.log({ type: 'instagram.limite', usado: l.usado, total: l.total, duracaoSeg: l.duracaoSeg, tetoConfig: deps.tetoDiario });
     const teto = Math.min(deps.tetoDiario, l.total ?? deps.tetoDiario);
