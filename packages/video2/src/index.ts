@@ -4,3 +4,5 @@ export type { Video2Input, Video2Props } from './schema.js';
 export { discountPercent, formatCents } from './format.js';
 export { durationInFrames, FPS, HEIGHT, LEAD_FRAMES, TAIL_FRAMES, timelineOf, WIDTH } from './timeline.js';
 export const COMPOSITION_ID = 'Video2Produto';
+export { parseStoryProps, STORY_COMPOSITION_ID, STORY_DURATION_FRAMES, STORY_SAFE, storyPropsSchema, storyTimeline } from './storySchema.js';
+export type { StoryInput, StoryProps } from './storySchema.js';
