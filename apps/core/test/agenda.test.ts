@@ -40,7 +40,7 @@ interface Fake {
 }
 
 /** Agendador com relógio, recheck e Telegram de mentira. `recheck` padrão: confirma o preço atual agora. */
-function agenda(o: { cfg?: AgendaConfig; recheck?: (productId: string, f: Fake) => Promise<void>; publishers?: Partial<Record<Channel, Publisher>> } = {}) {
+function agenda(o: { cfg?: AgendaConfig; recheck?: (productId: string, f: Fake) => Promise<void>; publishers?: Partial<Record<Channel, Publisher>>; linkDaPublicacao?: (sourceUrl: string, publicationId: string) => Promise<string> } = {}) {
   const f: Fake = { clock: NOW, rechecks: [], notes: [], published: [] };
   const recheck = o.recheck ?? (async (productId: string) => void (await ctx.db.update(listings).set({ priceCheckedAt: f.clock }).where(eq(listings.productId, productId))));
   const spy: Publisher = { dryRun: true, async publish(p) { f.published.push(p); return { externalId: null }; } };
@@ -51,6 +51,7 @@ function agenda(o: { cfg?: AgendaConfig; recheck?: (productId: string, f: Fake) 
     recheck: async (pid) => { f.rechecks.push(pid); await recheck(pid, f); },
     publishers: { whatsapp: spy, instagram_reels: spy, instagram_stories: spy, tiktok: spy, ...o.publishers },
     notify: async (t) => void f.notes.push(t),
+    ...(o.linkDaPublicacao ? { linkDaPublicacao: o.linkDaPublicacao } : {}),
     log: () => {},
   });
   return { svc, f };
@@ -440,6 +441,37 @@ describe('disparo: recheck de preço e publicador dry-run', () => {
     expect((await ctx.db.select().from(publications)).every((x) => x.dryRun)).toBe(true);
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(dryRunPublisher().dryRun).toBe(true);
+  });
+
+  test('P20: WhatsApp real sai com link próprio da publicação (subId = id da publicação) e a publicação guarda esse id', async () => {
+    const enviados: PublishPayload[] = [];
+    const wa: Publisher = { dryRun: false, async publish(p) { enviados.push(p); return { externalId: 'MSG1' }; } };
+    const pedidos: [string, string][] = [];
+    const { svc, f } = agenda({ publishers: { whatsapp: wa }, linkDaPublicacao: async (u, id) => (pedidos.push([u, id]), 'https://s.shopee.com.br/FICTsh09x') });
+    f.clock = B('2026-11-27', '07:30');
+    const p = await agendado();
+    await ctx.db.update(listings).set({ sourceUrl: 'https://shopee.com.br/product/383864148/26444674638' }).where(eq(listings.id, p.listingId));
+    await svc.planejar(p.packageId);
+    f.clock = B('2026-11-27', '08:00');
+    expect(await svc.despachar()).toMatchObject({ published: 1 });
+    expect(enviados[0]!.link).toBe('https://s.shopee.com.br/FICTsh09x');
+    expect(enviados[0]!.texto).toContain('https://s.shopee.com.br/FICTsh09x');
+    expect(enviados[0]!.texto).not.toContain(LINK);
+    const [pub] = await ctx.db.select().from(publications);
+    expect(pedidos).toEqual([['https://shopee.com.br/product/383864148/26444674638', pub!.id]]);
+  });
+
+  test('P20: falha ao gerar o link da publicação → sai com o link do listing (sem atribuição), não deixa de publicar', async () => {
+    const enviados: PublishPayload[] = [];
+    const wa: Publisher = { dryRun: false, async publish(p) { enviados.push(p); return { externalId: 'MSG1' }; } };
+    const { svc, f } = agenda({ publishers: { whatsapp: wa }, linkDaPublicacao: async () => { throw new Error('shopee fora'); } });
+    f.clock = B('2026-11-27', '07:30');
+    const p = await agendado();
+    await ctx.db.update(listings).set({ sourceUrl: 'https://shopee.com.br/product/383864148/26444674638' }).where(eq(listings.id, p.listingId));
+    await svc.planejar(p.packageId);
+    f.clock = B('2026-11-27', '08:00');
+    expect(await svc.despachar()).toMatchObject({ published: 1 });
+    expect(enviados[0]!.link).toBe(LINK);
   });
 
   test('publicador que falha → failed com o erro; os outros itens seguem', async () => {

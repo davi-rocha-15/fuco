@@ -17,13 +17,16 @@ const ROOT = mkdtempSync(join(tmpdir(), 'fuco-ig-rotas-'));
 const meta = { log: [] as string[], falhaPublicar: null as Error | null };
 const client: MetaIgClient = {
   igUserId: IG,
-  async criarContainerReels() { meta.log.push('criar'); return { id: 'C1', uri: 'https://rupload.facebook.com/ig-api-upload/v25.0/C1' }; },
-  async criarContainerStory() { meta.log.push('criar_story'); return { id: 'S1', uri: 'https://rupload.facebook.com/ig-api-upload/v25.0/S1' }; },
+  async criarContainerReels() { meta.log.push('criar'); return { id: 'C1', uri: 'https://rupload.facebook.com/ig-api-upload/v27.0/C1' }; },
+  async criarContainerStory() { meta.log.push('criar_story'); return { id: 'S1', uri: 'https://rupload.facebook.com/ig-api-upload/v27.0/S1' }; },
   async enviarVideo() { meta.log.push('enviar'); },
   async statusContainer() { meta.log.push('status'); return { statusCode: 'FINISHED', status: null }; },
   async publicar() { meta.log.push('publicar'); if (meta.falhaPublicar) throw meta.falhaPublicar; return { mediaId: 'M1' }; },
   async limitePublicacao() { meta.log.push('limite'); return { usado: 0, total: 50, duracaoSeg: 86400 }; },
   async permalink() { return 'https://www.instagram.com/reel/PRIMEIRO/'; },
+  async insightsMidia() { return { data: [] }; },
+  async insightsConta() { return { data: [] }; },
+  uso: () => null,
 };
 const notes: { text: string; buttons?: { text: string; data: string }[][] }[] = [];
 const videos: { path: string; caption: string }[] = [];

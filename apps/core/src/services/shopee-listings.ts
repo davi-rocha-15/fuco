@@ -5,12 +5,13 @@ import { listings, products } from '../db/schema.js';
 import { RuleError } from '../errors.js';
 import { ShopeeLinkError, type Offer, type ShopeeAdapter } from '../integrations/shopee/index.js';
 import { createListing, updatePrice } from './listings.js';
+import { SUBID_VITRINE } from '../metrics/attribution.js';
 
 /**
  * Link da Shopee para um produto que o Core já tem. Ordem:
  * 1. checa produto e listing antes de gastar chamada na Shopee;
  * 2. detalhe pela API (productOfferV2 por itemId);
- * 3. generateShortLink (1 chamada) → validateAffiliateLink;
+ * 3. generateShortLink (1 chamada, P20: subId "vitrine": é o link da vitrine e do pacote) → validateAffiliateLink;
  * 4. createListing (P04: valida o link de novo, único por produto e plataforma, origem 'generated');
  * 5. updatePrice (P04: preço e price_checked_at; preço cheio null, a API não tem).
  */
@@ -33,7 +34,7 @@ export async function createShopeeListing(
 
   let affiliateUrl: string;
   try {
-    affiliateUrl = await shopee.generateShortLink(offer.productUrl);
+    affiliateUrl = await shopee.generateShortLink(offer.productUrl, [SUBID_VITRINE]);
   } catch (err) {
     if (err instanceof ShopeeLinkError) {
       if (err.linkReason) throw new RuleError(422, err.linkReason, LINK_REJECTION_MESSAGES[err.linkReason]);

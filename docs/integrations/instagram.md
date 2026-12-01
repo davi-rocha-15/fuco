@@ -1,13 +1,13 @@
 # Instagram Platform API — Reels e stories
 
-> **P15 (2026-12-01): caminho em uso = Instagram API com login unificado** (Facebook Login for Business, token de usuário do sistema, `graph.facebook.com` + `rupload.facebook.com`, Graph API **v25.0**). As seções abaixo da linha "Registro de 2026-11-26" são o levantamento antigo (login do Instagram) e ficam só como histórico.
+> **P15 (2026-12-01): caminho em uso = Instagram API com login unificado** (Facebook Login for Business, token de usuário do sistema, `graph.facebook.com` + `rupload.facebook.com`, Graph API **v27.0** desde a P20; era v25.0). As seções abaixo da linha "Registro de 2026-11-26" são o levantamento antigo (login do Instagram) e ficam só como histórico.
 
 ## P15 — conferido na doc oficial em 2026-12-01
 
 Fontes: `instagram-platform/content-publishing`, `content-publishing/resumable-uploads`, `instagram-graph-api/reference/ig-user/media`, `.../ig-user/content_publishing_limit`, `.../ig-container`, `.../ig-media`, `instagram-platform/overview`, `graph-api/guides/error-handling`, `graph-api/changelog` (todas em developers.facebook.com/docs).
 
 - **Login unificado:** permissões `instagram_basic` + `instagram_content_publish`; token "Business Integration System User Access Token"; exige portfólio empresarial. Recomendado pela Meta para integrações novas.
-- **Versão:** v25.0 (lançada 2026-02-18, disponível até 2028-07-29). A mais nova é v27.0 (2026-11-04); ficamos na v25.0 por pedido do Davi (`config/instagram.json`, `graphVersion`).
+- **Versão:** **v27.0** (lançada 2026-11-04; changelog oficial: "The latest Graph API version is: v27.0"), a mesma que a API devolve nas URLs de paginação. Subiu da v25.0 na P20, num lugar só (`config/instagram.json`, `graphVersion`). O changelog da v26/v27 não muda nada de publicação nem de insights do Instagram. Os testes de Reels e stories passaram de novo com a v27.0.
 - **Upload resumível (sem URL pública):** "available only for apps that have implemented Facebook Login for Business". A tabela de hosts da página de publicação lista `rupload.facebook.com` para login unificado e login do Facebook (não para o login do Instagram).
   1. `POST https://graph.facebook.com/v25.0/{IG_USER_ID}/media` com `media_type=REELS`, `upload_type=resumable`, `caption`, `is_ai_generated` → `{"id", "uri": "https://rupload.facebook.com/ig-api-upload/v25.0/{CONTAINER_ID}"}`. Parâmetros de Reels aceitos no resumível: `audio_name, caption, collaborators, cover_url, is_ai_generated, location_id, thumb_offset, user_tags` ("Other parameters are not supported": por isso **não** mandamos `share_to_feed`).
   2. `POST {uri}` com headers `Authorization: OAuth <token>`, `offset: 0`, `file_size: <bytes>` e o MP4 no corpo → `{"success": true, "message": "Upload successful."}`.
@@ -95,3 +95,17 @@ Fontes: `instagram-graph-api/reference/ig-user/media` (seções "Video Story Con
 - Shopping tags e filtros na publicação.
 - Rótulo de IA além de `is_ai_generated`.
 - Mais de uma private reply por comentário sem resposta da pessoa.
+
+## P20: insights (métricas por publicação e da conta) — 2026-12-01
+
+Fontes oficiais lidas: `developers.facebook.com/docs/instagram-platform/reference/instagram-media/insights`, `.../documentation/instagram-platform/api-reference/instagram-user/insights`, `.../docs/graph-api/overview/rate-limiting`, `.../docs/graph-api/changelog` (v27.0) e o changelog da Instagram Platform. **Chamadas reais** (v27.0, login unificado, conta `fuco_01`, ~20 leituras, nenhuma escrita):
+
+- **Permissão:** `instagram_manage_insights` já funciona no token do usuário do sistema (as leituras voltaram 200).
+- **Reel** (`GET /{media-id}/insights`): aceitou `views, reach, likes, comments, saved, shares, total_interactions, ig_reels_avg_watch_time, ig_reels_video_view_total_time, reposts` numa chamada só. `total_views` também volta no login unificado (a doc diz "Facebook Login only"). Fica fora da config para não depender disso.
+- **Período:** pedir `period=day` volta `lifetime` mesmo assim. Para mídia, é sempre `lifetime`.
+- **Story com menos de 5 espectadores:** o erro `10` ("Not enough viewers for the media to show insights") vale para a **chamada inteira**, inclusive pedindo 1 métrica por vez. A doc fala por métrica. O Core grava todas como `null` (não é falha).
+- **Conta por dia** (`GET /{ig-user-id}/insights?period=day&metric_type=total_value&since&until`): voltaram `reach, views, accounts_engaged, total_interactions, likes, comments, shares, saves, replies, profile_links_taps`. `follows_and_unfollows` **não volta** (a doc: só com 100+ seguidores). `profile_views`, `follower_count` e `impressions` ficam fora (obsoletos ou fora da tabela da doc).
+- **Limite de taxa (doc):** "Calls within 24 hours = 4800 * Number of Impressions", por par app/usuário, numa janela móvel de 24 h. Cada resposta traz `X-Business-Use-Case-Usage` com `type: instagram`, `call_count`, `total_cputime`, `total_time` (%) e `estimated_time_to_regain_access` (min). O erro de limite do Instagram é o `80002`. Visto: `call_count: 1`.
+- **Como o Core respeita:** no máximo `maxChamadasPorCiclo` (40) por ciclo de 30 min; para o ciclo quando o uso passa de `usoMaxPct` (75%); um erro de limite (`4`, `17`, `32`, `341`, `613`, `80002`) pausa a coleta pela espera do cabeçalho, no mínimo `esperaLimiteMin` (60 min). Tudo em `config/metricas.json`.
+- **Quando coleta:** Reel 1 h, 24 h, 7 dias e 28 dias depois de publicar. Story a cada 2 h e a última em 23 h (a Meta só guarda 24 h). Story que passou de 24 h sem coletar vira `perdida`, sem chamada, com 1 alerta por dia. A conta: o dia anterior, depois das 03:00 (a doc avisa atraso de até 48 h).
+- **Onde fica:** tabela `metrics` (uma linha por coleta: `kind`, `status`, `slot_h`, `values`) e `account_metrics` (uma por dia). Leitura: `GET /v1/metricas?periodo=hoje|semana`, `GET /v1/metricas/publicacoes?desde=AAAA-MM-DD`, `fuco metricas [hoje|semana]` e uma linha no resumo das 20h do Telegram.

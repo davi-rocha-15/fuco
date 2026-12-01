@@ -136,7 +136,7 @@ Resposta real (`fixtures/shopee/generateShortLink.json`):
 ```
 - **Formato:** `https://s.shopee.com.br/<código>`, sem query. Códigos vistos: 9 e 10 letras e números (`FICTsh01xx`, `FICTsh03x`, `FICTsh05x`). **Passa** em `config/link-rules.json` (teste em `parse.test.mjs`).
 - **É o mesmo link** que o `offerLink` do `productOfferV2` devolveu para o mesmo produto. Ou seja, para produtos que vêm do `productOfferV2`, o link já vem pronto.
-- `input.subIds: [String!]` existe. ❌ Não testado (limite de 5 visto só na doc SG).
+- `input.subIds: [String!]` existe. ✅ **Testado na P20** (ver a seção P20 abaixo).
 - O número em `utm_source=an_<id>` do `longLink` é **igual ao AppId** (conferido por máscara; o valor não está em lugar nenhum do repo).
 - `generateBatchShortLink(input: {links: [ShortLinkInput!]!})` → `{links {originUrl shortLink longLink success errorMessage} total successCount}`. ❌ Não chamado.
 
@@ -224,3 +224,23 @@ Só o corpo da resposta GraphQL. Mascarados: AppId, Secret, assinatura, `gads_t_
 
 ## Não verificado (resumo)
 Limite exato da janela do timestamp · limites de taxa e o código de rate limit · significado de `sortType`, `listType` e `matchId` · por que `keyword`/`shopId` dão `10000` (bug da Shopee ou restrição da conta) · `subIds` e `generateBatchShortLink` · valores e formato de qualquer campo do `conversionReport` · origem do `validationId` · se o `product_short link` do feed conta comissão · feed `DELTA` · se o feed e o `productOfferV2` cobrem os mesmos itens · se `price / (1 − priceDiscountRate/100)` dá o preço cheio.
+
+## P20: subIds e relatório de conversões (2026-12-01)
+
+**Doc oficial:** `affiliate.shopee.com.br/open_api` (e `/document`), `help.shopee.sg` 191702/191696 e os portais de ID e MY **só devolvem a casca em JS**; nada legível. A central de ajuda da Shopee (SG, portal de afiliados) diz que dá para pôr **até 5 Sub IDs** num link. Tamanho máximo e caracteres aceitos: **não documentados**.
+
+### `generateShortLink` com `subIds` ✅ (1 chamada real)
+```graphql
+mutation { generateShortLink(input: { originUrl: "https://shopee.com.br/product/383864148/26444674638", subIds: ["wa", "p0f3c2a9e8b7d4c1a9e6f5b4a3c2d1e0f"] }) { shortLink longLink } }
+```
+- Aceitou. O `shortLink` continua `https://s.shopee.com.br/<10 letras e números>`, ou seja, **passa na validação de links** igual.
+- O `longLink` voltou com `utm_content=wa-p0f3c2a9e8b7d4c1a9e6f5b4a3c2d1e0f---`: os subIds **unidos por `-` em 5 posições**. Logo, um subId com `-` quebraria a leitura. É esse o `utmContent` do `conversionReport` (o mesmo nome no schema); ❌ não visto num pedido real.
+- **Regra do Core:** até 5 subIds, cada um `^[A-Za-z0-9]{1,50}$` (o maior que usamos tem 33). Fora disso, recusa antes de chamar a API.
+- **Uso:** WhatsApp → link próprio por publicação, subId `p` + id da publicação sem hífens. Listing novo (vitrine e pacote) → subId `vitrine`. Reel e story **não têm link clicável** (o Reel diz "link na bio"; a API não publica figurinha de link no story): o clique deles passa pela vitrine e cai na conta do listing.
+
+### `conversionReport` com todos os status (P20) ⚠️
+- O Core pede por `purchaseTimeStart/End` (últimos 89 dias; acima de 3 meses dá `11001`), **sem** filtro de status, com `conversionId purchaseTime netCommission totalCommission utmContent orders { orderId orderStatus items { itemId completeTime refundAmount } }`. Todos os campos existem no schema.
+- **Status:** algum pedido `UNPAID`/`PENDING` → pendente; senão algum `COMPLETED` → confirmada; todos `CANCELLED` → cancelada.
+- **Comissão líquida:** `netCommission`. Pelo schema, o `totalCommission` vem antes da taxa de MCN (`mcnManagementFee`); a doc que diria isso não carrega. ❌ Não verificado num pedido real.
+- **Teto (P05):** só a confirmada entra, com a comissão líquida, no mês da conclusão. Queda depois de confirmada (reembolso) ou cancelamento depois de confirmada vira estorno (`reversed`) no mês em que apareceu. Pendente e cancelada antes de confirmar não entram.
+- **A 1ª conversão real manda um alerta no Telegram** para conferir valor e status no painel da Shopee. Até lá, com o relatório vazio, nada é gravado em `/v1/revenue`.
