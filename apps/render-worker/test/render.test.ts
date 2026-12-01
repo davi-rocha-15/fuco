@@ -117,6 +117,34 @@ describe('render real do V2', () => {
     expect((await readdir(join(root, 'produtos', PID, 'video'))).filter((f) => f.startsWith('.'))).toEqual([]);
   }, 240_000);
 
+  test('P15b: story real dentro da especificação de story da Meta (H.264 4:2:0, AAC 48 kHz, 7 s, moov no início)', async () => {
+    const r = await renderer.renderStory({ productId: PID, props: { title: 'Lanterna de teste', priceCents: 4990, originalPriceCents: null, vitrineNumber: 7 }, imageAbs });
+    const abs = join(root, r.path);
+    const probe = (args: string[]) => execFileSync('ffprobe', ['-v', 'error', ...args, '-of', 'json', abs]).toString();
+    const v = JSON.parse(probe(['-select_streams', 'v:0', '-show_entries', 'stream=codec_name,pix_fmt,width,height,r_frame_rate,field_order'])).streams[0];
+    expect(v).toMatchObject({ codec_name: 'h264', pix_fmt: 'yuv420p', width: 1080, height: 1920, r_frame_rate: '30/1' });
+    const a = JSON.parse(probe(['-select_streams', 'a:0', '-show_entries', 'stream=codec_name,sample_rate,channels,bit_rate'])).streams[0];
+    expect(a).toMatchObject({ codec_name: 'aac', sample_rate: '48000' });
+    expect(a.channels).toBeLessThanOrEqual(2);
+    expect(Number(a.bit_rate)).toBeLessThanOrEqual(130_000);
+    const dur = Number(JSON.parse(probe(['-show_entries', 'format=duration'])).format.duration);
+    expect(dur).toBeGreaterThanOrEqual(6.9);
+    expect(dur).toBeLessThanOrEqual(7.2);
+    expect(r.durationMs).toBe(7000);
+    expect(r.sizeBytes).toBeLessThan(100 * 1024 * 1024);
+    // moov antes do mdat (a doc pede o "moov atom at the front of the file")
+    const b = await readFile(abs);
+    const boxes: string[] = [];
+    for (let off = 0; off < b.length && boxes.length < 10; ) {
+      const size = b.readUInt32BE(off);
+      boxes.push(b.subarray(off + 4, off + 8).toString());
+      if (size < 8) break;
+      off += size;
+    }
+    expect(boxes.indexOf('moov')).toBeGreaterThan(-1);
+    expect(boxes.indexOf('moov')).toBeLessThan(boxes.indexOf('mdat'));
+  }, 240_000);
+
   test('renderStill do quadro 45: PNG 1080×1920', async () => {
     const out = join(root, 'still.png');
     await renderer.still({ props, imageAbs, audioAbs, frame: 45, output: out });
