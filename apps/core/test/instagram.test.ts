@@ -216,6 +216,13 @@ function fakeMeta(): FakeMeta {
     async permalink() {
       return 'https://www.instagram.com/reel/XYZ/';
     },
+    async insightsMidia() {
+      return { data: [] };
+    },
+    async insightsConta() {
+      return { data: [] };
+    },
+    uso: () => null,
   };
   return m;
 }

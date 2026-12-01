@@ -84,16 +84,12 @@ export function lerUsoBuc(header: string | null): { pct: number; esperaMin: numb
   if (!header) return null;
   try {
     const o = JSON.parse(header) as Record<string, { type?: string; call_count?: number; total_cputime?: number; total_time?: number; estimated_time_to_regain_access?: number }[]>;
-    let r: { pct: number; esperaMin: number } | null = null;
-    for (const lista of Object.values(o)) {
-      for (const u of Array.isArray(lista) ? lista : []) {
-        if (u.type !== 'instagram') continue;
-        const pct = Math.max(Number(u.call_count) || 0, Number(u.total_cputime) || 0, Number(u.total_time) || 0);
-        const esperaMin = Number(u.estimated_time_to_regain_access) || 0;
-        r = { pct: Math.max(pct, r?.pct ?? 0), esperaMin: Math.max(esperaMin, r?.esperaMin ?? 0) };
-      }
-    }
-    return r;
+    const us = Object.values(o).flatMap((lista) => (Array.isArray(lista) ? lista : [])).filter((u) => u.type === 'instagram');
+    if (us.length === 0) return null;
+    return {
+      pct: Math.max(...us.map((u) => Math.max(Number(u.call_count) || 0, Number(u.total_cputime) || 0, Number(u.total_time) || 0))),
+      esperaMin: Math.max(...us.map((u) => Number(u.estimated_time_to_regain_access) || 0)),
+    };
   } catch {
     return null;
   }

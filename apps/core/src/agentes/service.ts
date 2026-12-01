@@ -57,6 +57,8 @@ export interface AgentesDeps {
   capacidadeCanais?: (() => Promise<number | null>) | undefined;
   /** P13: agenda do dia seguinte em texto (vai no resumo das 20h). */
   agendaAmanha?: (() => Promise<string>) | undefined;
+  /** P20: alcance do dia e comissões pendentes/confirmadas (1 linha, no topo do resumo das 20h). */
+  linhaMetricas?: (() => Promise<string>) | undefined;
   log: (o: Record<string, unknown>) => void;
 }
 
@@ -399,11 +401,19 @@ export function createAgentesService(deps: AgentesDeps) {
     } catch (e) {
       deps.log({ type: 'agentes.resumo_agenda_falhou', err: e instanceof Error ? e.message : String(e) });
     }
+    let metricas: string | null = null;
+    try {
+      metricas = (await deps.linhaMetricas?.()) ?? null;
+    } catch (e) {
+      deps.log({ type: 'agentes.resumo_metricas_falhou', err: e instanceof Error ? e.message : String(e) });
+    }
     if (rows.length === 0 && manuais.length === 0) {
-      if (agenda) await deps.notify(agenda);
+      const so = [metricas, agenda].filter(Boolean).join('\n\n');
+      if (so) await deps.notify(so);
       return { sent: 0 };
     }
     const text = [
+      ...(metricas ? [metricas, ''] : []),
       ...(rows.length > 0 ? [`🤖 Aprovados automaticamente hoje (${rows.length}):`, ...rows.map((r) => `• #${r.n} ${r.title.slice(0, 70)}`), ''] : []),
       ...(manuais.length > 0 ? [`👤 Aprovados por você nas últimas 24 h (${manuais.length}):`, ...manuais.map((r) => `• #${r.n} ${r.title.slice(0, 70)}`), ''] : []),
       'Se algum não deveria ter entrado, toque em Reprovar (ou mande /reprovar <nº>): ele sai da vitrine na próxima sincronização.',

@@ -29,6 +29,14 @@ import { loadInstagramConfig } from './channels/instagram.js';
 import { loadWhatsappConfig } from './channels/whatsapp.js';
 import { startWhatsappWatchdog } from './channels/watchdog.js';
 import { getFlags } from './services/flags.js';
+import { createAlert } from './alerts.js';
+import { loadMetricasConfig } from './metrics/config.js';
+import { createMetricsCollector, inicioDiaBahia } from './metrics/collector.js';
+import { fetchAccountInsights, fetchMediaInsights } from './metrics/insights.js';
+import { syncConversions } from './metrics/conversions.js';
+import { startMetricasTick } from './metrics/tick.js';
+import { subIdDaPublicacao } from './metrics/attribution.js';
+import { bahiaDay } from './time.js';
 
 const config = loadConfig();
 const { db, sql } = createDb(config.DATABASE_URL);
@@ -57,7 +65,20 @@ const metaIg =
     ? createMetaIgClient({ token: config.META_IG_TOKEN, igUserId: config.META_IG_USER_ID, version: instagramCfg.graphVersion })
     : undefined;
 let notifyVideoTelegram: ((path: string, caption: string) => Promise<void>) | undefined;
+// Métricas (P20): insights do Instagram (só leitura) e conversões da Shopee.
+const metricasCfg = loadMetricasConfig(config.METRICAS_PATH);
+const insights = metaIg
+  ? {
+      midia: (id: string, kind: 'reel' | 'story', ms: string[]) => fetchMediaInsights(metaIg, id, kind, ms),
+      conta: (ms: string[], since: Date, until: Date) => fetchAccountInsights(metaIg, ms, since, until),
+      uso: () => metaIg.uso(),
+    }
+  : undefined;
 const app = buildServer({
+  ...(insights
+    ? { alcanceHoje: async () => (await insights.conta(['reach'], inicioDiaBahia(bahiaDay(new Date())), new Date())).values.reach ?? null }
+    : {}),
+  ...(shopee ? { linkDaPublicacao: (url: string, id: string) => shopee.generateShortLink(url, [subIdDaPublicacao(id)]) } : {}),
   evolution,
   ...(metaIg ? { instagram: { meta: metaIg, igUserId: metaIg.igUserId, cfg: instagramCfg } } : {}),
   notifyVideo: () => notifyVideoTelegram,
@@ -158,6 +179,24 @@ app.log.info({ everyMin: agentesCfg.tickMin }, 'agentes ligados (preparo e pedid
 const despacho = startDespacho({ svc: app.agenda, everyMs: agendaCfg.despachoMin * 60_000, log: (e) => app.log.info({ agenda: e }, String(e.type)), warn: (e) => app.log.warn({ agenda: e }, String(e.type)) });
 app.log.info({ everyMin: agendaCfg.despachoMin, whatsapp: evolution ? 'real' : 'dry-run' }, 'agenda ligada');
 
+// Métricas (P20): a cada cicloMin, os insights vencidos; 1 vez por dia, a conta de ontem e as conversões.
+const alert = createAlert(db, async (t) => notifyTelegram?.(t), (o) => app.log.warn({ alerta: o }, String(o.type)));
+const collector = insights
+  ? createMetricsCollector({ db, cfg: metricasCfg, insights, now: () => new Date(), alert, log: (e) => app.log.info({ metricas: e }, String(e.type)) })
+  : undefined;
+const metricasTick = startMetricasTick({
+  cfg: metricasCfg,
+  now: () => new Date(),
+  collectDue: collector ? () => collector.collectDue() : undefined,
+  collectAccountDay: collector ? (d) => collector.collectAccountDay(d) : undefined,
+  syncConversions: shopee
+    ? () => syncConversions({ db, fetch: (r) => shopee.fetchConversions(r), now: () => new Date(), alert, diasJanela: metricasCfg.conversoes.diasJanela })
+    : undefined,
+  log: (e) => app.log.info({ metricas: e }, String(e.type)),
+  warn: (e) => app.log.warn({ metricas: e }, String(e.type)),
+});
+app.log.info({ everyMin: metricasCfg.cicloMin, instagram: collector ? 'ligado' : 'sem token', conversoes: shopee ? 'ligado' : 'sem chave' }, 'métricas ligadas');
+
 // Vigia do WhatsApp (P14): canal ligado e desconectado → pausa e avisa 1 vez.
 const vigia = evolution
   ? startWhatsappWatchdog({
@@ -177,6 +216,7 @@ for (const sig of ['SIGTERM', 'SIGINT'] as const) {
     vitrineSync?.stop();
     agentesTick.stop();
     despacho.stop();
+    metricasTick.stop();
     vigia?.stop();
     void (approvalBot?.stop() ?? Promise.resolve())
       .then(() => app.close())

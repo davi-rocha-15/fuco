@@ -6,6 +6,7 @@ import { DEFAULT_AGENTES_PATH } from './agentes/config.js';
 import { DEFAULT_AGENDA_PATH, DEFAULT_STORIES_PATH } from './agenda/config.js';
 import { DEFAULT_WHATSAPP_PATH } from './channels/whatsapp.js';
 import { DEFAULT_INSTAGRAM_PATH } from './channels/instagram.js';
+import { DEFAULT_METRICAS_PATH } from './metrics/config.js';
 import { DEFAULT_LLM_MODELS_PATH } from './llm/models.js';
 import { DEFAULT_LINK_RULES_PATH } from './rules.js';
 import { parseEngineSpec } from './tts/index.js';
@@ -98,6 +99,8 @@ const env = z.object({
   WHATSAPP_GRUPO_TESTE_ID: optionalSecret,
   /** Instagram Reels (P15): login unificado, token de usuário do sistema (não expira). Nunca vai para log. */
   INSTAGRAM_PATH: z.string().default(DEFAULT_INSTAGRAM_PATH),
+  /** P20: config/metricas.json (coletas de insights e conversões). */
+  METRICAS_PATH: z.string().default(DEFAULT_METRICAS_PATH),
   META_IG_TOKEN: optionalSecret,
   META_IG_USER_ID: optionalSecret,
   META_APP_ID: optionalSecret,

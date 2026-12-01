@@ -24,6 +24,9 @@ const client: MetaIgClient = {
   async publicar() { meta.log.push('publicar'); if (meta.falhaPublicar) throw meta.falhaPublicar; return { mediaId: 'M1' }; },
   async limitePublicacao() { meta.log.push('limite'); return { usado: 0, total: 50, duracaoSeg: 86400 }; },
   async permalink() { return 'https://www.instagram.com/reel/PRIMEIRO/'; },
+  async insightsMidia() { return { data: [] }; },
+  async insightsConta() { return { data: [] }; },
+  uso: () => null,
 };
 const notes: { text: string; buttons?: { text: string; data: string }[][] }[] = [];
 const videos: { path: string; caption: string }[] = [];

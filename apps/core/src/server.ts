@@ -38,6 +38,8 @@ import type { MetaIgClient } from './channels/meta-ig.js';
 import { createInstagramPublisher, loadInstagramConfig, type InstagramConfig, type InstagramService } from './channels/instagram.js';
 import { registerAgendaRoutes } from './routes/agenda.js';
 import { CHANNELS } from './db/schema.js';
+import { registerMetricasRoutes } from './routes/metricas.js';
+import { linhaMetricas } from './metrics/report.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -101,6 +103,10 @@ export interface ServerDeps {
   whatsappCfg?: WhatsappConfig | undefined;
   /** Instagram Reels (P15): cliente Meta (login unificado) e a conta. Sem ele, o canal fica em dry-run. */
   instagram?: { meta: MetaIgClient; igUserId: string; cfg?: InstagramConfig; sleep?: (ms: number) => Promise<void> } | undefined;
+  /** P20: alcance de hoje na conta do Instagram (linha do resumo das 20h). Sem ele, "alcance indisponível". */
+  alcanceHoje?: (() => Promise<number | null>) | undefined;
+  /** P20: link de afiliado com o subId da publicação (WhatsApp). Sem ele, sai o link do listing. */
+  linkDaPublicacao?: ((sourceUrl: string, publicationId: string) => Promise<string>) | undefined;
   /** Vídeo para o chat do Davi (prévia do 1º Reel). */
   notifyVideo?: (() => ((path: string, caption: string) => Promise<void>) | undefined) | undefined;
 }
@@ -221,10 +227,12 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
       ...(mediaDeps ? { enqueueStory: (productId: string, scheduleItemId: string | null) => enqueueStory({ db, root: mediaDeps.root, rules: mediaDeps.rules, now }, { productId, scheduleItemId }) } : {}),
       storyRenderAntecedenciaMin: (deps.storiesCfg ?? loadStoriesConfig()).renderAntecedenciaMin,
       notify: notifyTg,
+      linkDaPublicacao: deps.linkDaPublicacao,
       log: (o) => app.log.info({ agenda: o }, String(o.type)),
     });
     app.decorate('agenda', agenda);
     registerAgendaRoutes(app, agenda);
+    registerMetricasRoutes(app, db, now);
     const canais = {
       db,
       agenda,
@@ -309,6 +317,7 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
       gateway,
       notify: async (text, buttons) => deps.agentesNotify?.()?.(text, buttons),
       agendaAmanha: () => agenda.textoAgenda(proximoDia(agenda.hoje())),
+      linhaMetricas: () => linhaMetricas({ db, now, alcanceHoje: deps.alcanceHoje }),
       capacidadeCanais: () => agenda.capacidadeLigada(),
       log: (o) => app.log.info({ agentes: o }, String(o.type)),
     });
