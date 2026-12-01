@@ -32,7 +32,9 @@ import { loadAgendaConfig, proximoDia, type AgendaConfig, type Channel } from '.
 import { createAgendaService, dryRunPublisher, type AgendaService, type Publisher } from './agenda/service.js';
 import type { EvolutionClient } from './channels/evolution.js';
 import { createWhatsappPublisher, loadWhatsappConfig, type WhatsappConfig, type WhatsappService } from './channels/whatsapp.js';
-import { canaisCallback, registerCanaisRoutes } from './routes/canais.js';
+import { canaisCallback, createInstagramPrimeiro, registerCanaisRoutes, type InstagramPrimeiro } from './routes/canais.js';
+import type { MetaIgClient } from './channels/meta-ig.js';
+import { createInstagramPublisher, loadInstagramConfig, type InstagramConfig, type InstagramService } from './channels/instagram.js';
 import { registerAgendaRoutes } from './routes/agenda.js';
 import { CHANNELS } from './db/schema.js';
 
@@ -45,6 +47,9 @@ declare module 'fastify' {
     whatsapp: WhatsappService;
     /** Botões dos canais no Telegram (P14): devolve a resposta, ou null se o dado não é daqui. */
     canaisCallback: (data: string) => Promise<string | null>;
+    instagram: InstagramService;
+    /** P15: prévia e publicação do 1º Reel (aprovação no Telegram). */
+    instagramPrimeiro: InstagramPrimeiro;
   }
 }
 
@@ -89,6 +94,10 @@ export interface ServerDeps {
   evolution?: EvolutionClient | undefined;
   whatsappGrupos?: { teste: string | undefined; real: string | undefined } | undefined;
   whatsappCfg?: WhatsappConfig | undefined;
+  /** Instagram Reels (P15): cliente Meta (login unificado) e a conta. Sem ele, o canal fica em dry-run. */
+  instagram?: { meta: MetaIgClient; igUserId: string; cfg?: InstagramConfig; sleep?: (ms: number) => Promise<void> } | undefined;
+  /** Vídeo para o chat do Davi (prévia do 1º Reel). */
+  notifyVideo?: (() => ((path: string, caption: string) => Promise<void>) | undefined) | undefined;
 }
 
 /** Nada que possa ter chave ou senha vai para o log. */
@@ -177,14 +186,29 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
       log: (o) => app.log.info({ whatsapp: o }, String(o.type)),
     });
     app.decorate('whatsapp', whatsapp);
+    const agendaCfg = deps.agendaCfg ?? loadAgendaConfig();
+    // Instagram (P15): publicador real de Reels; o teto da config é o compartilhado "instagram" (Reels + Stories).
+    const igCfg = deps.instagram?.cfg ?? loadInstagramConfig();
+    const instagram = createInstagramPublisher({
+      cfg: igCfg,
+      meta: deps.instagram?.meta,
+      igUserId: deps.instagram?.igUserId,
+      tetoDiario: agendaCfg.tetosCompartilhados.find((t) => t.nome === igCfg.tetoDiarioCompartilhado)?.tetoDiario ?? 50,
+      mediaRoot: deps.media?.root ?? '/midia',
+      now,
+      ...(deps.instagram?.sleep ? { sleep: deps.instagram.sleep } : {}),
+      log: (o) => app.log.info({ instagram: o }, String(o.type)),
+    });
+    app.decorate('instagram', instagram);
     const agenda = createAgendaService({
       db,
-      cfg: deps.agendaCfg ?? loadAgendaConfig(),
+      cfg: agendaCfg,
       now,
       recheck: (productId) => passos.recheck(productId),
       publishers: {
         ...(Object.fromEntries(CHANNELS.map((c) => [c, dryRunPublisher()])) as Record<Channel, Publisher>),
         ...(deps.evolution ? { whatsapp: whatsapp.publisher } : {}),
+        ...(deps.instagram ? { instagram_reels: instagram.publisher } : {}),
         ...deps.agendaPublishers,
       },
       notify: notifyTg,
@@ -192,9 +216,25 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     });
     app.decorate('agenda', agenda);
     registerAgendaRoutes(app, agenda);
-    const canais = { db, agenda, whatsapp, grupoRealConfigurado: Boolean(whatsappGrupos.real), notify: async (t: string, b?: { text: string; data: string }[][]) => void (await notifyTg(t, b)) };
-    app.decorate('canaisCallback', canaisCallback(canais));
-    registerCanaisRoutes(app, canais);
+    const canais = {
+      db,
+      agenda,
+      whatsapp,
+      grupoRealConfigurado: Boolean(whatsappGrupos.real),
+      notify: async (t: string, b?: { text: string; data: string }[][]) => void (await notifyTg(t, b)),
+      instagram,
+      notifyVideo: async (path: string, caption: string) => {
+        const f = deps.notifyVideo?.();
+        if (!f) throw new RuleError(503, 'telegram_nao_configurado');
+        await f(path, caption);
+      },
+      mediaRoot: deps.media?.root ?? '/midia',
+      log: (o: Record<string, unknown>) => app.log.info({ instagram: o }, String(o.type)),
+    };
+    const primeiro = createInstagramPrimeiro(canais);
+    app.decorate('instagramPrimeiro', primeiro);
+    app.decorate('canaisCallback', canaisCallback(canais, primeiro));
+    registerCanaisRoutes(app, canais, primeiro);
     const approval = createApprovalService({
       db,
       rules: reviewRules,

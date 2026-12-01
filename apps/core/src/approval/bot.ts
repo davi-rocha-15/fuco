@@ -52,6 +52,8 @@ export interface ApprovalBot {
   expireDue(): Promise<number>;
   /** Texto (com botões opcionais) para o chat do Davi: resumo diário da aprovação automática (P12). */
   notify(text: string, buttons?: { text: string; data: string }[][]): Promise<void>;
+  /** Vídeo com legenda para o chat do Davi (P15: prévia do 1º Reel). */
+  notifyVideo(filePath: string, caption: string): Promise<void>;
   handleUpdate(u: TgUpdate): Promise<void>;
   /** Uma chamada de getUpdates (long polling) e o tratamento do que veio. */
   pollOnce(timeoutSec: number): Promise<number>;
@@ -223,6 +225,11 @@ export function createApprovalBot(deps: BotDeps): ApprovalBot {
     async notify(text, buttons) {
       if (home === undefined) return;
       await tg.sendMessage(home, text.slice(0, MAX_TEXT), buttons ? { inline_keyboard: buttons.map((row) => row.map((b) => ({ text: b.text, callback_data: b.data }))) } : undefined);
+    },
+
+    async notifyVideo(filePath, caption) {
+      if (home === undefined) return;
+      await tg.sendVideo(home, filePath, { caption: caption.slice(0, 1024) });
     },
 
     async sendDue() {

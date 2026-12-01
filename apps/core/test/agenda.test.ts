@@ -7,6 +7,7 @@ import { loadAgendaConfig, type AgendaConfig, type Channel } from '../src/agenda
 import { createAgendaService, dryRunPublisher, type PublishPayload, type Publisher } from '../src/agenda/service.js';
 import { agentCandidates, approvalPackages, creativeRequests, listings, media, publications, renderJobs, scheduleItems } from '../src/db/schema.js';
 import { RuleError } from '../src/errors.js';
+import { setFlag } from '../src/services/flags.js';
 import { CanalIndisponivel, EnvioRecusado } from '../src/channels/erros.js';
 import { LINK, NOW, produtoPronto } from './support/package.js';
 import { newProduct, setupTestApp, type TestCtx } from './support/app.js';
@@ -24,6 +25,8 @@ const B = (day: string, hhmm: string) => new Date(`${day}T${hhmm}:00.000-03:00`)
 const hm = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Bahia', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
 
 async function ligar(...canais: Channel[]) {
+  // P15: o canal de Reels só liga pela API depois do 1º Reel aprovado no Telegram.
+  if (canais.includes('instagram_reels')) await setFlag(ctx.db, 'instagram_1o_reel', true);
   for (const c of canais) expect((await ctx.put(`/v1/flags/canal_${c}`, { enabled: true })).status).toBe(200);
 }
 

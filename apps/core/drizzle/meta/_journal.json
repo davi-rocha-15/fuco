@@ -92,6 +92,13 @@
       "when": 1796147890029,
       "tag": "0012_p14_whatsapp_fila",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796151553184,
+      "tag": "0013_p15_instagram_1o_reel",
+      "breakpoints": true
     }
   ]
 }

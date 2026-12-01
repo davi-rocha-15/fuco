@@ -94,6 +94,11 @@ services:
       EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-fuco}
       WHATSAPP_GRUPO_ID: ${WHATSAPP_GRUPO_ID:-}
       WHATSAPP_GRUPO_TESTE_ID: ${WHATSAPP_GRUPO_TESTE_ID:-}
+      # Instagram Reels (P15): login unificado (graph.facebook.com + upload resumível no rupload.facebook.com).
+      # Token de usuário do sistema; sem token ou conta, o canal fica em dry-run. O 1º Reel só sai pelo botão no Telegram.
+      META_IG_TOKEN: ${META_IG_TOKEN:-}
+      META_IG_USER_ID: ${META_IG_USER_ID:-}
+      META_APP_ID: ${META_APP_ID:-}
     volumes:
       - ${MEDIA_ROOT:?defina MEDIA_ROOT}:/midia
     ports:
