@@ -315,3 +315,33 @@ describe('fuco agentes', () => {
     expect((await cli(['agentes', 'encerrar', ID, 'x'], f.fetch)).code).toBe(1);
   });
 });
+
+describe('fuco agenda (P13)', () => {
+  const body = { dia: '2026-12-02', canais: { whatsapp: true }, itens: [] };
+  test('sem argumento ou "hoje" → GET /v1/agenda?dia=hoje', async () => {
+    const f = fakeFetch({ 'GET /v1/agenda': { status: 200, body } });
+    expect((await cli(['agenda'], f.fetch)).json).toEqual(body);
+    await cli(['agenda', 'hoje'], f.fetch);
+    expect(f.calls.map((c) => c.url)).toEqual(['/v1/agenda?dia=hoje', '/v1/agenda?dia=hoje']);
+  });
+
+  test('"amanha" (e "amanhã") e data AAAA-MM-DD', async () => {
+    const f = fakeFetch({ 'GET /v1/agenda': { status: 200, body } });
+    await cli(['agenda', 'amanha'], f.fetch);
+    await cli(['agenda', 'amanhã'], f.fetch);
+    await cli(['agenda', '2026-12-05'], f.fetch);
+    expect(f.calls.map((c) => c.url)).toEqual(['/v1/agenda?dia=amanha', '/v1/agenda?dia=amanha', '/v1/agenda?dia=2026-12-05']);
+  });
+
+  test('dia inválido → uso (exit 1), sem chamar o Core', async () => {
+    const f = fakeFetch({});
+    const r = await cli(['agenda', 'ontem'], f.fetch);
+    expect(r.code).toBe(1);
+    expect(f.calls).toHaveLength(0);
+  });
+
+  test('despachar → POST /v1/agenda/despachar', async () => {
+    const f = fakeFetch({ 'POST /v1/agenda/despachar': { status: 200, body: { published: 1 } } });
+    expect((await cli(['agenda', 'despachar'], f.fetch)).json).toEqual({ published: 1 });
+  });
+});
