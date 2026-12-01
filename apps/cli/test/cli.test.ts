@@ -345,3 +345,19 @@ describe('fuco agenda (P13)', () => {
     expect((await cli(['agenda', 'despachar'], f.fetch)).json).toEqual({ published: 1 });
   });
 });
+
+describe('fuco metricas (P20)', () => {
+  const body = { periodo: 'semana', desde: '2026-11-27', publicacoes: [], conta: [], comissoes: { pendenteCents: 0, confirmadaCents: 0, canceladas: 0, estornoCents: 0 } };
+  test('sem argumento ou "semana" → GET /v1/metricas?periodo=semana; "hoje" → periodo=hoje', async () => {
+    const f = fakeFetch({ 'GET /v1/metricas': { status: 200, body } });
+    expect((await cli(['metricas'], f.fetch)).json).toEqual(body);
+    await cli(['metricas', 'semana'], f.fetch);
+    await cli(['metricas', 'hoje'], f.fetch);
+    expect(f.calls.map((c) => c.url)).toEqual(['/v1/metricas?periodo=semana', '/v1/metricas?periodo=semana', '/v1/metricas?periodo=hoje']);
+  });
+  test('período desconhecido → uso (exit 1), sem chamada', async () => {
+    const f = fakeFetch({});
+    expect((await cli(['metricas', 'mes'], f.fetch)).code).toBe(1);
+    expect(f.calls).toHaveLength(0);
+  });
+});
