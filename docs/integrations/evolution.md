@@ -36,7 +36,8 @@ Content-Type: multipart/form-data
   fileName  = foto.jpg
 ```
 - A spec 2.3.7 declara `media` como **arquivo binário (multipart)**. Não cita URL, base64 nem `mimetype`. Resposta: `MessageResponse` {`key`, `message`, `status`}, sem exemplo de `key.id` (o Core guarda `key.id` se vier).
-- **P14:** o Core usa exatamente isso (`apps/core/src/channels/evolution.ts`), com `number` = JID do grupo. Sem retry no envio (repetir pode duplicar a mensagem).
+- ⚠️ **Divergência da doc (P14, 2026-12-01):** na 2.3.8 o binário vai no campo **`file`**, não `media`. A rota usa `multer.single("file")` (conferido no `dist/main.js` da imagem); com `media` ela responde `500 {"message":"Unexpected field"}` e nada é enviado.
+- **P14:** o Core manda `number` (JID do grupo), `mediatype=image`, `file`, `caption` e `fileName` (`apps/core/src/channels/evolution.ts`). Sem retry no envio (repetir pode duplicar a mensagem).
 
 ## Instância (P14)
 - `POST /instance/create` JSON `{instanceName, qrcode, integration}` → 201 com `qrcode.base64` (`data:image/png;base64,...`). A doc não lista os valores de `integration`; o exemplo de resposta mostra `WHATSAPP-BAILEYS`, que foi o usado.

@@ -172,7 +172,7 @@ describe('travas da conta', () => {
 });
 
 describe('cliente da Evolution', () => {
-  test('sendMedia em multipart (number, mediatype=image, media binário, caption, fileName) com apikey; connectionState', async () => {
+  test('sendMedia em multipart (number, mediatype=image, file binário, caption, fileName) com apikey; connectionState', async () => {
     const calls: { url: string; init: RequestInit }[] = [];
     const fetchFake = (async (url: string, init: RequestInit) => {
       calls.push({ url, init });
@@ -189,7 +189,9 @@ describe('cliente da Evolution', () => {
     expect(form.get('mediatype')).toBe('image');
     expect(form.get('caption')).toBe('legenda');
     expect(form.get('fileName')).toBe('foto.jpg');
-    expect(form.get('media')).toBeInstanceOf(Blob);
+    // A spec da doc diz `media`, mas a 2.3.8 usa multer.single("file") (conferido no código da imagem): o binário vai em `file`.
+    expect(form.get('file')).toBeInstanceOf(Blob);
+    expect(form.get('media')).toBeNull();
   });
 
   test('erro HTTP vira EvolutionError com o status', async () => {

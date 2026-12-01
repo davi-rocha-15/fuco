@@ -1,7 +1,9 @@
 // Cliente mínimo da Evolution API v2.3.8 (P14). Só o que a doc oficial documenta e o canal precisa
 // (docs/integrations/evolution.md, conferido em 2026-12-01 em docs.evolutionfoundation.com.br):
 //   GET  /instance/connectionState/{instance} → {"instance": {"instanceName", "state": "open|close|connecting"}}
-//   POST /message/sendMedia/{instance}       multipart: number, mediatype=image, media (binário), caption, fileName
+//   POST /message/sendMedia/{instance}       multipart: number, mediatype=image, file (binário), caption, fileName
+//   (a spec da doc chama o binário de `media`; a 2.3.8 usa multer.single("file"): com `media` responde
+//    500 "Unexpected field". Conferido no código da imagem em 2026-12-01.)
 // De propósito NÃO existe aqui: criar grupo, adicionar/remover participante, mandar texto avulso ou mensagem privada.
 // Sem retry no envio: repetir pode duplicar a mensagem no grupo.
 
@@ -58,7 +60,7 @@ export function createEvolutionClient(o: { baseUrl: string; apiKey: string; inst
       form.set('mediatype', 'image');
       form.set('caption', caption);
       form.set('fileName', img.fileName);
-      form.set('media', new Blob([img.bytes], { type: img.mimeType }), img.fileName);
+      form.set('file', new Blob([img.bytes], { type: img.mimeType }), img.fileName);
       const b = (await call('sendMedia', `/message/sendMedia/${inst}`, { method: 'POST', body: form })) as { key?: { id?: unknown } } | null;
       return { externalId: typeof b?.key?.id === 'string' ? b.key.id : null };
     },
