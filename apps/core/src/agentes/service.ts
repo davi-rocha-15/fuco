@@ -7,7 +7,7 @@
 // Estados do candidato: proposed → selected → preparing → packaged (skipped/failed saem).
 // Limites (config/agentes.json): produtos novos por dia, produtos por vendedor por dia, 1 render por vez,
 // pacotes pendentes no Telegram, despertares por agente. Nenhum gasta reais.
-import { and, asc, count, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { agentCandidates, agentOpenings, agentWakes, approvalPackages, creativeRequests, listings, products, renderJobs } from '../db/schema.js';
 import { RuleError } from '../errors.js';
@@ -386,24 +386,31 @@ export function createAgentesService(deps: AgentesDeps) {
       .innerJoin(products, eq(products.id, approvalPackages.productId))
       .where(and(eq(approvalPackages.autoApproved, true), eq(approvalPackages.status, 'approved'), isNull(approvalPackages.autoNotifiedAt)))
       .orderBy(asc(approvalPackages.decidedAt));
+    // P15b: os aprovados por mim (Telegram ou Painel) nas últimas 24 h também vêm, com Reprovar (rp:).
+    const manuais = await db
+      .select({ id: approvalPackages.id, title: products.title, n: products.vitrineNumber })
+      .from(approvalPackages)
+      .innerJoin(products, eq(products.id, approvalPackages.productId))
+      .where(and(eq(approvalPackages.autoApproved, false), eq(approvalPackages.status, 'approved'), inArray(approvalPackages.decidedVia, ['telegram', 'api']), gt(approvalPackages.decidedAt, new Date(deps.now().getTime() - 86_400_000))))
+      .orderBy(asc(approvalPackages.decidedAt));
     let agenda: string | null = null;
     try {
       agenda = (await deps.agendaAmanha?.()) ?? null;
     } catch (e) {
       deps.log({ type: 'agentes.resumo_agenda_falhou', err: e instanceof Error ? e.message : String(e) });
     }
-    if (rows.length === 0) {
+    if (rows.length === 0 && manuais.length === 0) {
       if (agenda) await deps.notify(agenda);
       return { sent: 0 };
     }
     const text = [
-      `🤖 Aprovados automaticamente hoje (${rows.length}):`,
-      ...rows.map((r) => `• #${r.n} ${r.title.slice(0, 70)}`),
-      '',
-      'Se algum não deveria ter entrado, toque em Reprovar: ele sai da vitrine na próxima sincronização.',
+      ...(rows.length > 0 ? [`🤖 Aprovados automaticamente hoje (${rows.length}):`, ...rows.map((r) => `• #${r.n} ${r.title.slice(0, 70)}`), ''] : []),
+      ...(manuais.length > 0 ? [`👤 Aprovados por você nas últimas 24 h (${manuais.length}):`, ...manuais.map((r) => `• #${r.n} ${r.title.slice(0, 70)}`), ''] : []),
+      'Se algum não deveria ter entrado, toque em Reprovar (ou mande /reprovar <nº>): ele sai da vitrine na próxima sincronização.',
       ...(agenda ? ['', agenda] : []),
     ].join('\n');
-    await deps.notify(text, rows.map((r) => [{ text: `❌ Reprovar #${r.n}`, data: `au:${r.id}:r` }]));
+    await deps.notify(text, [...rows.map((r) => [{ text: `❌ Reprovar #${r.n}`, data: `au:${r.id}:r` }]), ...manuais.map((r) => [{ text: `❌ Reprovar #${r.n}`, data: `rp:${r.id}` }])]);
+    if (rows.length === 0) return { sent: 0 };
     await db.update(approvalPackages).set({ autoNotifiedAt: deps.now() }).where(inArray(approvalPackages.id, rows.map((r) => r.id)));
     return { sent: rows.length };
   }

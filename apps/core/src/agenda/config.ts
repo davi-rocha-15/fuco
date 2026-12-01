@@ -21,6 +21,8 @@ function dentro(min: number, s: { inicio: string; fim: string }): boolean {
 const canal = z
   .object({
     rede: z.enum(NETWORKS),
+    /** P15b: os horários deste canal vêm de outro arquivo (os stories: config/stories.json). */
+    slotsEm: z.string().optional(),
     slots: z.array(HHMM).min(1),
     tetoDiario: z.number().int().min(0),
     silencio: z.object({ inicio: HHMM, fim: HHMM }),
@@ -53,9 +55,31 @@ const schema = z.object({
 export type AgendaConfig = Omit<z.infer<typeof schema>, 'fonte'>;
 
 export const DEFAULT_AGENDA_PATH = fileURLToPath(new URL('../../../../config/agenda.json', import.meta.url));
+export const DEFAULT_STORIES_PATH = fileURLToPath(new URL('../../../../config/stories.json', import.meta.url));
 
-export function loadAgendaConfig(path: string = DEFAULT_AGENDA_PATH): AgendaConfig {
-  const r = schema.safeParse(JSON.parse(readFileSync(path, 'utf8')));
+/** P15b: config/stories.json — horários dos stories e antecedência do render. */
+const storiesSchema = z
+  .object({
+    fonte: z.string().optional(),
+    slots: z.array(HHMM).min(1),
+    /** O story é renderizado (com o preço conferido há ≤ 60 min) até isto antes do horário. Menor que 60: na hora de publicar o recheck ainda vale. */
+    renderAntecedenciaMin: z.number().int().min(5).max(55),
+  })
+  .strict();
+export type StoriesConfig = Omit<z.infer<typeof storiesSchema>, 'fonte'>;
+
+export function loadStoriesConfig(path: string = DEFAULT_STORIES_PATH): StoriesConfig {
+  const r = storiesSchema.safeParse(JSON.parse(readFileSync(path, 'utf8')));
+  if (!r.success) throw new Error(`config/stories.json inválido: ${r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
+  return r.data;
+}
+
+/** Lê a agenda; os horários de `instagram_stories` vêm de config/stories.json (P15b). Valida tudo junto (ordem, silêncio). */
+export function loadAgendaConfig(path: string = DEFAULT_AGENDA_PATH, storiesPath: string = DEFAULT_STORIES_PATH): AgendaConfig {
+  const raw = JSON.parse(readFileSync(path, 'utf8')) as { canais?: Record<string, { slots?: unknown; slotsEm?: string }> };
+  const st = raw.canais?.instagram_stories;
+  if (st && st.slots === undefined) st.slots = loadStoriesConfig(storiesPath).slots;
+  const r = schema.safeParse(raw);
   if (!r.success) throw new Error(`config/agenda.json inválido: ${r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
   return r.data;
 }

@@ -3,7 +3,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi, type Mock } from 'vitest';
 import { createApprovalBot, type ApprovalBot } from '../src/approval/bot.js';
 import { TelegramError, type TelegramClient, type TgUpdate } from '../src/approval/telegram.js';
@@ -362,5 +362,65 @@ describe('aprovação automática (P12): resumo e botão para reprovar depois', 
     const { b } = bot(fakeTg());
     await b.handleUpdate(clickAuto(auto.pkgId, INTRUSO));
     expect((await statusOf(auto.pkgId)).status).toBe('approved');
+  });
+});
+
+describe('P15b (item da P11b): reprovar depois um pacote aprovado por mim', () => {
+  const msg = (text: string, from = DAVI): TgUpdate => ({ update_id: Math.floor(Math.random() * 1e6), message: { message_id: 77, chat: { id: from }, from: { id: from }, text } });
+  const clickRp = (pkgId: string, from = DAVI): TgUpdate => ({
+    update_id: Math.floor(Math.random() * 1e6),
+    callback_query: { id: `cb${Math.random()}`, from: { id: from }, data: `rp:${pkgId}`, message: { message_id: 57, chat: { id: from } } },
+  });
+  const vitrineDe = async (pkgId: string) => {
+    const [r] = await ctx.db.execute<{ n: number }>(sql`select p.vitrine_number as n from approval_packages a join products p on p.id = a.product_id where a.id = ${pkgId}`);
+    return Number(r!.n);
+  };
+
+  test('/reprovar <nº da vitrine> reprova o aprovado manualmente (mesmo efeito da P11b) e responde no chat', async () => {
+    const p = await pronto();
+    await ctx.app.approval.decide(p.pkgId, { decision: 'approve', via: 'telegram' });
+    const tg = fakeTg();
+    const { b } = bot(tg);
+    await b.handleUpdate(msg(`/reprovar ${await vitrineDe(p.pkgId)}`));
+    expect(await statusOf(p.pkgId)).toMatchObject({ status: 'rejected', decidedVia: 'telegram' });
+    const resp = tg.sendMessage.mock.calls.at(-1)! as unknown[];
+    expect(resp[0]).toBe(DAVI);
+    expect(String(resp[1])).toMatch(/Reprovado/);
+    // de novo: nada a fazer
+    await b.handleUpdate(msg(`/reprovar #${await vitrineDe(p.pkgId)}`));
+    expect(String((tg.sendMessage.mock.calls.at(-1)! as unknown[])[1])).toMatch(/Nada a reprovar/);
+  });
+
+  test('/reprovar <id do pacote> também vale; texto sem id explica o uso', async () => {
+    const p = await pronto();
+    await ctx.app.approval.decide(p.pkgId, { decision: 'approve', via: 'api' });
+    const tg = fakeTg();
+    const { b } = bot(tg);
+    await b.handleUpdate(msg(`/reprovar ${p.pkgId}`));
+    expect((await statusOf(p.pkgId)).status).toBe('rejected');
+    await b.handleUpdate(msg('/reprovar'));
+    expect(String((tg.sendMessage.mock.calls.at(-1)! as unknown[])[1])).toMatch(/Uso: \/reprovar/);
+  });
+
+  test('/reprovar de chat não permitido é ignorado (sem resposta)', async () => {
+    const p = await pronto();
+    await ctx.app.approval.decide(p.pkgId, { decision: 'approve', via: 'telegram' });
+    const tg = fakeTg();
+    const { b } = bot(tg);
+    await b.handleUpdate(msg(`/reprovar ${p.pkgId}`, INTRUSO));
+    expect((await statusOf(p.pkgId)).status).toBe('approved');
+    expect(tg.sendMessage).not.toHaveBeenCalled();
+  });
+
+  test('botão Reprovar (rp:) do resumo reprova o aprovado por mim', async () => {
+    const p = await pronto();
+    await ctx.app.approval.decide(p.pkgId, { decision: 'approve', via: 'telegram' });
+    const tg = fakeTg();
+    const { b } = bot(tg);
+    await b.handleUpdate(clickRp(p.pkgId));
+    expect((await statusOf(p.pkgId)).status).toBe('rejected');
+    expect(String(tg.answerCallbackQuery.mock.calls[0]![1])).toContain('Reprovado');
+    await b.handleUpdate(clickRp(p.pkgId, INTRUSO));
+    expect(tg.answerCallbackQuery).toHaveBeenCalledTimes(1);
   });
 });

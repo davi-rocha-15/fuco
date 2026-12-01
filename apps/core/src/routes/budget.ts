@@ -70,6 +70,9 @@ export function registerBudgetRoutes(app: FastifyInstance, db: Db, budget: Budge
     // P15: o 1º Reel só sai pelo botão no Telegram; o canal de Reels só liga depois dele.
     if (key === 'instagram_1o_reel' && b.enabled) throw new RuleError(403, 'so_pelo_telegram');
     if (key === 'canal_instagram_reels' && b.enabled && !(await getFlags(db)).instagram_1o_reel) throw new RuleError(403, 'primeiro_reel_pelo_telegram');
+    // P15b: idem para o 1º story.
+    if (key === 'instagram_1o_story' && b.enabled) throw new RuleError(403, 'so_pelo_telegram');
+    if (key === 'canal_instagram_stories' && b.enabled && !(await getFlags(db)).instagram_1o_story) throw new RuleError(403, 'primeiro_story_pelo_telegram');
     const r = await setFlag(db, key, b.enabled);
     req.log.info({ flag: key, enabled: b.enabled }, 'flag alterada');
     return r;

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { CHANNELS } from '../src/db/schema.js';
-import { capacidadeDiaria, diaDaAgenda, emSilencio, loadAgendaConfig, proximoDia, slotsDoDia, type AgendaConfig } from '../src/agenda/config.js';
+import { capacidadeDiaria, diaDaAgenda, emSilencio, loadAgendaConfig, loadStoriesConfig, proximoDia, slotsDoDia, type AgendaConfig } from '../src/agenda/config.js';
 
 const cfg = loadAgendaConfig();
 const hhmm = (d: Date) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Bahia', hour: '2-digit', minute: '2-digit' }).format(d);
@@ -31,6 +31,21 @@ describe('config/agenda.json', () => {
     expect(cfg.maxPorVendedorPorCanalPorDia).toBe(2);
     expect(cfg.recheckMaxMin).toBe(60);
     expect(cfg.tetosCompartilhados[0]).toMatchObject({ nome: 'instagram', canais: ['instagram_reels', 'instagram_stories'] });
+  });
+
+  test('P15b: os horários dos stories vêm de config/stories.json (e passam pela mesma validação)', () => {
+    expect(loadStoriesConfig()).toMatchObject({ slots: ['09:00', '12:30', '18:00', '21:00'], renderAntecedenciaMin: 40 });
+    const o = raw();
+    delete o.canais.instagram_stories.slots;
+    o.canais.instagram_stories.slotsEm = 'config/stories.json';
+    const dir = mkdtempSync(join(tmpdir(), 'stories-'));
+    const sp = join(dir, 'stories.json');
+    writeFileSync(sp, JSON.stringify({ slots: ['10:00', '20:00'], renderAntecedenciaMin: 30 }));
+    expect(loadAgendaConfig(comArquivo(o), sp).canais.instagram_stories.slots).toEqual(['10:00', '20:00']);
+    writeFileSync(sp, JSON.stringify({ slots: ['23:00'], renderAntecedenciaMin: 30 }));
+    expect(() => loadAgendaConfig(comArquivo(o), sp)).toThrow(/silêncio/);
+    writeFileSync(sp, JSON.stringify({ slots: ['10:00'], renderAntecedenciaMin: 90 }));
+    expect(() => loadStoriesConfig(sp)).toThrow();
   });
 
   test('horário dentro da janela de silêncio é recusado ao carregar', () => {

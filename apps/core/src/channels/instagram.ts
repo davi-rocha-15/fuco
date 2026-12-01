@@ -30,6 +30,11 @@ const schema = z.object({
   esperaMaxTentativas: z.number().int().min(1).max(30),
   tetoDiarioCompartilhado: z.string().min(1),
   aiGenerated: z.literal(true),
+  /**
+   * P15b: is_ai_generated no contêiner STORIES. A doc (IG User Media, conferida em 2026-12-01) não cita o campo
+   * para story; fica false até um teste real mostrar que vale. O vídeo leva a etiqueta "Feito com IA" em todo quadro.
+   */
+  storiesAiGenerated: z.boolean().default(false),
 });
 export type InstagramConfig = Omit<z.infer<typeof schema>, 'fonte'>;
 
@@ -131,28 +136,45 @@ export function createInstagramPublisher(deps: InstagramDeps) {
     throw new Error(`instagram timeout_processamento: não ficou FINISHED em ${cfg.esperaMaxTentativas} consultas`);
   }
 
-  /** Publica 1 Reel. Devolve o id da mídia e o link permanente (se a API devolver). */
-  async function enviar(p: PublishPayload): Promise<{ mediaId: string; permalink: string | null }> {
+  /** Limite → contêiner → upload do MP4 → FINISHED → publica. Comum a Reels e stories. */
+  async function publicarVideo(p: PublishPayload, criar: (meta: MetaIgClient) => Promise<{ id: string; uri: string }>, tipo: 'reel' | 'story') {
     const meta = cliente();
-    if (p.midia.tipo !== 'video') throw new EnvioRecusado('so_video');
-    if (!/#publi\b/.test(p.texto)) throw new EnvioRecusado('sem_publi');
-    if (!p.texto.includes(ROTULO_IA)) throw new EnvioRecusado('sem_rotulo_ia');
-    if (p.texto.length > 2200) throw new EnvioRecusado('legenda_longa');
     const bytes = await video(p.midia.caminho);
     try {
       await checarLimite(meta);
-      const c = await meta.criarContainerReels({ caption: p.texto, aiGenerated: cfg.aiGenerated });
-      deps.log({ type: 'instagram.container', containerId: c.id, scheduleItemId: p.scheduleItemId, bytes: bytes.length });
+      const c = await criar(meta);
+      deps.log({ type: 'instagram.container', tipo, containerId: c.id, scheduleItemId: p.scheduleItemId, bytes: bytes.length });
       await meta.enviarVideo(c.uri, bytes);
       await esperar(meta, c.id);
       const { mediaId } = await meta.publicar(c.id);
       const permalink = await meta.permalink(mediaId).catch(() => null);
-      deps.log({ type: 'instagram.publicado', mediaId, permalink, containerId: c.id, scheduleItemId: p.scheduleItemId });
+      deps.log({ type: 'instagram.publicado', tipo, mediaId, permalink, containerId: c.id, scheduleItemId: p.scheduleItemId });
       return { mediaId, permalink };
     } catch (e) {
       if (e instanceof CanalIndisponivel || e instanceof EnvioRecusado) throw e;
       throw traduzir(e);
     }
+  }
+
+  /** Publica 1 Reel. Devolve o id da mídia e o link permanente (se a API devolver). */
+  async function enviar(p: PublishPayload): Promise<{ mediaId: string; permalink: string | null }> {
+    cliente();
+    if (p.midia.tipo !== 'video') throw new EnvioRecusado('so_video');
+    if (!/#publi\b/.test(p.texto)) throw new EnvioRecusado('sem_publi');
+    if (!p.texto.includes(ROTULO_IA)) throw new EnvioRecusado('sem_rotulo_ia');
+    if (p.texto.length > 2200) throw new EnvioRecusado('legenda_longa');
+    return publicarVideo(p, (meta) => meta.criarContainerReels({ caption: p.texto, aiGenerated: cfg.aiGenerated }), 'reel');
+  }
+
+  /**
+   * P15b: publica 1 story em vídeo (StoryOferta). Story não tem legenda: #publi e "Feito com IA" estão no próprio
+   * vídeo, em todo quadro. Mesmo limite (teto compartilhado com os Reels) e mesmas pausas por token/permissão/limite.
+   */
+  async function enviarStory(p: PublishPayload): Promise<{ mediaId: string; permalink: string | null }> {
+    cliente();
+    if (p.canal !== 'instagram_stories') throw new EnvioRecusado('canal_errado');
+    if (p.midia.tipo !== 'video') throw new EnvioRecusado('so_video');
+    return publicarVideo(p, (meta) => meta.criarContainerStory({ aiGenerated: cfg.storiesAiGenerated }), 'story');
   }
 
   const publisher: Publisher = {
@@ -163,9 +185,19 @@ export function createInstagramPublisher(deps: InstagramDeps) {
     },
   };
 
+  const storiesPublisher: Publisher = {
+    dryRun: false,
+    async publish(p) {
+      const r = await enviarStory(p);
+      return { externalId: r.mediaId };
+    },
+  };
+
   return {
     publisher,
+    storiesPublisher,
     enviar,
+    enviarStory,
     configurado: () => Boolean(deps.meta && deps.igUserId),
     status: () => ({ configurado: Boolean(deps.meta && deps.igUserId), versao: cfg.graphVersion, tetoConfig: deps.tetoDiario, ultimoLimite }),
   };

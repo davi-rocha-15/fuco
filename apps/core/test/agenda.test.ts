@@ -27,6 +27,8 @@ const hm = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Ba
 async function ligar(...canais: Channel[]) {
   // P15: o canal de Reels só liga pela API depois do 1º Reel aprovado no Telegram.
   if (canais.includes('instagram_reels')) await setFlag(ctx.db, 'instagram_1o_reel', true);
+  // P15b: idem para o canal de stories (1º story pelo Telegram).
+  if (canais.includes('instagram_stories')) await setFlag(ctx.db, 'instagram_1o_story', true);
   for (const c of canais) expect((await ctx.put(`/v1/flags/canal_${c}`, { enabled: true })).status).toBe(200);
 }
 

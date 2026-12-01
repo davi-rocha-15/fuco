@@ -21,7 +21,7 @@
     },
     "instagram_stories": {
       "rede": "instagram",
-      "slots": ["09:00", "12:30", "18:00", "21:00"],
+      "slotsEm": "config/stories.json",
       "tetoDiario": 4,
       "silencio": { "inicio": "22:00", "fim": "08:00" }
     },

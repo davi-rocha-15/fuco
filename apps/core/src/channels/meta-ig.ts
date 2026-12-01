@@ -1,6 +1,7 @@
 // Cliente mínimo da Instagram API com login unificado (Facebook Login for Business, token de usuário do sistema), P15.
 // Só o que a doc oficial documenta (docs/integrations/instagram.md, conferido em 2026-12-01):
 //   POST https://graph.facebook.com/{v}/{IG_USER_ID}/media            media_type=REELS, upload_type=resumable, caption, is_ai_generated
+//   POST https://graph.facebook.com/{v}/{IG_USER_ID}/media            media_type=STORIES, upload_type=resumable (P15b; sem caption)
 //        → {"id", "uri": "https://rupload.facebook.com/ig-api-upload/{v}/{CONTAINER_ID}"}
 //   POST {uri}   headers Authorization: OAuth <token>, offset: 0, file_size: <bytes>; corpo = o MP4   → {"success": true}
 //   GET  https://graph.facebook.com/{v}/{CONTAINER_ID}?fields=status_code,status   → IN_PROGRESS|FINISHED|ERROR|EXPIRED|PUBLISHED
@@ -60,6 +61,8 @@ export class MetaError extends Error {
 export interface MetaIgClient {
   readonly igUserId: string;
   criarContainerReels(o: { caption: string; aiGenerated: boolean }): Promise<{ id: string; uri: string }>;
+  /** P15b: story em vídeo pelo upload resumível. A doc não lista caption para story; is_ai_generated só se a config pedir. */
+  criarContainerStory(o: { aiGenerated: boolean }): Promise<{ id: string; uri: string }>;
   enviarVideo(uri: string, bytes: Uint8Array): Promise<void>;
   statusContainer(id: string): Promise<{ statusCode: string; status: string | null }>;
   publicar(containerId: string): Promise<{ mediaId: string }>;
@@ -101,6 +104,12 @@ export function createMetaIgClient(o: { token: string; igUserId: string; version
 
     async criarContainerReels({ caption, aiGenerated }) {
       const b = await postJson('criar', `/${o.igUserId}/media`, { media_type: 'REELS', upload_type: 'resumable', caption, is_ai_generated: aiGenerated });
+      if (typeof b.id !== 'string' || typeof b.uri !== 'string') throw new MetaError('criar', 200, { message: 'resposta sem id/uri' });
+      return { id: b.id, uri: b.uri };
+    },
+
+    async criarContainerStory({ aiGenerated }) {
+      const b = await postJson('criar', `/${o.igUserId}/media`, { media_type: 'STORIES', upload_type: 'resumable', ...(aiGenerated ? { is_ai_generated: true } : {}) });
       if (typeof b.id !== 'string' || typeof b.uri !== 'string') throw new MetaError('criar', 200, { message: 'resposta sem id/uri' });
       return { id: b.id, uri: b.uri };
     },

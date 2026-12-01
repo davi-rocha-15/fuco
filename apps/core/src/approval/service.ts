@@ -73,6 +73,13 @@ export interface ApprovalService {
    * da P11b tira o produto da vitrine na próxima sincronização. null = não era automático ou já mudou.
    */
   revertAuto(id: string, via: 'telegram' | 'api'): Promise<PackageRow | null>;
+  /**
+   * P15b (pendência da P11b): reprova depois QUALQUER pacote aprovado (manual ou automático), com o mesmo efeito do
+   * revertAuto: sai da vitrine na próxima sincronização e o que não saiu da agenda é cancelado. null = nada a fazer.
+   */
+  reprovarDepois(id: string, via: 'telegram' | 'api'): Promise<PackageRow | null>;
+  /** Idem, pelo número da vitrine: o pacote aprovado mais recente do produto. */
+  reprovarPorVitrine(n: number, via: 'telegram' | 'api'): Promise<PackageRow | null>;
   /** Pendentes vencidos viram `expired`; devolve quais (o bot avisa no chat). */
   sweepExpired(): Promise<PackageRow[]>;
 }
@@ -109,6 +116,17 @@ export function createApprovalService(deps: ApprovalDeps): ApprovalService {
       .set({ status, decidedAt: now(), decidedVia: via, ...(via === 'auto' ? { autoApproved: true } : {}), ...(comment !== undefined ? { comment } : {}) })
       .where(and(eq(approvalPackages.id, id), eq(approvalPackages.status, 'pending')))
       .returning();
+    return row ?? null;
+  }
+
+  async function reprovarDepois(id: string, via: 'telegram' | 'api'): Promise<PackageRow | null> {
+    await load(id);
+    const [row] = await db
+      .update(approvalPackages)
+      .set({ status: 'rejected', decidedAt: now(), decidedVia: via, comment: 'reprovado depois da aprovação' })
+      .where(and(eq(approvalPackages.id, id), eq(approvalPackages.status, 'approved')))
+      .returning();
+    if (row) await deps.onRevoked?.(row);
     return row ?? null;
   }
 
@@ -220,6 +238,19 @@ export function createApprovalService(deps: ApprovalDeps): ApprovalService {
         .returning();
       if (row) await deps.onRevoked?.(row);
       return row ?? null;
+    },
+
+    reprovarDepois,
+
+    async reprovarPorVitrine(n, via) {
+      const [r] = await db
+        .select({ id: approvalPackages.id })
+        .from(approvalPackages)
+        .innerJoin(products, eq(products.id, approvalPackages.productId))
+        .where(and(eq(products.vitrineNumber, n), eq(approvalPackages.status, 'approved')))
+        .orderBy(desc(approvalPackages.version))
+        .limit(1);
+      return r ? reprovarDepois(r.id, via) : null;
     },
 
     async sweepExpired() {
