@@ -13,8 +13,8 @@
   // Links públicos (não são segredo). Sem link válido, o botão/ícone some. O botão do grupo também exige a flag
   // vitrine_grupo_whatsapp ligada ("true"). `wrangler deploy` sobrescreve o que estiver no painel da Cloudflare.
   "vars": {
-    "VITRINE_GRUPO_WHATSAPP": "false",
-    "GRUPO_WHATSAPP_URL": "",
+    "VITRINE_GRUPO_WHATSAPP": "true",
+    "GRUPO_WHATSAPP_URL": "https://chat.whatsapp.com/KepJNHhJ5NZKSkagFkLSaa",
     "INSTAGRAM_URL": "https://www.instagram.com/fuco_01/",
     "TIKTOK_URL": "https://www.tiktok.com/@fuco_01"
   },
