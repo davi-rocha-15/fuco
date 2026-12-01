@@ -21,6 +21,8 @@ import {
 
 export const PLATFORMS = ['shopee', 'ml', 'tiktok'] as const;
 export const NETWORKS = ['instagram', 'youtube', 'tiktok', 'whatsapp'] as const;
+/** Canais da agenda (P13): cada um com horários, teto e silêncio em config/agenda.json, ligado pela flag canal_<nome>. */
+export const CHANNELS = ['whatsapp', 'instagram_reels', 'instagram_stories', 'tiktok'] as const;
 /** Origem do link de afiliado: gerado pela esteira (API/automação) ou colado à mão (Painel, fallback). */
 export const LINK_SOURCES = ['generated', 'manual'] as const;
 export const PRODUCT_STATUSES = ['researched', 'linked', 'extracted', 'creatives', 'approval', 'scheduled', 'published', 'archived'] as const;
@@ -39,11 +41,16 @@ export const SCHEDULE_MODES = ['auto', 'semi'] as const;
 export const CREATIVE_REQUEST_STATUSES = ['open', 'done', 'cancelled'] as const;
 /** Candidato dos agentes (P12): proposed (regras escolheram) → selected (agente confirmou) → preparing → packaged; skipped/failed saem. */
 export const AGENT_CANDIDATE_STATUSES = ['proposed', 'selected', 'preparing', 'packaged', 'skipped', 'failed'] as const;
-export const SCHEDULE_STATUSES = ['scheduled', 'paused', 'publishing', 'published', 'failed', 'cancelled'] as const;
+/** P13: `skipped` = não publicou por regra (sem horário, recheck falhou, atrasado…); `changed` = preço mudou, reaprove. */
+export const SCHEDULE_STATUSES = ['scheduled', 'paused', 'publishing', 'published', 'failed', 'cancelled', 'skipped', 'changed'] as const;
 export const REVENUE_STATUSES = ['pending', 'confirmed', 'reversed'] as const;
 export const REVENUE_SOURCES = ['api', 'manual'] as const;
 /** Flags da Fase 1 (P05). Padrão: zero_mode ligado, o resto desligado. */
-export const FLAG_KEYS = ['zero_mode', 'v1', 'v3', 'openseo', 'tiktok_shop', 'esteira_ml', 'aprovacao_automatica', 'llm_gemini'] as const;
+export const FLAG_KEYS = [
+  'zero_mode', 'v1', 'v3', 'openseo', 'tiktok_shop', 'esteira_ml', 'aprovacao_automatica', 'llm_gemini',
+  /** Canais da agenda (P13): todos desligados até P14/P15 trocarem o dry-run pelo publicador real. */
+  'canal_whatsapp', 'canal_instagram_reels', 'canal_instagram_stories', 'canal_tiktok',
+] as const;
 /** O que pode gastar reais (P05). `llm_paid` = LLM fora do plano gratuito. */
 export const SPEND_FEATURES = ['v1', 'v3', 'openseo', 'llm_paid'] as const;
 
@@ -385,17 +392,33 @@ export const scheduleItems = pgTable(
   {
     id: id(),
     packageId: uuid('package_id').notNull().references(() => approvalPackages.id, { onDelete: 'restrict' }),
+    /** P13: produto do pacote (repetição em 7 dias, vendedor e categoria sem join). null só em itens antigos. */
+    productId: uuid('product_id').references(() => products.id, { onDelete: 'restrict' }),
     network: text('network', { enum: NETWORKS }).notNull(),
+    /** P13: canal da agenda. null só em itens antigos. */
+    channel: text('channel', { enum: CHANNELS }),
     platform: text('platform', { enum: PLATFORMS }),
     scheduledAt: ts('scheduled_at').notNull(),
+    /** P13: dia da agenda em America/Bahia (YYYY-MM-DD). */
+    day: text('day'),
     mode: text('mode', { enum: SCHEDULE_MODES }).notNull(),
     status: text('status', { enum: SCHEDULE_STATUSES }).notNull().default('scheduled'),
+    /** P13: motivo de skipped/changed/cancelled (sem_horario, recheck_falhou, preco_mudou…). */
+    reason: text('reason'),
     error: text('error'),
     createdAt: createdAt(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
   },
   (t) => [
     index('schedule_items_due_idx').on(t.status, t.scheduledAt),
+    index('schedule_items_product_channel_idx').on(t.productId, t.channel, t.scheduledAt),
+    index('schedule_items_day_idx').on(t.day, t.channel),
+    /** Um item por canal por pacote: aprovar de novo (clique duplo, automático + manual) não duplica. */
+    uniqueIndex('schedule_items_package_channel_uq').on(t.packageId, t.channel).where(sql`${t.channel} is not null`),
+    /** Um horário ocupado por canal: duas aprovações ao mesmo tempo não pegam o mesmo horário. */
+    uniqueIndex('schedule_items_channel_slot_uq').on(t.channel, t.scheduledAt).where(sql`${t.channel} is not null and ${t.status} in ('scheduled', 'publishing', 'published')`),
     check('schedule_items_network_ck', oneOf(t.network, NETWORKS)),
+    check('schedule_items_channel_ck', sql`${t.channel} is null or ${oneOf(t.channel, CHANNELS)}`),
     check('schedule_items_platform_ck', sql`${t.platform} is null or ${oneOf(t.platform, PLATFORMS)}`),
     check('schedule_items_mode_ck', oneOf(t.mode, SCHEDULE_MODES)),
     check('schedule_items_status_ck', oneOf(t.status, SCHEDULE_STATUSES)),
@@ -408,12 +431,18 @@ export const publications = pgTable(
     id: id(),
     scheduleItemId: uuid('schedule_item_id').notNull().references(() => scheduleItems.id, { onDelete: 'restrict' }),
     network: text('network', { enum: NETWORKS }).notNull(),
+    /** P13: canal e se foi só dry-run (nada saiu para rede social nenhuma). */
+    channel: text('channel', { enum: CHANNELS }),
+    dryRun: boolean('dry_run').notNull().default(false),
+    /** P13: o que foi (ou seria) publicado: texto, mídia e link. */
+    payload: jsonb('payload'),
     externalId: text('external_id'),
     publishedAt: ts('published_at').notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex('publications_schedule_item_uq').on(t.scheduleItemId),
     check('publications_network_ck', oneOf(t.network, NETWORKS)),
+    check('publications_channel_ck', sql`${t.channel} is null or ${oneOf(t.channel, CHANNELS)}`),
   ],
 );
 

@@ -16,6 +16,11 @@ export const DEFAULT_FLAGS: Readonly<Flags> = Object.freeze({
   aprovacao_automatica: false,
   /** Gemini como reserva do Groq nos agentes (P12b): desligado por padrão. */
   llm_gemini: false,
+  /** Canais da agenda (P13): desligados até cada publicador real existir (P14/P15). */
+  canal_whatsapp: false,
+  canal_instagram_reels: false,
+  canal_instagram_stories: false,
+  canal_tiktok: false,
 });
 
 export const isFlagKey = (k: string): k is FlagKey => (FLAG_KEYS as readonly string[]).includes(k);
