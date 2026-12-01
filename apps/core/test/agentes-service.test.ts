@@ -71,12 +71,12 @@ async function concluirRender(productId: string) {
   await ctx.db.update(renderJobs).set({ status: 'done', finishedAt: ctx.clock.now(), previewMediaId: pv!.id, props }).where(eq(renderJobs.id, job!.id));
 }
 
-function servico(o: { cfg?: Partial<typeof baseCfg>; shopee?: ShopeeAdapter; passos?: PassosDePreparo; gateway?: any; notify?: any; random?: () => number } = {}) {
+function servico(o: { cfg?: Partial<typeof baseCfg>; shopee?: ShopeeAdapter; passos?: PassosDePreparo; gateway?: any; notify?: any; random?: () => number; agendaAmanha?: () => Promise<string> } = {}) {
   const logs: Record<string, unknown>[] = [];
   const svc = createAgentesService({
     db: ctx.db, cfg: { ...baseCfg, ...o.cfg }, aberturas: loadAberturas(), now: ctx.clock.now, random: o.random ?? Math.random,
     approval: ctx.app.approval, budget: ctx.controller, rules: { ...loadReviewRules(), links: RULES }, categorias, imageHosts: ['cf.shopee.com.br'],
-    shopee: o.shopee, passos: o.passos ?? passosFalsos(), gateway: o.gateway, notify: o.notify, log: (l) => logs.push(l),
+    shopee: o.shopee, passos: o.passos ?? passosFalsos(), gateway: o.gateway, notify: o.notify, agendaAmanha: o.agendaAmanha, log: (l) => logs.push(l),
   });
   return { svc, logs };
 }
@@ -282,6 +282,19 @@ describe('aprovação automática', () => {
     expect(await svc.resumoDiario()).toEqual({ sent: 0 });
     expect(await ctx.app.approval.revertAuto(pkg.id, 'telegram')).toMatchObject({ status: 'rejected', decidedVia: 'telegram' });
     expect(await ctx.app.approval.revertAuto(pkg.id, 'telegram')).toBeNull(); // já reprovado
+  });
+
+  test('P13: o resumo das 20h traz a agenda do dia seguinte (com ou sem aprovados automáticos)', async () => {
+    const enviados: { text: string; buttons: any }[] = [];
+    const notify = async (text: string, buttons: any) => void enviados.push({ text, buttons });
+    const { svc } = servico({ notify, agendaAmanha: async () => (await ctx.app.agenda.textoAgenda('2026-11-27')) });
+    expect(await svc.resumoDiario()).toEqual({ sent: 0 });
+    expect(enviados).toHaveLength(1);
+    expect(enviados[0]!.text).toContain('Agenda de 27/11');
+    expect(enviados[0]!.text).toContain('Nenhum canal ligado');
+    expect(enviados[0]!.buttons).toBeUndefined();
+    // pela rota do Core, a agenda é a de amanhã (relógio do Core: 26/11 → 27/11)
+    expect(ctx.app.agenda.hoje()).toBe('2026-11-26');
   });
 
   test('revertAuto não mexe em pacote aprovado por mim', async () => {

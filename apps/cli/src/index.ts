@@ -41,6 +41,7 @@ const USAGE = `uso:
   fuco video ver <jobId>
   fuco agentes status|propostas|buscar|selecionar [itemId...]|despertar <agente>|encerrar <wakeId> <n>|preparar|reserva [--max N]|resumo
                                                     (agentes do Paperclip, P12: busca e preparo de produtos)
+  fuco agenda [hoje|amanha|AAAA-MM-DD] | despachar      (agenda de publicações por canal, P13; despachar: só admin)
   fuco pedidos [--status open|done|cancelled|all]     (pedidos de novo criativo, do "Pedir outro"; padrão: abertos)
   fuco midia limpar [--dry-run]     (só admin: fica o último render e prévia por produto; apaga órfãos)
   fuco llm cota | autorizar --agente <a> --modelo <m> | registrar --agente <a> --modelo <m> --qtd <n> [--status 503]
@@ -303,6 +304,14 @@ async function midia(api: Api, sub: string | undefined, args: string[]): Promise
   return api.call('POST', '/v1/media/cleanup', { dryRun: values['dry-run'] === true });
 }
 
+/** fuco agenda [hoje|amanha|AAAA-MM-DD] | despachar (P13). */
+async function agenda(api: Api, sub: string | undefined): Promise<unknown> {
+  if (sub === 'despachar') return api.call('POST', '/v1/agenda/despachar', {});
+  const dia = sub === undefined ? 'hoje' : sub === 'amanhã' ? 'amanha' : sub;
+  if (dia !== 'hoje' && dia !== 'amanha' && !/^\d{4}-\d{2}-\d{2}$/.test(dia)) throw usage('use: fuco agenda [hoje|amanha|AAAA-MM-DD]');
+  return api.call('GET', `/v1/agenda?dia=${dia}`);
+}
+
 /** fuco agentes <status|buscar|propostas|selecionar|despertar|encerrar|preparar|reserva|resumo>: os agentes do Paperclip (P12). */
 async function agentes(api: Api, sub: string | undefined, args: string[]): Promise<unknown> {
   const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
@@ -335,7 +344,7 @@ async function agentes(api: Api, sub: string | undefined, args: string[]): Promi
   }
 }
 
-const COMMANDS = ['produto', 'link', 'preco', 'orcamento', 'flags', 'receita', 'estorno', 'llm', 'video', 'midia', 'pedidos', 'agentes'];
+const COMMANDS = ['produto', 'link', 'preco', 'orcamento', 'flags', 'receita', 'estorno', 'llm', 'video', 'midia', 'pedidos', 'agentes', 'agenda'];
 
 export async function run(argv: string[], deps: CliDeps): Promise<number> {
   const print = (o: unknown) => deps.stdout(`${JSON.stringify(o, null, 2)}\n`);
@@ -369,6 +378,8 @@ export async function run(argv: string[], deps: CliDeps): Promise<number> {
                     ? await video(api, sub, rest)
                     : cmd === 'agentes'
                       ? await agentes(api, sub, rest)
+                    : cmd === 'agenda'
+                      ? await agenda(api, sub)
                     : cmd === 'pedidos'
                       ? await pedidos(api, sub === undefined ? [] : [sub, ...rest])
                       : cmd === 'midia'

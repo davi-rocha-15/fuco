@@ -1,0 +1,42 @@
+{
+  "fonte": "Task P13 (2026-12-01). Agenda de publicações por canal: horários (America/Bahia), teto diário e janela de silêncio. Editável sem código; o Core relê no boot. Cada canal só gera itens com a flag canal_<nome> ligada (todas começam desligadas).",
+  "repeticaoDias": 7,
+  "maxPorVendedorPorCanalPorDia": 2,
+  "recheckMaxMin": 60,
+  "toleranciaAtrasoMin": 30,
+  "despachoMin": 1,
+  "canais": {
+    "whatsapp": {
+      "rede": "whatsapp",
+      "slots": ["08:00", "10:30", "13:00", "15:30", "18:30", "21:30"],
+      "tetoDiario": 6,
+      "silencio": { "inicio": "22:00", "fim": "08:00" }
+    },
+    "instagram_reels": {
+      "rede": "instagram",
+      "slots": ["12:00", "19:00"],
+      "tetoDiario": 2,
+      "silencio": { "inicio": "22:00", "fim": "08:00" }
+    },
+    "instagram_stories": {
+      "rede": "instagram",
+      "slots": ["09:00", "12:30", "18:00", "21:00"],
+      "tetoDiario": 4,
+      "silencio": { "inicio": "22:00", "fim": "08:00" }
+    },
+    "tiktok": {
+      "rede": "tiktok",
+      "slots": ["12:30", "19:30"],
+      "tetoDiario": 2,
+      "silencio": { "inicio": "22:00", "fim": "08:00" }
+    }
+  },
+  "tetosCompartilhados": [
+    {
+      "nome": "instagram",
+      "canais": ["instagram_reels", "instagram_stories"],
+      "tetoDiario": 50,
+      "nota": "Limite da API do Instagram (50 publicações por 24 h, o menor valor da doc). Conta Reels, stories e posts juntos."
+    }
+  ]
+}
