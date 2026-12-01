@@ -4,6 +4,8 @@
 **Prompts de construção:** `docs/superpowers/plans/2026-11-25-fuco-fase1.md` e `docs/superpowers/plans/2026-11-25-fuco-fases-2-4.md`
 
 > Números de custo, tempo e recursos são **estimativas** até o teste descartável (prompt P01) medir os valores reais. A verificação das integrações (P00) está em `docs/integrations/`, e as decisões do Davi sobre ela (2026-11-26) estão na §5.12 do spec e já aplicadas aqui. **A P01 mediu** TTS, render do vídeo 2, RAM da máquina e cota do Gemini (`docs/integrations/medicoes-p01.md`); os números abaixo marcados "medido na P01" são reais, e os demais seguem como estimativa. O vídeo 1 foi adiado para a escada de desbloqueio (só com chave paga).
+>
+> **Atualizado em 2026-12-01 (Task D2):** a Fase 2 passou a ser métricas, tendências, agentes que só recomendam, YouTube Shorts, carrosséis e TikTok (§8). O ML foi para a Fase 3. Decisões no §5.13 do spec e verificação das APIs em `docs/integrations/fase2-verificacao.md`.
 
 ---
 
@@ -157,9 +159,11 @@ erDiagram
 | WhatsApp | Evolution API **2.3.8** (presa; a 2.4+ exige licença) | Sim | R$ 0 (chip já existe) |
 | TTS PT-BR | **Kokoro-82M** (Apache-2.0), voz `pf_dora`, como principal; **Piper** `pt_BR-cadu-medium` (GPLv3 no código, voz com dados CC0) como reserva (P01, `docs/integrations/tts.md`). **Escolha final pendente da audição do Davi.** espeak-ng é GPLv3 (uso interno, sem distribuição) | Sim (P01: ~0,6× o tempo real, 1,6 GB de pico) | R$ 0 |
 | Vídeo 2 | Remotion. **Licença confirmada na P00:** grátis para empresa de 1 pessoa, automação incluída | Sim | R$ 0 |
-| Vídeo 1 | Agente + lemo-opuscar, render no navegador. **Adiado:** degrau da escada (P22), só com chave paga. Licença do lemo-opuscar **a confirmar** (filmes comerciais ok; docs CC BY-NC; permissão extra lida como cobrindo agente, sem confirmação) | Sim, lento (render por software) | R$ 2,50–8 por filme em IA **[não medido: na P01 a cota grátis acabou antes do 1º filme; mede no Step 0 da P22]** |
+| Vídeo 1 | Agente + lemo-opuscar, render no navegador. **Adiado:** degrau da escada (P27), só com chave paga. Licença do lemo-opuscar **a confirmar** (filmes comerciais ok; docs CC BY-NC; permissão extra lida como cobrindo agente, sem confirmação) | Sim, lento (render por software) | R$ 2,50–8 por filme em IA **[não medido: na P01 a cota grátis acabou antes do 1º filme; mede no Step 0 da P27]** |
 | Vídeo 3 | fal: 2–3 imagens + clipe de 5 s em 480p | Não (API) | R$ 2–3 por vídeo |
-| Tendências | last30days (só fontes gratuitas no modo zero) | Sim | R$ 0 |
+| Tendências | last30days, 1 vez por semana, numa sessão headless do Claude Code agendada por systemd timer. Sem chave: HN, Polymarket, YouTube (yt-dlp), Reddit | Sim (Python 3.12+, yt-dlp) | R$ 0 (TikTok/Instagram via ScrapeCreators e X ficam desligados; a ScrapeCreators cobra depois de 10 mil chamadas) |
+| LLM dos agentes da Fase 2 | Groq `openai/gpt-oss-120b`, no mesmo contador do Core (1.000 req/dia medidos). Gemini desligado | API | R$ 0 |
+| Vídeo realista (P27) | fal, Runway ou Replicate, imagem → vídeo, com a foto real composta por cima | Não (API) | US$ 0,025–0,15 por segundo de clipe (tabela de 2026-12-01) |
 | SEO | OpenSEO (DataForSEO) | API | Pago por uso; desligado até liberar |
 | Vitrine | Cloudflare Workers com arquivos estáticos + rota `/r/` + D1 (`*.workers.dev`) | — | R$ 0 (100 mil requisições/dia na rota `/r/`; arquivos estáticos ilimitados) |
 | Acesso externo | **Nenhuma entrada pública.** Polling para Telegram e Instagram; cliques puxados do D1. OAuth uma vez por cloudflared quick tunnel, encerrado logo depois | Sim | R$ 0 |
@@ -195,7 +199,7 @@ O controlador de orçamento faz o volume caber no teto. O teto do mês é a meno
   - render do vídeo 2: **~37 s por 30 s de vídeo** (1080×1920, 30 fps, "hello world"; ~1,2× o tempo real, CPU médio de 2 threads). Um V2 real com fotos e legendas deve pesar mais; a fila usa timeout de 5 min por job;
   - TTS: **~14 s por voz** no Kokoro (~23 s de áudio), mais ~7 s para carregar o modelo; o Piper (reserva) leva ~2 s;
   - por produto: TTS + 1 ou 2 renders de v2 + prévias de 720p ≈ **1–2 min**. Para 3 produtos por dia, **menos de 10 min de fila**, que cabe com folga na madrugada;
-  - vídeo 1: **não medido** (adiado; a estimativa de 30–60 min fica para o Step 0 da P22).
+  - vídeo 1: **não medido** (adiado; a estimativa de 30–60 min fica para o Step 0 da P27).
 - **Disco:** uns 60 MB por produto (fotos, áudio, 3 vídeos). Com 3 por dia, dá cerca de 5,4 GB por mês.
 - **Limpeza:** os vídeos são apagados 60 dias depois da publicação, e as fotos e miniaturas ficam. Assim o uso estabiliza perto de 12 GB, bem abaixo dos ~417 GB livres do SSD de mídia. A limpeza apaga só o arquivo, nunca o post.
 
@@ -210,11 +214,16 @@ O controlador de orçamento faz o volume caber no teto. O teto do mês é a meno
 | Paperclip pausa agentes por custo desconhecido | Média | Esteira para | Orçamento simbólico em USD por agente; a P12 testa o comportamento antes de ligar |
 | Conta de afiliado do ML afetada pela automação | Baixa a média | Perde comissões do ML | Playwright com baixo volume e ritmo humano, sem contornar CAPTCHA, fallback manual automático. O Davi aceitou o risco |
 | App do TikTok não aprovado para `video.upload` | Média | TikTok semiautomático | Plano C: vídeo pelo Telegram e upload manual |
-| YouTube deixa vídeos privados | Média | Shorts semiautomático | Teste no P00/Fase 3. Se privado, vira modo aviso |
+| YouTube deixa vídeos privados | Baixa (a doc de 2026-12-01 diz que não) | Shorts semiautomático | 1 upload real na P24. Se sair privado, vira modo aviso |
+| App do TikTok recusado por ser "de uso pessoal" | Média | TikTok fica no plano C | A descrição do app apresenta a Fuçô como serviço, com a vitrine pública, `/privacidade` e `/termos`; demonstração no Sandbox (P28) |
+| Insights de story perdidos (só existem por 24 h) | Média | Story sem métrica | Polling com a última coleta antes de 23 h; falha vira alerta (P20) |
+| Agente propõe mudança ruim de config | Média | Queda de alcance | Agentes só recomendam; toda mudança passa pela aprovação no Telegram e fica registrada (P22, P23, P26) |
+| Vídeo realista mostra o que o produto não faz | Média | Propaganda enganosa (CDC art. 37) | Produto só pela foto real; o Revisor bloqueia ação que os dados extraídos não comprovam; rótulo de IA (P27) |
+| Música com direitos no vídeo | Baixa | Vídeo derrubado ou mudo | Só trilha livre de direitos com licença registrada (P23) |
 | Plano gratuito do Gemini estoura o limite (**20 requisições/dia por modelo Flash**, medido na P01; **erros 503 também consomem cota**) | **Muito alta** (na P01 a cota acabou só na leitura da skill do vídeo 1) | Esteira atrasa ou para | O controlador conta **por modelo** (`LLM_DAILY_REQUESTS=20`, bloqueio em 18) e registra toda tentativa, inclusive 503; no máximo 2 retries de 503 por chamada; retry depois do reset (meia-noite do Pacífico); prioridade para v2 e legendas. **A P12 mede o gasto real de 1 ciclo**: acima de 70% da cota, lista alternativas de LLM verificadas e o Davi escolhe. Chave sem faturamento: estourar nunca vira cobrança |
 | Dados enviados ao Gemini gratuito usados pelo Google | Certa | Privacidade | Não mandar dados sensíveis aos agentes (só dados públicos de produto) |
-| Custo real do vídeo 1 acima do estimado | Média | Menos produtos por dia | Vídeo 1 adiado: só entra pela escada, com chave paga. O Step 0 da P22 mede o custo antes de construir; o controlador corta o v1 primeiro |
-| Licença do lemo-opuscar não cobre uso por agente | Média | Vídeo 1 precisa de licença comercial ou de outro caminho | **A confirmar** antes de ativar a P22 (docs CC BY-NC; a permissão extra parece cobrir, sem confirmação). Não afeta a Fase 1 |
+| Custo real do vídeo 1 acima do estimado | Média | Menos produtos por dia | Vídeo 1 adiado: só entra pela escada, com chave paga. O Step 0 da P27 mede o custo antes de construir; o controlador corta o v1 primeiro |
+| Licença do lemo-opuscar não cobre uso por agente | Média | Vídeo 1 precisa de licença comercial ou de outro caminho | **A confirmar** antes de ativar a P27 (a cláusula comercial cobre docs dentro de um serviço comercial; perguntar à LemoLab). Não afeta a Fase 1 |
 | Preço muda depois da aprovação | Alta | Post com preço errado | Rechecagem antes de cada post; mudou → re-render + nova aprovação |
 | IA deforma o produto no vídeo 3 | Média | Propaganda enganosa | Foto real como referência, Revisor e aprovação humana |
 | Atendente erra especificação | Baixa a média | Reclamação | Só responde com dados extraídos; se não tiver a informação, não inventa; log auditável |
@@ -228,11 +237,12 @@ O controlador de orçamento faz o volume caber no teto. O teto do mês é a meno
 | Fase | Entra | Critério de pronto |
 |---|---|---|
 | **1 — MVP** | Shopee, fotos + vídeo 2, grupo do WhatsApp, Instagram Reels, vitrine, aprovação no Telegram, Painel básico, controlador de orçamento (modo zero), vigia no Pi | Um produto vai de pesquisado a publicado no grupo e no Reels, com link certo, preço rechecado e clique contado, a R$ 0 |
-| **2** | Esteira do ML (Playwright + fallback) | Produto com links Shopee e ML separados na vitrine |
-| **3** | Vídeo 3, YouTube Shorts, TikTok (rascunho), Atendente (Instagram, WhatsApp e onde a API deixar), OpenSEO quando liberado, telas extras do Painel | Atendente responde "link?" com convite do grupo e vitrine; TikTok recebe rascunho |
-| **4** | Esteira do TikTok Shop (flag), otimização por métricas (Agendador e Pesquisador aprendem), domínio próprio | Agenda ajustada por dados reais; TikTok Shop liga sem mexer nas outras esteiras |
+| **1 (fechamento)** | P15b stories, P17 Painel (LAN), P18 alertas, backup e Pi, P19 ponta a ponta | Definição de pronto da Fase 1 |
+| **2 [decisão do Davi, 2026-12-01]** | P20 métricas → P21 tendências → P22 agente de análise → P23 agente orgânico → P24 YouTube Shorts → P25 carrosséis → P26 agente de tráfego pago → P27 vídeos explicativo e realista (bloqueado pela escada) → P28 TikTok (rascunho e análise do app) | Relatório semanal no Telegram com 3 recomendações; Shorts e carrossel publicados; app do TikTok enviado para análise |
+| **3** | P29 link do ML, P30 extrator do ML, P31 Atendente, P32 OpenSEO e telas extras do Painel | Produto com links Shopee e ML separados na vitrine; Atendente responde "link?" |
+| **4** | P33 esteira do TikTok Shop (flag), P34 escada de desbloqueio automática e domínio próprio | TikTok Shop liga sem mexer nas outras esteiras |
 
-**Escada de desbloqueio** (independe da fase): vídeo 3 → vídeo 1 com Gemini pago (P22, só com chave paga e licença do lemo-opuscar confirmada) → OpenSEO → domínio próprio.
+**Escada de desbloqueio** (independe da fase): vídeo realista (P27) → vídeo explicativo com lemo-opuscar (P27, só com chave paga e licença confirmada) → OpenSEO → domínio próprio. Tráfego pago não é degrau automático: cada gasto precisa do OK do Davi, dentro do teto.
 
 ## 9. Pré-requisitos que só o Davi pode fazer
 
@@ -249,3 +259,15 @@ O controlador de orçamento faz o volume caber no teto. O teto do mês é a meno
 11. Mandar **2 links reais de afiliado de cada plataforma** para calibrar o validador.
 12. **TikTok Shop afiliados:** pelo TikTok Studio, área TikTok Shop para Criadores. Pelo que foi pesquisado, os requisitos incluem 18 anos ou mais, 1.000 seguidores (algumas páginas citam 2.000 ou 5.000; vale o que o app mostrar para a sua conta), conta em situação regular e verificação de identidade. Faça isso quando a conta Fuçô do TikTok chegar lá.
 13. **Contador:** confirmar se o CNAE do seu MEI cobre receita de comissão de afiliado.
+
+**Fase 2 (2026-12-01):**
+
+14. **Meta:** adicionar a permissão `instagram_manage_insights` ao caso de uso do app (com o Claude no navegador). Destrava a P20.
+15. **Meta (opcional):** pedir App Review do **Instagram Public Content Access** para a busca de hashtag (P23). Sem ele, as hashtags saem só dos nossos números.
+16. **last30days:** rodar a primeira configuração uma vez, de forma interativa, no servidor, recusando a leitura de cookies. Decidir se cadastra a chave da ScrapeCreators (10 mil chamadas grátis, depois paga). Confirmar se o seu plano do Claude permite a sessão headless semanal (P21).
+17. **YouTube:** criar o canal da Fuçô, o projeto no Google Cloud com a YouTube Data API, a tela de consentimento OAuth e fazer o login uma vez pelo túnel temporário (P24).
+18. **TikTok:** gravar o vídeo de demonstração no Sandbox, salvar o app e enviar para análise (P28).
+19. **Licença do lemo-opuscar:** mandar e-mail à LemoLab perguntando sobre o uso por agente (P27).
+20. **Aprovações no Telegram:** cada mudança de config sugerida por agente e cada gasto com tráfego pago.
+21. **Trilha:** escolher as trilhas livres de direitos e guardar a licença de cada uma.
+22. **Carrossel:** aprovar o modelo de carrossel na `MARCA.md` (rascunho da P25).
