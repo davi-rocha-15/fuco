@@ -7,6 +7,7 @@ import { loadAgendaConfig, type AgendaConfig, type Channel } from '../src/agenda
 import { createAgendaService, dryRunPublisher, type PublishPayload, type Publisher } from '../src/agenda/service.js';
 import { agentCandidates, approvalPackages, creativeRequests, listings, media, publications, renderJobs, scheduleItems } from '../src/db/schema.js';
 import { RuleError } from '../src/errors.js';
+import { CanalIndisponivel, EnvioRecusado } from '../src/channels/erros.js';
 import { LINK, NOW, produtoPronto } from './support/package.js';
 import { newProduct, setupTestApp, type TestCtx } from './support/app.js';
 
@@ -331,12 +332,19 @@ describe('disparo: recheck de preço e publicador dry-run', () => {
     const [pub] = await ctx.db.select().from(publications);
     expect(pub).toMatchObject({ scheduleItemId: wa.id, network: 'whatsapp', channel: 'whatsapp', dryRun: true, externalId: null });
     expect(pub!.payload).toMatchObject({ canal: 'whatsapp', texto: expect.stringContaining('#publi'), midia: { tipo: 'photo', caminho: `produtos/${p.productId}/foto.jpg` }, link: LINK, precoCents: 1099 });
+    // P14: texto gerado na hora, com a hora do recheck (07:00) e 1 link só
+    const texto = (pub!.payload as PublishPayload).texto;
+    expect(texto).toContain('Conferido hoje às 07:00. Preço pode mudar.');
+    expect(texto.match(/https?:\/\/\S+/g)).toEqual([LINK]);
+    expect(texto).toContain('Por R$ 10,99');
     // Reels (12:00) usa o vídeo; preço conferido há > 60 min → recheck antes
     f.clock = B('2026-11-27', '12:00');
     expect(await svc.despachar()).toMatchObject({ published: 1 });
     expect(f.rechecks).toEqual([p.productId]);
     const reels = await ctx.db.select().from(publications).where(eq(publications.channel, 'instagram_reels'));
     expect(reels[0]!.payload).toMatchObject({ midia: { tipo: 'video', caminho: `produtos/${p.productId}/video/v2.mp4` } });
+    // a legenda do Reels ganha a hora do recheck que acabou de acontecer (12:00)
+    expect((reels[0]!.payload as PublishPayload).texto).toMatch(/Link na bio\. #publi\nConferido hoje às 12:00\. Preço pode mudar\.$/);
   });
 
   test('preço mudou → não publica, marca changed (o pacote todo), pede novo criativo e avisa "preço mudou, reaprove" uma vez', async () => {
@@ -437,6 +445,49 @@ describe('disparo: recheck de preço e publicador dry-run', () => {
     expect(await svc.despachar()).toMatchObject({ failed: 1 });
     expect(await doCanal(p.packageId, 'whatsapp')).toMatchObject({ status: 'failed', error: 'evolution fora' });
     expect((await doCanal(p.packageId, 'instagram_reels'))!.status).toBe('scheduled');
+  });
+
+  test('P14: canal indisponível (desconectado / erro de envio) → failed, o canal pausa sozinho e avisa 1 vez; retomar volta os itens', async () => {
+    let n = 0;
+    const caiu: Publisher = { dryRun: false, async publish() { n++; throw new CanalIndisponivel('desconectado:close'); } };
+    const { svc, f } = agenda({ publishers: { whatsapp: caiu } });
+    await ligar('whatsapp');
+    f.clock = B('2026-11-27', '07:30');
+    const ps: Awaited<ReturnType<typeof aprovado>>[] = [];
+    for (const cat of ['casa', 'cozinha', 'pets']) {
+      const p = await aprovado({ category: cat, checkedAt: B('2026-11-27', '07:00') });
+      await svc.planejar(p.packageId);
+      ps.push(p);
+    }
+    f.clock = B('2026-11-27', '08:00');
+    expect(await svc.despachar()).toMatchObject({ failed: 1 });
+    expect(await doCanal(ps[0]!.packageId, 'whatsapp')).toMatchObject({ status: 'failed' });
+    expect(await doCanal(ps[1]!.packageId, 'whatsapp')).toMatchObject({ status: 'paused' });
+    expect(await doCanal(ps[2]!.packageId, 'whatsapp')).toMatchObject({ status: 'paused' });
+    expect((await ctx.get('/v1/flags')).body.flags.canal_whatsapp).toBe(false);
+    // 5 tentativas seguidas de pausar (watchdog, outro despacho) → 1 aviso só
+    for (let i = 0; i < 5; i++) await svc.pausarCanal('whatsapp', 'desconectado:close');
+    expect(f.notes.filter((t) => t.includes('WhatsApp pausado'))).toHaveLength(1);
+    // pausado: nada sai, nem chama o publicador
+    f.clock = B('2026-11-27', '10:30');
+    await svc.despachar();
+    expect(n).toBe(1);
+    // retomar: os itens em pausa voltam para a agenda e saem no horário
+    expect(await svc.retomarCanal('whatsapp')).toBe(2);
+    expect(await doCanal(ps[1]!.packageId, 'whatsapp')).toMatchObject({ status: 'scheduled' });
+  });
+
+  test('P14: trava do publicador (EnvioRecusado) → skipped com o motivo, sem pausar o canal', async () => {
+    const recusa: Publisher = { dryRun: false, async publish() { throw new EnvioRecusado('intervalo_minimo'); } };
+    const { svc, f } = agenda({ publishers: { whatsapp: recusa } });
+    await ligar('whatsapp');
+    f.clock = B('2026-11-27', '07:30');
+    const p = await aprovado({ checkedAt: B('2026-11-27', '07:00') });
+    await svc.planejar(p.packageId);
+    f.clock = B('2026-11-27', '08:00');
+    expect(await svc.despachar()).toMatchObject({ skipped: 1 });
+    expect(await doCanal(p.packageId, 'whatsapp')).toMatchObject({ status: 'skipped', reason: 'intervalo_minimo' });
+    expect(f.notes).toHaveLength(0);
   });
 });
 

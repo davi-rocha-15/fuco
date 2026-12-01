@@ -87,6 +87,13 @@ services:
       TTS_FALLBACK: ${TTS_FALLBACK-piper:pt_BR-cadu-medium}
       TTS_TIMEOUT_MS: ${TTS_TIMEOUT_MS:-60000}
       TTS_SPEED: ${TTS_SPEED:-1}
+      # WhatsApp (P14): Evolution pela rede interna. Só envia ao grupo de teste até o Davi aprovar no Telegram.
+      # Sem chave ou sem grupo, o canal não envia nada (pausa e avisa).
+      EVOLUTION_URL: http://evolution:8080
+      EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
+      EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-fuco}
+      WHATSAPP_GRUPO_ID: ${WHATSAPP_GRUPO_ID:-}
+      WHATSAPP_GRUPO_TESTE_ID: ${WHATSAPP_GRUPO_TESTE_ID:-}
     volumes:
       - ${MEDIA_ROOT:?defina MEDIA_ROOT}:/midia
     ports:

@@ -16,7 +16,9 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, sql } from
 import type { Db } from '../db/client.js';
 import { agentCandidates, approvalPackages, captions, CHANNELS, creativeRequests, listings, media, products, publications, renderJobs, scheduleItems } from '../db/schema.js';
 import { RuleError } from '../errors.js';
-import { getFlags } from '../services/flags.js';
+import { getFlags, setFlag } from '../services/flags.js';
+import { CanalIndisponivel, EnvioRecusado } from '../channels/erros.js';
+import { brl, textoComConferido, textoWhatsapp } from '../channels/texto.js';
 import { bahiaDay } from '../time.js';
 import { bahiaHHMM, bahiaInstante, capacidadeDiaria, diaDaAgenda, emSilencio, slotsDoDia, type AgendaConfig, type Channel } from './config.js';
 
@@ -35,6 +37,10 @@ export interface PublishPayload {
   midia: { tipo: 'photo' | 'video'; caminho: string };
   link: string;
   precoCents: number;
+  /** P14: preço DE (só quando existe e é maior que o POR). */
+  deCents: number | null;
+  /** P14: hora do último recheck (vai no texto: "Conferido hoje às HH:MM"). */
+  conferidoEm: string;
 }
 
 /** Interface única por canal. P14/P15 trocam o dry-run pelo publicador real. */
@@ -61,8 +67,8 @@ export interface AgendaDeps {
   /** Nova conferência do preço na API (atualiza o listing e a hora). Falha → item `skipped`. */
   recheck: (productId: string) => Promise<void>;
   publishers: Record<Channel, Publisher>;
-  /** Aviso no Telegram ("preço mudou, reaprove"). */
-  notify?: ((text: string) => Promise<void>) | undefined;
+  /** Aviso no Telegram ("preço mudou, reaprove", "canal pausado"), com botões opcionais. */
+  notify?: ((text: string, buttons?: { text: string; data: string }[][]) => Promise<void>) | undefined;
   log: (o: Record<string, unknown>) => void;
 }
 
@@ -95,8 +101,7 @@ const isUnique = (e: unknown): boolean => {
   const err = e as { code?: string; cause?: { code?: string } };
   return err?.code === '23505' || err?.cause?.code === '23505';
 };
-export const brl = (cents: number | null): string =>
-  cents === null ? 's/ preço' : `R$ ${(cents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export { brl };
 const CANAL_NOME: Record<Channel, string> = { whatsapp: 'WhatsApp', instagram_reels: 'Reels', instagram_stories: 'Stories', tiktok: 'TikTok' };
 
 export function createAgendaService(deps: AgendaDeps) {
@@ -285,10 +290,17 @@ export function createAgendaService(deps: AgendaDeps) {
         .limit(1);
       if (video) midia = { tipo: 'video', caminho: video.path };
     }
-    if (!midia || !legenda || !prod) return null;
+    if (!midia || !prod || listing.priceCheckedAt === null) return null;
+    const precoCents = listing.priceCents!;
+    const deCents = listing.originalPriceCents !== null && listing.originalPriceCents > precoCents ? listing.originalPriceCents : null;
+    // P14: o texto sai agora, com a hora do recheck (a data não está no vídeo). WhatsApp: texto curto próprio.
+    let texto: string;
+    if (c === 'whatsapp') texto = textoWhatsapp({ produto: prod.title, porCents: precoCents, deCents, link: listing.affiliateUrl, conferidoEm: listing.priceCheckedAt });
+    else if (legenda) texto = textoComConferido(legenda.text, listing.priceCheckedAt);
+    else return null;
     return {
       canal: c, rede: item.network, scheduleItemId: item.id, productId: prod.id, vitrine: prod.vitrineNumber, produto: prod.title,
-      texto: legenda.text, midia, link: listing.affiliateUrl, precoCents: listing.priceCents!,
+      texto, midia, link: listing.affiliateUrl, precoCents, deCents, conferidoEm: listing.priceCheckedAt.toISOString(),
     };
   }
 
@@ -356,9 +368,52 @@ export function createAgendaService(deps: AgendaDeps) {
       deps.log({ type: pub.dryRun ? 'agenda.dry_run' : 'agenda.publicado', itemId: item.id, canal: c, vitrine: payload.vitrine });
       return 'published';
     } catch (e) {
+      if (e instanceof EnvioRecusado) {
+        deps.log({ type: 'agenda.envio_recusado', itemId: item.id, canal: c, motivo: e.motivo });
+        await encerrar(item.id, 'skipped', { reason: e.motivo });
+        return 'skipped';
+      }
       await encerrar(item.id, 'failed', { error: e instanceof Error ? e.message : String(e) });
+      if (e instanceof CanalIndisponivel) await pausarCanal(c, e.motivo);
       return 'failed';
     }
+  }
+
+  /**
+   * P14: o canal pausa sozinho (desconexão, erro de envio): flag desligada, itens com horário viram `paused` e sai
+   * 1 aviso no Telegram (só na transição: com o canal já pausado, não repete). Devolve se pausou agora.
+   */
+  async function pausarCanal(c: Channel, motivo: string): Promise<boolean> {
+    const now = deps.now();
+    const estava = (await getFlags(db))[`canal_${c}`];
+    await setFlag(db, `canal_${c}`, false);
+    const n = await db
+      .update(scheduleItems)
+      .set({ status: 'paused', reason: `canal_pausado:${motivo}`.slice(0, 200), updatedAt: now })
+      .where(and(eq(scheduleItems.channel, c), eq(scheduleItems.status, 'scheduled')))
+      .returning({ id: scheduleItems.id });
+    if (!estava) return false;
+    deps.log({ type: 'agenda.canal_pausado', canal: c, motivo, itens: n.length });
+    await deps
+      .notify?.(
+        `⚠️ ${CANAL_NOME[c]} pausado sozinho: ${motivo}.\nNada mais sai nesse canal até você retomar. ${n.length} item(ns) com horário ficaram em pausa.`,
+        [[{ text: `▶️ Retomar ${CANAL_NOME[c]}`, data: `canal:${c}:retomar` }]],
+      )
+      .catch((e) => deps.log({ type: 'agenda.aviso_falhou', err: e instanceof Error ? e.message : String(e) }));
+    return true;
+  }
+
+  /** Retoma o canal: flag ligada e os itens em pausa voltam à agenda (o que já passou do horário vira `atrasado` no despacho). */
+  async function retomarCanal(c: Channel): Promise<number> {
+    const now = deps.now();
+    await setFlag(db, `canal_${c}`, true);
+    const n = await db
+      .update(scheduleItems)
+      .set({ status: 'scheduled', reason: null, updatedAt: now })
+      .where(and(eq(scheduleItems.channel, c), eq(scheduleItems.status, 'paused')))
+      .returning({ id: scheduleItems.id });
+    deps.log({ type: 'agenda.canal_retomado', canal: c, itens: n.length });
+    return n.length;
   }
 
   /** Preço mudou: o pacote todo sai da agenda (`changed`), pede novo criativo com o preço novo e avisa uma vez. */
@@ -454,7 +509,7 @@ export function createAgendaService(deps: AgendaDeps) {
     return ligados.length === 0 ? null : capacidadeDiaria(cfg, ligados);
   }
 
-  return { planejar, preencher, capacidadeLigada, cancelarPacote, despachar, agendaDoDia, textoAgenda, hoje };
+  return { planejar, preencher, capacidadeLigada, pausarCanal, retomarCanal, cancelarPacote, despachar, agendaDoDia, textoAgenda, hoje };
 }
 
 export type AgendaService = ReturnType<typeof createAgendaService>;
