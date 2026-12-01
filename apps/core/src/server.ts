@@ -30,6 +30,9 @@ import type { Tts } from './tts/index.js';
 import { registerV1 } from './routes/v1.js';
 import { loadAgendaConfig, proximoDia, type AgendaConfig, type Channel } from './agenda/config.js';
 import { createAgendaService, dryRunPublisher, type AgendaService, type Publisher } from './agenda/service.js';
+import type { EvolutionClient } from './channels/evolution.js';
+import { createWhatsappPublisher, loadWhatsappConfig, type WhatsappConfig, type WhatsappService } from './channels/whatsapp.js';
+import { canaisCallback, registerCanaisRoutes } from './routes/canais.js';
 import { registerAgendaRoutes } from './routes/agenda.js';
 import { CHANNELS } from './db/schema.js';
 
@@ -39,6 +42,9 @@ declare module 'fastify' {
     approval: ApprovalService;
     agentes: AgentesService;
     agenda: AgendaService;
+    whatsapp: WhatsappService;
+    /** Botões dos canais no Telegram (P14): devolve a resposta, ou null se o dado não é daqui. */
+    canaisCallback: (data: string) => Promise<string | null>;
   }
 }
 
@@ -79,6 +85,10 @@ export interface ServerDeps {
   agendaCfg?: AgendaConfig | undefined;
   /** Publicadores por canal (P13). Padrão: todos dry-run. P14/P15 trocam pelo real. */
   agendaPublishers?: Partial<Record<Channel, Publisher>> | undefined;
+  /** WhatsApp (P14): cliente da Evolution e JIDs dos grupos. Sem cliente, o canal fica em dry-run. */
+  evolution?: EvolutionClient | undefined;
+  whatsappGrupos?: { teste: string | undefined; real: string | undefined } | undefined;
+  whatsappCfg?: WhatsappConfig | undefined;
 }
 
 /** Nada que possa ter chave ou senha vai para o log. */
@@ -154,18 +164,37 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
             },
           });
     // Agenda (P13): ao aprovar, itens por canal ligado; o relógio do index despacha (dry-run nesta fase).
-    const notifyTg = async (text: string) => deps.agentesNotify?.()?.(text);
+    const notifyTg = async (text: string, buttons?: { text: string; data: string }[][]) => deps.agentesNotify?.()?.(text, buttons);
+    // WhatsApp (P14): publicador real com as travas da conta; sem Evolution configurada, segue em dry-run.
+    const whatsappGrupos = deps.whatsappGrupos ?? { teste: undefined, real: undefined };
+    const whatsapp = createWhatsappPublisher({
+      db,
+      cfg: deps.whatsappCfg ?? loadWhatsappConfig(),
+      evo: deps.evolution,
+      grupos: whatsappGrupos,
+      mediaRoot: deps.media?.root ?? '/midia',
+      now,
+      log: (o) => app.log.info({ whatsapp: o }, String(o.type)),
+    });
+    app.decorate('whatsapp', whatsapp);
     const agenda = createAgendaService({
       db,
       cfg: deps.agendaCfg ?? loadAgendaConfig(),
       now,
       recheck: (productId) => passos.recheck(productId),
-      publishers: { ...(Object.fromEntries(CHANNELS.map((c) => [c, dryRunPublisher()])) as Record<Channel, Publisher>), ...deps.agendaPublishers },
+      publishers: {
+        ...(Object.fromEntries(CHANNELS.map((c) => [c, dryRunPublisher()])) as Record<Channel, Publisher>),
+        ...(deps.evolution ? { whatsapp: whatsapp.publisher } : {}),
+        ...deps.agendaPublishers,
+      },
       notify: notifyTg,
       log: (o) => app.log.info({ agenda: o }, String(o.type)),
     });
     app.decorate('agenda', agenda);
     registerAgendaRoutes(app, agenda);
+    const canais = { db, agenda, whatsapp, grupoRealConfigurado: Boolean(whatsappGrupos.real), notify: async (t: string, b?: { text: string; data: string }[][]) => void (await notifyTg(t, b)) };
+    app.decorate('canaisCallback', canaisCallback(canais));
+    registerCanaisRoutes(app, canais);
     const approval = createApprovalService({
       db,
       rules: reviewRules,
@@ -228,6 +257,7 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
       gateway,
       notify: async (text, buttons) => deps.agentesNotify?.()?.(text, buttons),
       agendaAmanha: () => agenda.textoAgenda(proximoDia(agenda.hoje())),
+      capacidadeCanais: () => agenda.capacidadeLigada(),
       log: (o) => app.log.info({ agentes: o }, String(o.type)),
     });
     app.decorate('agentes', agentes);

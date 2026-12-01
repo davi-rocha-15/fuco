@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { conferidoLabel, discountPercent, formatCents } from '../src/format.js';
+import { discountPercent, formatCents } from '../src/format.js';
 
 describe('formatação', () => {
   test('centavos → reais no padrão brasileiro', () => {
@@ -11,11 +11,6 @@ describe('formatação', () => {
 
   test('não aceita centavos quebrados', () => {
     expect(() => formatCents(79.9)).toThrow();
-  });
-
-  test('"Conferido {data · hora}. Preço pode mudar." no fuso da Bahia', () => {
-    expect(conferidoLabel('2026-11-26T17:02:00.000Z')).toBe('Conferido 26/11 · 14:02. Preço pode mudar.');
-    expect(conferidoLabel('2026-01-05T02:30:00.000Z')).toBe('Conferido 04/01 · 23:30. Preço pode mudar.');
   });
 
   test('desconto só com DE > POR, arredondado para baixo', () => {

@@ -39,6 +39,8 @@ const schema = z.object({
   /** O mesmo produto não volta ao mesmo canal antes disso. */
   repeticaoDias: z.number().int().min(1),
   maxPorVendedorPorCanalPorDia: z.number().int().min(1),
+  /** P14: dias que um item aprovado espera na fila do canal por um horário livre (FIFO); depois vira `skipped` (expirado). */
+  filaDias: z.number().int().min(1).max(14),
   /** Preço conferido há mais que isso → recheck na API antes de publicar. */
   recheckMaxMin: z.number().int().min(1).max(60),
   /** Item vencido há mais que isso (Core parado, fila atrasada) não publica: `skipped`. */
@@ -95,3 +97,9 @@ export function diaDaAgenda(cfg: AgendaConfig, c: Channel, now: Date): string {
   const hoje = bahiaDay(now);
   return slotsDoDia(cfg, c, hoje).some((s) => s > now) ? hoje : proximoDia(hoje);
 }
+
+/** Quantas publicações o canal faz por dia: o teto, limitado pelo número de horários. */
+export const capacidadeDoCanal = (cfg: AgendaConfig, c: Channel): number => Math.min(cfg.canais[c].tetoDiario, cfg.canais[c].slots.length);
+
+/** P14: capacidade diária somada dos canais (a meta dos agentes não passa disso). */
+export const capacidadeDiaria = (cfg: AgendaConfig, canais: readonly Channel[]): number => canais.reduce((n, c) => n + capacidadeDoCanal(cfg, c), 0);

@@ -53,6 +53,8 @@ export interface AgentesDeps {
   gateway?: LlmGateway | undefined;
   /** Texto para o Telegram (resumo diário). */
   notify?: ((text: string, buttons?: { text: string; data: string }[][]) => Promise<void>) | undefined;
+  /** P14: capacidade diária somada dos canais ligados (null = nenhum ligado). Limita a meta do dia. */
+  capacidadeCanais?: (() => Promise<number | null>) | undefined;
   /** P13: agenda do dia seguinte em texto (vai no resumo das 20h). */
   agendaAmanha?: (() => Promise<string>) | undefined;
   log: (o: Record<string, unknown>) => void;
@@ -77,10 +79,17 @@ export function createAgentesService(deps: AgentesDeps) {
   const ativosHoje = async (): Promise<number> =>
     Number((await db.select({ n: count() }).from(agentCandidates).where(and(eq(agentCandidates.day, today()), inArray(agentCandidates.status, [...ACTIVE]))))[0]!.n);
 
+  /** Meta de produtos novos do dia: a da config, limitada pela capacidade dos canais ligados (P14). */
+  async function metaHoje(): Promise<number> {
+    if (!cfg.metaPelaCapacidadeDosCanais || !deps.capacidadeCanais) return cfg.produtosNovosPorDia;
+    const cap = await deps.capacidadeCanais();
+    return cap === null ? cfg.produtosNovosPorDia : Math.min(cfg.produtosNovosPorDia, cap);
+  }
+
   // ---------------------------------------------------------------- 1. busca e seleção
   async function buscar() {
     if (!deps.shopee) throw new RuleError(503, 'shopee_not_configured');
-    const restante = cfg.produtosNovosPorDia - (await ativosHoje());
+    const restante = (await metaHoje()) - (await ativosHoje());
     if (restante <= 0) return { day: today(), proposed: 0, skipped: 0, remaining: 0 };
 
     const abas = deps.categorias.abas.filter((a) => a.shopee.productCatId !== null && !cfg.abasProibidas.includes(a.slug));
@@ -405,7 +414,7 @@ export function createAgentesService(deps: AgentesDeps) {
     const wakes = await db.select({ agent: agentWakes.agent, n: count(), req: sql<number>`coalesce(sum(${agentWakes.requests}), 0)::int` }).from(agentWakes).where(eq(agentWakes.day, day)).groupBy(agentWakes.agent);
     return {
       day,
-      limits: { produtosNovosPorDia: cfg.produtosNovosPorDia, maxPorVendedorPorDia: cfg.maxPorVendedorPorDia, maxPacotesPendentes: cfg.maxPacotesPendentes },
+      limits: { produtosNovosPorDia: cfg.produtosNovosPorDia, metaHoje: await metaHoje(), maxPorVendedorPorDia: cfg.maxPorVendedorPorDia, maxPacotesPendentes: cfg.maxPacotesPendentes },
       candidates: Object.fromEntries(porStatus.map((r) => [r.s, Number(r.n)])),
       wakes: wakes.map((w) => ({ agent: w.agent, wakes: Number(w.n), requests: Number(w.req) })),
       pendingPackages: await pendentes(),

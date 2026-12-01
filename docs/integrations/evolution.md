@@ -1,6 +1,6 @@
 # Evolution API (WhatsApp não oficial)
 
-**Verificado em:** 2026-11-26 · **Versão-alvo:** `v2.3.8` (última estável; a spec OpenAPI da doc diz 2.3.7) · **Status:** ✅ endpoints principais; ⚠️ payload do evento de desconexão não confirmado
+**Verificado em:** 2026-11-26, revisto em 2026-12-01 (P14) · **Versão-alvo:** `v2.3.8` (última estável; a spec OpenAPI da doc diz 2.3.7) · **Status:** ✅ endpoints principais; ⚠️ payload do evento de desconexão não confirmado
 
 > A doc antiga `doc.evolution-api.com` está fora do ar (404). A doc nova é `docs.evolutionfoundation.com.br`. O repositório mudou para `evolution-foundation/evolution-api`.
 
@@ -35,11 +35,18 @@ Content-Type: multipart/form-data
   caption   = <legenda com o link>
   fileName  = foto.jpg
 ```
-- A spec 2.3.7 declara `media` como **arquivo binário (multipart)**. Não cita URL, base64 nem `mimetype`. Validar na P14 com uma instância real.
+- A spec 2.3.7 declara `media` como **arquivo binário (multipart)**. Não cita URL, base64 nem `mimetype`. Resposta: `MessageResponse` {`key`, `message`, `status`}, sem exemplo de `key.id` (o Core guarda `key.id` se vier).
+- **P14:** o Core usa exatamente isso (`apps/core/src/channels/evolution.ts`), com `number` = JID do grupo. Sem retry no envio (repetir pode duplicar a mensagem).
+
+## Instância (P14)
+- `POST /instance/create` JSON `{instanceName, qrcode, integration}` → 201 com `qrcode.base64` (`data:image/png;base64,...`). A doc não lista os valores de `integration`; o exemplo de resposta mostra `WHATSAPP-BAILEYS`, que foi o usado.
+- `GET /instance/connect/{instanceName}` → `{pairingCode, code, base64, count}`: novo QR quando o anterior expira. Parâmetro `number` (pareamento por código) **não documentado**.
+- `GET /instance/fetchInstances` → `[{instance: {instanceName, status, qrcode, connectionStatus}}]`. **Não documenta** o número conectado.
+- Instância da Fuçô: `fuco` (`EVOLUTION_INSTANCE`), pareada só com o chip dedicado.
 
 ## Grupos
 - `GET /group/findGroupInfos/{instanceName}?groupJid=...` e `GET /group/participants/{instanceName}?groupJid=...`. JID no campo `id` (ex.: `...@g.us`).
-- ⚠️ `fetchAllGroups` **não está documentado** na doc nova. Na prática, o JID do grupo é lido uma vez (pelo Manager ou por teste) e guardado no `.env` como `WHATSAPP_GROUP_JID`.
+- ⚠️ `fetchAllGroups` **não está documentado** na doc nova (conferido de novo em 2026-12-01). O JID de cada grupo é lido uma vez (pelo Manager) e guardado no `.env` como `WHATSAPP_GRUPO_TESTE_ID` e `WHATSAPP_GRUPO_ID`.
 
 ## Estado da conexão
 - `GET /instance/connectionState/{instanceName}` → `{"instance": {"instanceName": "...", "state": "open|close|connecting"}}`.
@@ -49,7 +56,7 @@ Content-Type: multipart/form-data
   - A página de configuração usa `webhook_by_events` / `webhook_base64` (snake_case), e o `find` devolve `webhookByEvents` (camelCase). Testar qual o servidor aceita.
 - Evento `CONNECTION_UPDATE` existe. **O formato do payload (nome do campo do evento, `state`, `statusReason`) não está documentado.** Na P14: capturar 1 payload real (derrubar o chip de teste) e gravar como fixture.
 - `LOGOUT_INSTANCE` não aparece na lista da doc nova (só como variável `WEBHOOK_EVENTS_LOGOUT_INSTANCE` no `.env.example`).
-- Plano B independente do webhook: o n8n consulta `connectionState` a cada 5 min antes de cada disparo.
+- **P14:** sem webhook. O Core consulta `connectionState` antes de cada envio e a cada 5 min (vigia) com o canal ligado.
 
 ## Licença
 - Apache 2.0 **com condições extras**. O uso comercial é permitido, desde que:

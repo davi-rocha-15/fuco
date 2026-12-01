@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { CHANNELS } from '../src/db/schema.js';
-import { diaDaAgenda, emSilencio, loadAgendaConfig, proximoDia, slotsDoDia, type AgendaConfig } from '../src/agenda/config.js';
+import { capacidadeDiaria, diaDaAgenda, emSilencio, loadAgendaConfig, proximoDia, slotsDoDia, type AgendaConfig } from '../src/agenda/config.js';
 
 const cfg = loadAgendaConfig();
 const hhmm = (d: Date) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Bahia', hour: '2-digit', minute: '2-digit' }).format(d);
@@ -90,5 +90,17 @@ describe('horários do dia', () => {
     // 23:00 Bahia (já é dia 3 em UTC) → dia seguinte em Bahia
     expect(diaDaAgenda(cfg, 'whatsapp', new Date('2026-12-03T02:00:00.000Z'))).toBe('2026-12-03');
     expect(proximoDia('2026-12-31')).toBe('2027-01-01');
+  });
+});
+
+describe('P14: capacidade dos canais', () => {
+  test('soma o teto de cada canal ligado (limitado pelo número de horários)', () => {
+    const cfg = loadAgendaConfig();
+    expect(capacidadeDiaria(cfg, [])).toBe(0);
+    expect(capacidadeDiaria(cfg, ['whatsapp'])).toBe(6);
+    expect(capacidadeDiaria(cfg, ['whatsapp', 'tiktok'])).toBe(8);
+    const menos = structuredClone(cfg);
+    menos.canais.tiktok.tetoDiario = 10; // 2 horários: não passa de 2
+    expect(capacidadeDiaria(menos, ['tiktok'])).toBe(2);
   });
 });

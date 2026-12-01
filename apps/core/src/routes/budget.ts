@@ -65,6 +65,8 @@ export function registerBudgetRoutes(app: FastifyInstance, db: Db, budget: Budge
     const { key } = req.params as { key: string };
     if (!isFlagKey(key)) throw new RuleError(404, 'flag_not_found');
     const b = flagBody.parse(req.body);
+    // P14: apontar o WhatsApp para o grupo real só pelo botão de aprovação no Telegram (depois do teste). Voltar pode.
+    if (key === 'whatsapp_grupo_real' && b.enabled) throw new RuleError(403, 'so_pelo_telegram');
     const r = await setFlag(db, key, b.enabled);
     req.log.info({ flag: key, enabled: b.enabled }, 'flag alterada');
     return r;

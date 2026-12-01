@@ -21,6 +21,8 @@ export const DEFAULT_FLAGS: Readonly<Flags> = Object.freeze({
   canal_instagram_reels: false,
   canal_instagram_stories: false,
   canal_tiktok: false,
+  /** P14: WhatsApp no grupo real. Desligada = grupo de teste. Liga só pelo botão de aprovação no Telegram. */
+  whatsapp_grupo_real: false,
 });
 
 export const isFlagKey = (k: string): k is FlagKey => (FLAG_KEYS as readonly string[]).includes(k);

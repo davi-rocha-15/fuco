@@ -78,9 +78,9 @@ O quati aparece de perfil, focinho comprido para a direita (sempre "indo atrás"
 
 ## Formatos
 
-- **Vídeo V2 (9:16, 1080×1920):** margem segura `space-12` (48px) em cima e dos lados, 320px livres embaixo para a interface das redes. Ordem: gancho (`display-l`) → foto real → selo DE/POR → `Fecho`. Etiquetas `#publi` e `Feito com IA` no canto superior esquerdo.
+- **Vídeo V2 (9:16, 1080×1920):** margem segura `space-12` (48px) em cima e dos lados, 320px livres embaixo para a interface das redes. Ordem: gancho (`display-l`) → foto real → selo DE/POR → `Fecho`. Etiquetas `#publi` e `Feito com IA` no canto superior esquerdo. O vídeo mostra o preço, **nunca a data ou a hora**: o vídeo pode sair dias depois de renderizado. A data entra no **texto da publicação**, gerado na hora de publicar: "Conferido hoje às HH:MM. Preço pode mudar." (P14).
 - **Vitrine (celular primeiro):** abas de categoria em `radius-pill`, cartões `CardProduto` numerados, botão "Entrar no grupo de promoções" fixo.
-- **Post do grupo de WhatsApp:** 1 foto + legenda + 1 link. A imagem leva o selo; a legenda não repete preço riscado.
+- **Post do grupo de WhatsApp:** 1 foto + texto curto: nome, preço POR (DE só se existir de verdade), "Conferido hoje às HH:MM. Preço pode mudar.", 1 único link (o de afiliado validado) e `#publi`. Sem vídeo (P14).
 
 ## Pendências
 

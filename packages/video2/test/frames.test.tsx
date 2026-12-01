@@ -53,13 +53,25 @@ describe('Video2Frame', () => {
     expect(m).toContain('-38%');
   });
 
-  test('o selo carimba no quadro do selo e mostra a hora do recheck', () => {
+  test('o selo carimba no quadro do selo e mostra o preço', () => {
     const raw = baseProps();
     const t = timelineOf(parseVideo2Props(raw));
     expect(layers(html(raw, t.seloIn - 1))).not.toContain('selo');
     const m = html(raw, t.seloIn + 15);
     expect(layers(m)).toContain('selo');
-    expect(m).toContain('Conferido 26/11 · 14:02. Preço pode mudar.');
+    expect(m).toContain('R$ 79,90');
+  });
+
+  test('P14: nenhum quadro mostra data ou hora (a data vai no texto da publicação)', () => {
+    const raw = baseProps();
+    const { total } = timelineOf(parseVideo2Props(raw));
+    for (let f = 0; f < total; f += 3) {
+      const m = html(raw, f);
+      expect(m, `quadro ${f}`).not.toContain('Conferido');
+      expect(m, `quadro ${f}`).not.toContain('data-layer="conferido"');
+      expect(m, `quadro ${f}`).not.toMatch(/\b\d{2}\/\d{2}\b/);
+      expect(m, `quadro ${f}`).not.toMatch(/\b\d{2}:\d{2}\b/);
+    }
   });
 
   test('quadros-chave: gancho no início, foto inteira (contain), fecho no final', () => {
@@ -81,7 +93,8 @@ describe('Video2Frame', () => {
     expect(end).toContain('FUÇÔ?');
     expect(end).toContain('LINK NA BIO.');
     expect(end).toContain('nº 12');
-    expect(end).toContain('Conferido 26/11 · 14:02. Preço pode mudar.');
+    expect(end).toContain('R$ 79,90');
+    expect(end).not.toContain('Conferido');
   });
 
   test('a foto nunca é cortada: o zoom cabe na folga do cartão', () => {

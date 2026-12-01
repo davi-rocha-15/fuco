@@ -23,6 +23,10 @@ import { startVitrineSync } from './vitrine/schedule.js';
 import { runSync } from './vitrine/sync.js';
 import { createApprovalBot } from './approval/bot.js';
 import { createTelegramClient } from './approval/telegram.js';
+import { createEvolutionClient } from './channels/evolution.js';
+import { loadWhatsappConfig } from './channels/whatsapp.js';
+import { startWhatsappWatchdog } from './channels/watchdog.js';
+import { getFlags } from './services/flags.js';
 
 const config = loadConfig();
 const { db, sql } = createDb(config.DATABASE_URL);
@@ -38,7 +42,15 @@ const agentesCfg = loadAgentesConfig(config.AGENTES_PATH);
 const agendaCfg = loadAgendaConfig(config.AGENDA_PATH);
 let notifyTelegram: ((text: string, buttons?: { text: string; data: string }[][]) => Promise<void>) | undefined;
 const llmModelsCfg = loadLlmModels(config.LLM_MODELS_PATH);
+const whatsappCfg = loadWhatsappConfig(config.WHATSAPP_PATH);
+// WhatsApp (P14): Evolution pela rede interna. Sem chave, o canal fica em dry-run.
+const evolution = config.EVOLUTION_API_KEY
+  ? createEvolutionClient({ baseUrl: config.EVOLUTION_URL, apiKey: config.EVOLUTION_API_KEY, instance: config.EVOLUTION_INSTANCE })
+  : undefined;
 const app = buildServer({
+  evolution,
+  whatsappGrupos: { teste: config.WHATSAPP_GRUPO_TESTE_ID, real: config.WHATSAPP_GRUPO_ID },
+  whatsappCfg,
   llmProviders: {
     ...(config.GROQ_API_KEY ? { groq: groqProvider({ apiKey: config.GROQ_API_KEY, model: agentesCfg.reserva.modelo }) } : {}),
     ...(config.GEMINI_API_KEY ? { gemini: geminiProvider({ apiKey: config.GEMINI_API_KEY, model: agentesCfg.modeloAgentes }) } : {}),
@@ -113,6 +125,7 @@ if (config.TELEGRAM_BOT_TOKEN && config.TELEGRAM_ADMIN_ID.length > 0) {
     mediaRoot: config.MEDIA_ROOT,
     now: () => new Date(),
     log: (level, obj, msg) => app.log[level]({ approval: obj }, msg),
+    extraCallback: (data) => app.canaisCallback(data),
   });
   notifyTelegram = (text, buttons) => bot.notify(text, buttons);
   app.addHook('onReady', async () => {
@@ -129,7 +142,19 @@ app.log.info({ everyMin: agentesCfg.tickMin }, 'agentes ligados (preparo e pedid
 
 // Agenda (P13): confere os itens vencidos (recheck ≤ 60 min, publicador do canal). Nesta fase todo publicador é dry-run.
 const despacho = startDespacho({ svc: app.agenda, everyMs: agendaCfg.despachoMin * 60_000, log: (e) => app.log.info({ agenda: e }, String(e.type)), warn: (e) => app.log.warn({ agenda: e }, String(e.type)) });
-app.log.info({ everyMin: agendaCfg.despachoMin }, 'agenda ligada (publicadores dry-run)');
+app.log.info({ everyMin: agendaCfg.despachoMin, whatsapp: evolution ? 'real' : 'dry-run' }, 'agenda ligada');
+
+// Vigia do WhatsApp (P14): canal ligado e desconectado → pausa e avisa 1 vez.
+const vigia = evolution
+  ? startWhatsappWatchdog({
+      everyMs: whatsappCfg.verificaConexaoMin * 60_000,
+      ligado: async () => (await getFlags(db)).canal_whatsapp,
+      conexao: () => evolution.connectionState(),
+      pausar: (motivo) => app.agenda.pausarCanal('whatsapp', motivo),
+      warn: (e) => app.log.warn({ whatsapp: e }, String(e.type)),
+    })
+  : undefined;
+if (!evolution) app.log.warn('EVOLUTION_API_KEY vazia: canal do WhatsApp em dry-run');
 
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   process.on(sig, () => {
@@ -137,6 +162,7 @@ for (const sig of ['SIGTERM', 'SIGINT'] as const) {
     vitrineSync?.stop();
     agentesTick.stop();
     despacho.stop();
+    vigia?.stop();
     void (approvalBot?.stop() ?? Promise.resolve())
       .then(() => app.close())
       .then(() => sql.end())
