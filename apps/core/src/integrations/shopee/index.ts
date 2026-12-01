@@ -1,13 +1,13 @@
 import type { LinkRules } from '@fuco/shared';
 import { createShopeeClient, type ShopeeClientOptions } from './client.js';
-import { fetchConfirmedConversions, type Conversion } from './conversions.js';
+import { fetchConfirmedConversions, fetchConversions, type Conversion, type ConversionRow } from './conversions.js';
 import { generateShortLink } from './links.js';
 import { getOffer, searchOffers, type Offer, type SearchOptions } from './offers.js';
 
 export { ShopeeApiError, type ShopeeLogEvent } from './client.js';
 export { ShopeeLinkError } from './links.js';
 export type { Offer, SearchOptions, SortBy } from './offers.js';
-export type { Conversion } from './conversions.js';
+export type { Conversion, ConversionRow } from './conversions.js';
 
 /** Adaptador da Shopee Affiliate Open API (BR). Só API oficial: nada de raspar página. */
 export interface ShopeeAdapter {
@@ -18,6 +18,8 @@ export interface ShopeeAdapter {
   generateShortLink(productUrl: string, subIds?: readonly string[]): Promise<string>;
   /** ⚠️ Campos não verificados (conta sem pedidos). */
   fetchConfirmedConversions(month: string): Promise<Conversion[]>;
+  /** P20: conversões compradas no intervalo (segundos Unix), todos os status. ⚠️ Campos não verificados. */
+  fetchConversions(range: { start: number; end: number }): Promise<ConversionRow[]>;
 }
 
 export function createShopeeAdapter(opts: ShopeeClientOptions & { linkRules: LinkRules }): ShopeeAdapter {
@@ -28,5 +30,6 @@ export function createShopeeAdapter(opts: ShopeeClientOptions & { linkRules: Lin
     getOffer: (id) => getOffer(client, id),
     generateShortLink: (url, subIds) => generateShortLink(client, url, linkRules, subIds),
     fetchConfirmedConversions: (m) => fetchConfirmedConversions(client, m),
+    fetchConversions: (r) => fetchConversions(client, r),
   };
 }
