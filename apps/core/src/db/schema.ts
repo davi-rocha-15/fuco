@@ -41,8 +41,11 @@ export const SCHEDULE_MODES = ['auto', 'semi'] as const;
 export const CREATIVE_REQUEST_STATUSES = ['open', 'done', 'cancelled'] as const;
 /** Candidato dos agentes (P12): proposed (regras escolheram) → selected (agente confirmou) → preparing → packaged; skipped/failed saem. */
 export const AGENT_CANDIDATE_STATUSES = ['proposed', 'selected', 'preparing', 'packaged', 'skipped', 'failed'] as const;
-/** P13: `skipped` = não publicou por regra (sem horário, recheck falhou, atrasado…); `changed` = preço mudou, reaprove. */
-export const SCHEDULE_STATUSES = ['scheduled', 'paused', 'publishing', 'published', 'failed', 'cancelled', 'skipped', 'changed'] as const;
+/**
+ * P13: `skipped` = não publicou por regra (recheck falhou, atrasado, expirado…); `changed` = preço mudou, reaprove.
+ * P14: `queued` = aprovado, esperando horário livre no canal (FIFO, até `filaDias`); `paused` = canal pausou sozinho.
+ */
+export const SCHEDULE_STATUSES = ['queued', 'scheduled', 'paused', 'publishing', 'published', 'failed', 'cancelled', 'skipped', 'changed'] as const;
 export const REVENUE_STATUSES = ['pending', 'confirmed', 'reversed'] as const;
 export const REVENUE_SOURCES = ['api', 'manual'] as const;
 /** Flags da Fase 1 (P05). Padrão: zero_mode ligado, o resto desligado. */
@@ -50,6 +53,8 @@ export const FLAG_KEYS = [
   'zero_mode', 'v1', 'v3', 'openseo', 'tiktok_shop', 'esteira_ml', 'aprovacao_automatica', 'llm_gemini',
   /** Canais da agenda (P13): todos desligados até P14/P15 trocarem o dry-run pelo publicador real. */
   'canal_whatsapp', 'canal_instagram_reels', 'canal_instagram_stories', 'canal_tiktok',
+  /** P14: o WhatsApp envia ao grupo REAL (WHATSAPP_GRUPO_ID). Desligada = grupo de teste. Só liga pelo botão no Telegram. */
+  'whatsapp_grupo_real',
 ] as const;
 /** O que pode gastar reais (P05). `llm_paid` = LLM fora do plano gratuito. */
 export const SPEND_FEATURES = ['v1', 'v3', 'openseo', 'llm_paid'] as const;
@@ -398,8 +403,9 @@ export const scheduleItems = pgTable(
     /** P13: canal da agenda. null só em itens antigos. */
     channel: text('channel', { enum: CHANNELS }),
     platform: text('platform', { enum: PLATFORMS }),
+    /** Horário do item. Em `queued`: a hora em que entrou na fila (o horário de verdade sai ao preencher). */
     scheduledAt: ts('scheduled_at').notNull(),
-    /** P13: dia da agenda em America/Bahia (YYYY-MM-DD). */
+    /** P13: dia da agenda em America/Bahia (YYYY-MM-DD). null enquanto `queued`. */
     day: text('day'),
     mode: text('mode', { enum: SCHEDULE_MODES }).notNull(),
     status: text('status', { enum: SCHEDULE_STATUSES }).notNull().default('scheduled'),
@@ -604,4 +610,25 @@ export const esteiraKeys = pgTable(
     check('esteira_keys_platform_ck', oneOf(t.platform, PLATFORMS)),
     check('esteira_keys_hash_ck', sql`${t.keyHash} ~ '^[0-9a-f]{64}$'`),
   ],
+);
+
+/**
+ * P14: cada tentativa de envio real ao WhatsApp (Evolution). As travas da conta (30 min entre mensagens, 6 por dia)
+ * contam daqui, inclusive o envio de teste, que não passa pela agenda.
+ */
+export const whatsappEnvios = pgTable(
+  'whatsapp_envios',
+  {
+    id: id(),
+    at: ts('at').notNull(),
+    /** JID do grupo (sempre `...@g.us`). */
+    groupJid: text('group_jid').notNull(),
+    /** `teste` (WHATSAPP_GRUPO_TESTE_ID) ou `real` (WHATSAPP_GRUPO_ID). */
+    alvo: text('alvo', { enum: ['teste', 'real'] }).notNull(),
+    scheduleItemId: uuid('schedule_item_id').references(() => scheduleItems.id, { onDelete: 'restrict' }),
+    ok: boolean('ok').notNull(),
+    externalId: text('external_id'),
+    error: text('error'),
+  },
+  (t) => [index('whatsapp_envios_at_idx').on(t.at), check('whatsapp_envios_alvo_ck', oneOf(t.alvo, ['teste', 'real']))],
 );

@@ -9,7 +9,7 @@ beforeAll(async () => {
 beforeEach(() => ctx.reset());
 afterAll(() => ctx.close());
 
-const DEFAULTS = { zero_mode: true, v1: false, v3: false, openseo: false, tiktok_shop: false, esteira_ml: false, aprovacao_automatica: false, llm_gemini: false, canal_whatsapp: false, canal_instagram_reels: false, canal_instagram_stories: false, canal_tiktok: false };
+const DEFAULTS = { zero_mode: true, v1: false, v3: false, openseo: false, tiktok_shop: false, esteira_ml: false, aprovacao_automatica: false, llm_gemini: false, canal_whatsapp: false, canal_instagram_reels: false, canal_instagram_stories: false, canal_tiktok: false, whatsapp_grupo_real: false };
 
 describe('flags', () => {
   test('padrão: modo zero ligado, todo o resto desligado', async () => {
