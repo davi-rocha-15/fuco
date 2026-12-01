@@ -99,6 +99,13 @@
       "when": 1796151553184,
       "tag": "0013_p15_instagram_1o_reel",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796164471564,
+      "tag": "0014_p15b_stories",
+      "breakpoints": true
     }
   ]
 }

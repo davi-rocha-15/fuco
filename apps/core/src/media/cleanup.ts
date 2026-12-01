@@ -46,11 +46,11 @@ export async function cleanMedia(deps: CleanupDeps, opts: { dryRun: boolean }): 
 
   // Plataforma de cada mídia de render = a do job que a gerou.
   const jobs = await db
-    .select({ platform: renderJobs.platform, mediaId: renderJobs.mediaId, previewMediaId: renderJobs.previewMediaId })
+    .select({ kind: renderJobs.kind, platform: renderJobs.platform, mediaId: renderJobs.mediaId, previewMediaId: renderJobs.previewMediaId })
     .from(renderJobs)
     .where(eq(renderJobs.status, 'done'));
   const platformOf = new Map<string, string>();
-  for (const j of jobs) for (const id of [j.mediaId, j.previewMediaId]) if (id) platformOf.set(id, j.platform ?? 'all');
+  for (const j of jobs) for (const id of [j.mediaId, j.previewMediaId]) if (id) platformOf.set(id, `${j.kind === 'v2' ? '' : `${j.kind}:`}${j.platform ?? 'all'}`); // P15b: o story não substitui o v2
 
   const all = await db
     .select({ id: media.id, productId: media.productId, kind: media.kind, path: media.path, origin: media.origin, sizeBytes: media.sizeBytes, createdAt: media.createdAt, deletedAt: media.deletedAt })

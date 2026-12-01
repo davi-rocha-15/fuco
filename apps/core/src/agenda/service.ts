@@ -287,7 +287,7 @@ export function createAgendaService(deps: AgendaDeps) {
         .select({ path: media.path })
         .from(renderJobs)
         .innerJoin(media, eq(media.id, renderJobs.mediaId))
-        .where(and(eq(renderJobs.productId, pkg.productId), eq(renderJobs.status, 'done'), isNull(media.deletedAt)))
+        .where(and(eq(renderJobs.productId, pkg.productId), eq(renderJobs.kind, 'v2'), eq(renderJobs.status, 'done'), isNull(media.deletedAt)))
         .orderBy(desc(renderJobs.finishedAt))
         .limit(1);
       if (video) midia = { tipo: 'video', caminho: video.path };

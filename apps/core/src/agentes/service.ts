@@ -280,7 +280,7 @@ export function createAgentesService(deps: AgentesDeps) {
     const out = { packaged: 0, started: 0, failed: 0, autoApproved: 0 };
     // a) renders prontos → recheck → Revisor → pacote (e aprovação automática, se ligada e elegível)
     for (const c of await db.select().from(agentCandidates).where(eq(agentCandidates.status, 'preparing')).orderBy(asc(agentCandidates.createdAt))) {
-      const [job] = await db.select({ status: renderJobs.status }).from(renderJobs).where(eq(renderJobs.productId, c.productId!)).orderBy(sql`${renderJobs.createdAt} desc`).limit(1);
+      const [job] = await db.select({ status: renderJobs.status }).from(renderJobs).where(and(eq(renderJobs.productId, c.productId!), eq(renderJobs.kind, 'v2'))).orderBy(sql`${renderJobs.createdAt} desc`).limit(1);
       if (job?.status === 'failed') {
         await db.update(agentCandidates).set({ status: 'failed', skipReason: 'render_falhou', updatedAt: deps.now() }).where(eq(agentCandidates.id, c.id));
         out.failed++;
@@ -316,10 +316,10 @@ export function createAgentesService(deps: AgentesDeps) {
   async function processarPedidos() {
     const out = { started: 0, packaged: 0 };
     for (const r of await deps.approval.listRequests('open')) {
-      const [open] = await db.select({ n: count() }).from(renderJobs).where(and(eq(renderJobs.productId, r.productId), inArray(renderJobs.status, ['queued', 'running'])));
+      const [open] = await db.select({ n: count() }).from(renderJobs).where(and(eq(renderJobs.productId, r.productId), eq(renderJobs.kind, 'v2'), inArray(renderJobs.status, ['queued', 'running'])));
       if (Number(open!.n) > 0) continue; // já está renderizando o novo criativo
       const [latest] = await db.select().from(approvalPackages).where(eq(approvalPackages.productId, r.productId)).orderBy(sql`${approvalPackages.version} desc`).limit(1);
-      const [lastJob] = await db.select({ status: renderJobs.status, finishedAt: renderJobs.finishedAt }).from(renderJobs).where(eq(renderJobs.productId, r.productId)).orderBy(sql`${renderJobs.createdAt} desc`).limit(1);
+      const [lastJob] = await db.select({ status: renderJobs.status, finishedAt: renderJobs.finishedAt }).from(renderJobs).where(and(eq(renderJobs.productId, r.productId), eq(renderJobs.kind, 'v2'))).orderBy(sql`${renderJobs.createdAt} desc`).limit(1);
       const [src] = await db.select({ at: approvalPackages.decidedAt }).from(approvalPackages).where(eq(approvalPackages.id, r.sourcePackageId));
       const novoRenderPronto = lastJob?.status === 'done' && lastJob.finishedAt !== null && src?.at != null && lastJob.finishedAt > src.at;
       if (novoRenderPronto && latest && latest.version === r.sourceVersion) {

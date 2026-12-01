@@ -120,7 +120,7 @@ export function createApprovalService(deps: ApprovalDeps): ApprovalService {
         .select({ previewMediaId: renderJobs.previewMediaId })
         .from(renderJobs)
         .innerJoin(media, eq(media.id, renderJobs.previewMediaId))
-        .where(and(eq(renderJobs.productId, productId), eq(renderJobs.status, 'done'), isNull(media.deletedAt)))
+        .where(and(eq(renderJobs.productId, productId), eq(renderJobs.kind, 'v2'), eq(renderJobs.status, 'done'), isNull(media.deletedAt)))
         .orderBy(desc(renderJobs.finishedAt), desc(renderJobs.createdAt))
         .limit(1);
       if (!job?.previewMediaId) throw new RuleError(422, 'no_preview');

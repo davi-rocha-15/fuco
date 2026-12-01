@@ -76,25 +76,10 @@ export interface EnqueuedJob {
   reused: boolean;
 }
 
-export async function enqueueVideo2(deps: RenderDeps, input: EnqueueInput): Promise<EnqueuedJob[]> {
+/** A foto do produto: a mais recente da API, de host permitido (mesma regra do download da P07), no disco. */
+async function fotoValidada(deps: RenderDeps, productId: string) {
   const { db } = deps;
-  if (!UUID.test(input.productId)) throw new RuleError(404, 'product_not_found');
-  const [product] = await db
-    .select({ id: products.id, title: products.title, vitrineNumber: products.vitrineNumber })
-    .from(products)
-    .where(eq(products.id, input.productId));
-  if (!product) throw new RuleError(404, 'product_not_found');
-
-  const ls = (
-    await db
-      .select()
-      .from(listings)
-      .where(and(eq(listings.productId, product.id), isNotNull(listings.priceCents), isNotNull(listings.priceCheckedAt)))
-      .orderBy(asc(listings.platform))
-  ).filter((l) => l.priceCents !== null && l.priceCheckedAt !== null);
-  if (ls.length === 0) throw new RuleError(422, 'price_not_checked');
-
-  // A foto: a mais recente da API, de host permitido (mesma regra do download da P07).
+  const product = { id: productId };
   const [photo] = await db
     .select()
     .from(media)
@@ -113,6 +98,29 @@ export async function enqueueVideo2(deps: RenderDeps, input: EnqueueInput): Prom
   } catch {
     throw new RuleError(422, 'image_file_missing');
   }
+
+  return photo;
+}
+
+export async function enqueueVideo2(deps: RenderDeps, input: EnqueueInput): Promise<EnqueuedJob[]> {
+  const { db } = deps;
+  if (!UUID.test(input.productId)) throw new RuleError(404, 'product_not_found');
+  const [product] = await db
+    .select({ id: products.id, title: products.title, vitrineNumber: products.vitrineNumber })
+    .from(products)
+    .where(eq(products.id, input.productId));
+  if (!product) throw new RuleError(404, 'product_not_found');
+
+  const ls = (
+    await db
+      .select()
+      .from(listings)
+      .where(and(eq(listings.productId, product.id), isNotNull(listings.priceCents), isNotNull(listings.priceCheckedAt)))
+      .orderBy(asc(listings.platform))
+  ).filter((l) => l.priceCents !== null && l.priceCheckedAt !== null);
+  if (ls.length === 0) throw new RuleError(422, 'price_not_checked');
+
+  const photo = await fotoValidada(deps, product.id);
 
   // DE só quando maior que o POR (MARCA.md, regra 4).
   const priceKey = (l: (typeof ls)[number]) => {
@@ -147,7 +155,7 @@ export async function enqueueVideo2(deps: RenderDeps, input: EnqueueInput): Prom
     const [open] = await db
       .select({ id: renderJobs.id, status: renderJobs.status })
       .from(renderJobs)
-      .where(and(eq(renderJobs.productId, product.id), samePlatform, inArray(renderJobs.status, ['queued', 'running'])));
+      .where(and(eq(renderJobs.productId, product.id), eq(renderJobs.kind, 'v2'), samePlatform, inArray(renderJobs.status, ['queued', 'running'])));
     if (open) {
       out.push({ id: open.id, platform: g.platform, status: open.status, reused: true });
       continue;
@@ -161,12 +169,64 @@ export async function enqueueVideo2(deps: RenderDeps, input: EnqueueInput): Prom
   return out;
 }
 
+/** P15b: entrada do Story de oferta. Sem roteiro nem voz; preço conferido há ≤ `recheckMaxMin` ao enfileirar. */
+export interface StoryJobInput {
+  title: string;
+  priceCents: number;
+  originalPriceCents: number | null;
+  /** ISO: hora do recheck usado no render (o vídeo não mostra; serve para conferir na hora de publicar). */
+  checkedAt: string;
+  vitrineNumber: number;
+  imagePath: string;
+  /** Item da agenda que vai publicar este story; null = prévia do 1º story (Telegram). */
+  scheduleItemId: string | null;
+}
+
+/** Preço conferido há no máximo isto ao renderizar um story (regra do Core: 60 min). */
+export const STORY_RECHECK_MAX_MIN = 60;
+
+/**
+ * P15b: enfileira o render do Story de oferta de um produto. Usa o 1º listing (a mesma ordem da agenda), que
+ * precisa ter preço conferido há ≤ 60 min (quem chama faz o recheck antes). Um story por item da agenda:
+ * pedir de novo com o job na fila devolve o mesmo.
+ */
+export async function enqueueStory(deps: RenderDeps, input: { productId: string; scheduleItemId: string | null }): Promise<EnqueuedJob> {
+  const { db } = deps;
+  const now = deps.now?.() ?? new Date();
+  if (!UUID.test(input.productId)) throw new RuleError(404, 'product_not_found');
+  const [product] = await db.select({ id: products.id, title: products.title, vitrineNumber: products.vitrineNumber }).from(products).where(eq(products.id, input.productId));
+  if (!product) throw new RuleError(404, 'product_not_found');
+  const [l] = await db.select().from(listings).where(eq(listings.productId, product.id)).orderBy(asc(listings.platform)).limit(1);
+  if (!l || l.priceCents === null || l.priceCheckedAt === null) throw new RuleError(422, 'price_not_checked');
+  if (now.getTime() - l.priceCheckedAt.getTime() > STORY_RECHECK_MAX_MIN * 60_000) throw new RuleError(409, 'preco_velho');
+  const photo = await fotoValidada(deps, product.id);
+  const mesmoItem = input.scheduleItemId === null ? sql`${renderJobs.props}->>'scheduleItemId' is null` : sql`${renderJobs.props}->>'scheduleItemId' = ${input.scheduleItemId}`;
+  const [open] = await db
+    .select({ id: renderJobs.id, status: renderJobs.status })
+    .from(renderJobs)
+    .where(and(eq(renderJobs.productId, product.id), eq(renderJobs.kind, 'story'), mesmoItem, inArray(renderJobs.status, ['queued', 'running'])));
+  if (open) return { id: open.id, platform: null, status: open.status, reused: true };
+  const props: StoryJobInput = {
+    title: l.title ?? product.title,
+    priceCents: l.priceCents,
+    originalPriceCents: l.originalPriceCents !== null && l.originalPriceCents > l.priceCents ? l.originalPriceCents : null,
+    checkedAt: l.priceCheckedAt.toISOString(),
+    vitrineNumber: product.vitrineNumber,
+    imagePath: photo.path,
+    scheduleItemId: input.scheduleItemId,
+  };
+  const [row] = await db.insert(renderJobs).values({ productId: product.id, kind: 'story', platform: null, props }).returning({ id: renderJobs.id, status: renderJobs.status });
+  return { id: row!.id, platform: null, status: row!.status, reused: false };
+}
+
 export interface ClaimedJob {
   id: string;
+  /** P15b: `v2` (vídeo com voz) ou `story` (StoryOferta, sem voz). */
+  kind: 'v2' | 'story';
   productId: string;
   platform: Platform | null;
   attempts: number;
-  input: JobInput;
+  input: JobInput | StoryJobInput;
 }
 
 /** Pega o job mais antigo da fila, se nenhum estiver rodando. null = nada a fazer agora. */
@@ -185,6 +245,17 @@ export async function claimNext(deps: RenderDeps): Promise<ClaimedJob | null> {
           finishedAt: sql`case when ${renderJobs.attempts} >= ${MAX_ATTEMPTS} then ${now.toISOString()}::timestamptz else null end`,
         })
         .where(and(eq(renderJobs.status, 'running'), lt(renderJobs.startedAt, stale)));
+      // P15b: story com preço conferido há mais de 60 min não renderiza (a agenda pede outro depois de um recheck).
+      await tx
+        .update(renderJobs)
+        .set({ status: 'failed', error: 'preco_velho', finishedAt: now })
+        .where(
+          and(
+            eq(renderJobs.status, 'queued'),
+            eq(renderJobs.kind, 'story'),
+            sql`(${renderJobs.props}->>'checkedAt')::timestamptz < ${new Date(now.getTime() - STORY_RECHECK_MAX_MIN * 60_000).toISOString()}::timestamptz`,
+          ),
+        );
       const [running] = await tx.select({ id: renderJobs.id }).from(renderJobs).where(eq(renderJobs.status, 'running')).limit(1);
       if (running) return null;
       const [next] = await tx
@@ -200,7 +271,7 @@ export async function claimNext(deps: RenderDeps): Promise<ClaimedJob | null> {
         .set({ status: 'running', attempts: sql`${renderJobs.attempts} + 1`, startedAt: now, error: null })
         .where(eq(renderJobs.id, next.id))
         .returning();
-      return { id: row!.id, productId: row!.productId, platform: row!.platform, attempts: row!.attempts, input: row!.props as JobInput };
+      return { id: row!.id, kind: row!.kind, productId: row!.productId, platform: row!.platform, attempts: row!.attempts, input: row!.props as JobInput | StoryJobInput };
     });
   } catch (err) {
     // O índice único também barra dois "running" (defesa extra além da trava).
@@ -259,7 +330,8 @@ export async function completeJob(
   if (!(await sameFile(input.preview.path, input.preview.sizeBytes, input.preview.sha256))) {
     throw new RuleError(422, 'preview_file_missing');
   }
-  const props = job.props as JobInput;
+  const props = job.props as JobInput | StoryJobInput;
+  const kind = job.kind;
   const now = deps.now?.() ?? new Date();
   return deps.db.transaction(async (tx) => {
     const live = and(eq(media.productId, job.productId), isNull(media.deletedAt), eq(media.sha256, input.sha256));
@@ -303,13 +375,13 @@ export async function completeJob(
     let [c] = await tx
       .select({ id: creatives.id })
       .from(creatives)
-      .where(and(eq(creatives.productId, job.productId), eq(creatives.kind, 'v2'), eq(creatives.mediaId, m!.id), samePlatform));
+      .where(and(eq(creatives.productId, job.productId), eq(creatives.kind, kind), eq(creatives.mediaId, m!.id), samePlatform));
     c ??= (
       await tx
         .insert(creatives)
         .values({
           productId: job.productId,
-          kind: 'v2',
+          kind,
           platform: job.platform,
           mediaId: m!.id,
           priceSnapshotCents: props.priceCents,
