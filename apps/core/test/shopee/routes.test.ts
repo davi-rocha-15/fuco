@@ -94,6 +94,8 @@ describe('POST /v1/shopee/listings (link gerado só para produto que o Core pedi
     const r = await post({ productId, itemId: '26444674638' });
     expect(r.status).toBe(201);
     expect(ops()).toEqual(['productOfferV2', 'generateShortLink']);
+    // P20: o link do listing é o da vitrine, com subId "vitrine" (atribuição no relatório de conversões)
+    expect(current.sent[1]!.json.query).toContain('subIds: ["vitrine"]');
     expect(r.body.listing).toMatchObject({
       productId,
       platform: 'shopee',

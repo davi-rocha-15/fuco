@@ -12,6 +12,7 @@
 // silêncio → preço conferido há ≤ 60 min (senão recheck na API) → preço igual ao do pacote aprovado → publicador
 // do canal. Preço mudou → `changed` (o pacote todo), pedido de novo criativo e 1 aviso "preço mudou, reaprove".
 // Nesta task todo publicador é dry-run: grava o que seria publicado e não chama rede social nenhuma.
+import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { agentCandidates, approvalPackages, captions, CHANNELS, creativeRequests, listings, media, products, publications, renderJobs, scheduleItems } from '../db/schema.js';
@@ -78,6 +79,12 @@ export interface AgendaDeps {
   storyRenderAntecedenciaMin?: number | undefined;
   /** Aviso no Telegram ("preço mudou, reaprove", "canal pausado"), com botões opcionais. */
   notify?: ((text: string, buttons?: { text: string; data: string }[][]) => Promise<void>) | undefined;
+  /**
+   * P20: link de afiliado próprio da publicação (subId = id da publicação), para a atribuição no relatório de
+   * conversões. Só no WhatsApp (o único canal com link clicável no post: Reel diz "link na bio" e story não tem
+   * figurinha de link pela API). Falha → sai com o link do listing.
+   */
+  linkDaPublicacao?: ((sourceUrl: string, publicationId: string) => Promise<string>) | undefined;
   log: (o: Record<string, unknown>) => void;
 }
 
@@ -305,8 +312,9 @@ export function createAgendaService(deps: AgendaDeps) {
     return { ok: true, caminho: j.path, jobId: j.id };
   }
 
-  async function montarPayload(item: { channel: Channel; network: ItemRow['network']; id: string | null }, pkg: PackageRow, listing: typeof listings.$inferSelect, storyVideo?: string): Promise<PublishPayload | null> {
+  async function montarPayload(item: { channel: Channel; network: ItemRow['network']; id: string | null }, pkg: PackageRow, listing: typeof listings.$inferSelect, storyVideo?: string, linkProprio?: string): Promise<PublishPayload | null> {
     const c = item.channel;
+    const link = linkProprio ?? listing.affiliateUrl;
     const [prod] = await db.select().from(products).where(eq(products.id, pkg.productId));
     const redesLegenda = c === 'whatsapp' ? ['whatsapp'] : c === 'tiktok' ? ['tiktok', 'instagram'] : ['instagram'];
     const caps = await db.select().from(captions).where(and(eq(captions.productId, pkg.productId), inArray(captions.network, redesLegenda as ('whatsapp' | 'tiktok' | 'instagram')[]))).orderBy(desc(captions.createdAt));
@@ -332,7 +340,7 @@ export function createAgendaService(deps: AgendaDeps) {
     const deCents = listing.originalPriceCents !== null && listing.originalPriceCents > precoCents ? listing.originalPriceCents : null;
     // P14: o texto sai agora, com a hora do recheck (a data não está no vídeo). WhatsApp: texto curto próprio.
     let texto: string;
-    if (c === 'whatsapp') texto = textoWhatsapp({ produto: prod.title, porCents: precoCents, deCents, link: listing.affiliateUrl, conferidoEm: listing.priceCheckedAt });
+    if (c === 'whatsapp') texto = textoWhatsapp({ produto: prod.title, porCents: precoCents, deCents, link, conferidoEm: listing.priceCheckedAt });
     // P15: o Reel também sai com texto próprio (sem link: "Link na bio"), #publi e "Feito com IA".
     else if (c === 'instagram_reels') texto = textoReels({ produto: prod.title, porCents: precoCents, deCents, conferidoEm: listing.priceCheckedAt });
     // P15b: story não tem legenda (a API não lista caption para story); #publi e "Feito com IA" estão no vídeo.
@@ -341,7 +349,7 @@ export function createAgendaService(deps: AgendaDeps) {
     else return null;
     return {
       canal: c, rede: item.network, scheduleItemId: item.id, productId: prod.id, vitrine: prod.vitrineNumber, produto: prod.title,
-      texto, midia, link: listing.affiliateUrl, precoCents, deCents, conferidoEm: listing.priceCheckedAt.toISOString(),
+      texto, midia, link, precoCents, deCents, conferidoEm: listing.priceCheckedAt.toISOString(),
     };
   }
 
@@ -405,7 +413,17 @@ export function createAgendaService(deps: AgendaDeps) {
       }
       storyVideo = st.caminho;
     }
-    const payload = await montarPayload({ channel: c, network: item.network, id: item.id }, pkg, listing, storyVideo);
+    // P20: o id da publicação nasce aqui para ir no subId do link (atribuição por publicação).
+    const publicationId = randomUUID();
+    let linkProprio: string | undefined;
+    if (c === 'whatsapp' && !pub.dryRun && listing.platform === 'shopee' && listing.sourceUrl && deps.linkDaPublicacao) {
+      try {
+        linkProprio = await deps.linkDaPublicacao(listing.sourceUrl, publicationId);
+      } catch (e) {
+        deps.log({ type: 'agenda.link_publicacao_falhou', itemId: item.id, err: e instanceof Error ? e.message.slice(0, 200) : String(e) });
+      }
+    }
+    const payload = await montarPayload({ channel: c, network: item.network, id: item.id }, pkg, listing, storyVideo, linkProprio);
     if (!payload) {
       await encerrar(item.id, 'skipped', { reason: 'sem_midia_ou_legenda' });
       return 'skipped';
@@ -413,7 +431,7 @@ export function createAgendaService(deps: AgendaDeps) {
     try {
       const r = await pub.publish(payload);
       await db.transaction(async (tx) => {
-        await tx.insert(publications).values({ scheduleItemId: item.id, network: item.network, channel: c, dryRun: pub.dryRun, payload, externalId: r.externalId, publishedAt: now });
+        await tx.insert(publications).values({ id: publicationId, scheduleItemId: item.id, network: item.network, channel: c, dryRun: pub.dryRun, payload, externalId: r.externalId, publishedAt: now });
         await tx.update(scheduleItems).set({ status: 'published', updatedAt: now }).where(eq(scheduleItems.id, item.id));
       });
       deps.log({ type: pub.dryRun ? 'agenda.dry_run' : 'agenda.publicado', itemId: item.id, canal: c, vitrine: payload.vitrine });

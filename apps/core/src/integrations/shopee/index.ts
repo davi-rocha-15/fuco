@@ -15,7 +15,7 @@ export interface ShopeeAdapter {
   /** Detalhe pela API (productOfferV2 por itemId): 1 imagem, sem descrição, sem preço cheio. */
   getOffer(itemId: string): Promise<Offer | null>;
   /** Link curto de afiliado, já validado por validateAffiliateLink. Uma chamada real por uso. */
-  generateShortLink(productUrl: string): Promise<string>;
+  generateShortLink(productUrl: string, subIds?: readonly string[]): Promise<string>;
   /** ⚠️ Campos não verificados (conta sem pedidos). */
   fetchConfirmedConversions(month: string): Promise<Conversion[]>;
 }
@@ -26,7 +26,7 @@ export function createShopeeAdapter(opts: ShopeeClientOptions & { linkRules: Lin
   return {
     searchOffers: (o) => searchOffers(client, o),
     getOffer: (id) => getOffer(client, id),
-    generateShortLink: (url) => generateShortLink(client, url, linkRules),
+    generateShortLink: (url, subIds) => generateShortLink(client, url, linkRules, subIds),
     fetchConfirmedConversions: (m) => fetchConfirmedConversions(client, m),
   };
 }
