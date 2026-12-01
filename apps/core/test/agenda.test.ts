@@ -208,6 +208,18 @@ describe('gerar itens ao aprovar', () => {
     expect(await h(c)).toBe('10:30');
   });
 
+  test('variedade: quando todo horário livre tem vizinho igual, escolhe o com menos vizinhos iguais', async () => {
+    await ligar('whatsapp');
+    const { svc, f } = agenda();
+    f.clock = B('2026-11-27', '07:00');
+    const ps = [];
+    for (let i = 0; i < 4; i++) ps.push(await aprovado({ category: 'cozinha' }));
+    for (const p of ps) await svc.planejar(p.packageId);
+    const hs = await Promise.all(ps.map(async (p) => hm((await doCanal(p.packageId, 'whatsapp'))!.scheduledAt)));
+    // 08:00, 13:00, 18:30 sem vizinho igual; o 4º: 10:30 e 15:30 têm 2 vizinhos cozinha, 21:30 só 1
+    expect(hs).toEqual(['08:00', '13:00', '18:30', '21:30']);
+  });
+
   test('pedido de novo criativo: só agenda o criativo novo depois de aprovado; a versão nova cancela a velha', async () => {
     await ligar('whatsapp');
     const { productId } = await produtoPronto(ctx);

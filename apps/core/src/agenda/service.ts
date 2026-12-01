@@ -146,8 +146,9 @@ export function createAgendaService(deps: AgendaDeps) {
       .map((at, i) => ({ at, i }))
       .filter(({ at }) => at > now && !emSilencio(cfg, c, at) && !catPorHora.has(at.getTime()) && !ocupadosExtra.has(at.getTime()));
     if (livres.length === 0) return { status: 'skipped', day, reason: 'sem_horario' };
-    const vizinhoIgual = (i: number) => [todos[i - 1], todos[i + 1]].some((v) => v !== undefined && catPorHora.get(v.getTime()) === prod.category);
-    const melhor = livres.find(({ i }) => !vizinhoIgual(i)) ?? livres[0]!;
+    // Variedade: o horário com menos vizinhos da mesma categoria; empate → o mais cedo.
+    const iguais = (i: number) => [todos[i - 1], todos[i + 1]].filter((v) => v !== undefined && catPorHora.get(v.getTime()) === prod.category).length;
+    const melhor = livres.reduce((a, b) => (iguais(b.i) < iguais(a.i) ? b : a));
     return { status: 'scheduled', day, at: melhor.at };
   }
 
