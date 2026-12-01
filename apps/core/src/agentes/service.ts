@@ -53,6 +53,8 @@ export interface AgentesDeps {
   gateway?: LlmGateway | undefined;
   /** Texto para o Telegram (resumo diário). */
   notify?: ((text: string, buttons?: { text: string; data: string }[][]) => Promise<void>) | undefined;
+  /** P13: agenda do dia seguinte em texto (vai no resumo das 20h). */
+  agendaAmanha?: (() => Promise<string>) | undefined;
   log: (o: Record<string, unknown>) => void;
 }
 
@@ -363,7 +365,10 @@ export function createAgentesService(deps: AgentesDeps) {
     return Number(r!.n) > 0;
   }
 
-  /** Resumo diário dos aprovados automáticos ainda não avisados, cada um com botão para reprovar depois. */
+  /**
+   * Resumo diário (20h): os aprovados automáticos ainda não avisados, cada um com botão para reprovar depois, e (P13)
+   * a agenda do dia seguinte. `sent` = quantos automáticos foram avisados.
+   */
   async function resumoDiario(): Promise<{ sent: number }> {
     if (!deps.notify) return { sent: 0 };
     const rows = await db
@@ -372,8 +377,23 @@ export function createAgentesService(deps: AgentesDeps) {
       .innerJoin(products, eq(products.id, approvalPackages.productId))
       .where(and(eq(approvalPackages.autoApproved, true), eq(approvalPackages.status, 'approved'), isNull(approvalPackages.autoNotifiedAt)))
       .orderBy(asc(approvalPackages.decidedAt));
-    if (rows.length === 0) return { sent: 0 };
-    const text = [`🤖 Aprovados automaticamente hoje (${rows.length}):`, ...rows.map((r) => `• #${r.n} ${r.title.slice(0, 70)}`), '', 'Se algum não deveria ter entrado, toque em Reprovar: ele sai da vitrine na próxima sincronização.'].join('\n');
+    let agenda: string | null = null;
+    try {
+      agenda = (await deps.agendaAmanha?.()) ?? null;
+    } catch (e) {
+      deps.log({ type: 'agentes.resumo_agenda_falhou', err: e instanceof Error ? e.message : String(e) });
+    }
+    if (rows.length === 0) {
+      if (agenda) await deps.notify(agenda);
+      return { sent: 0 };
+    }
+    const text = [
+      `🤖 Aprovados automaticamente hoje (${rows.length}):`,
+      ...rows.map((r) => `• #${r.n} ${r.title.slice(0, 70)}`),
+      '',
+      'Se algum não deveria ter entrado, toque em Reprovar: ele sai da vitrine na próxima sincronização.',
+      ...(agenda ? ['', agenda] : []),
+    ].join('\n');
     await deps.notify(text, rows.map((r) => [{ text: `❌ Reprovar #${r.n}`, data: `au:${r.id}:r` }]));
     await db.update(approvalPackages).set({ autoNotifiedAt: deps.now() }).where(inArray(approvalPackages.id, rows.map((r) => r.id)));
     return { sent: rows.length };

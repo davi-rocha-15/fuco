@@ -56,6 +56,10 @@ export interface ApprovalDeps {
   rules: ReviewRules;
   now: () => Date;
   ttlMs?: number;
+  /** P13: pacote aprovado (manual ou automático) → agenda. Erro aqui não desfaz a aprovação. */
+  onApproved?: ((pkg: PackageRow) => Promise<void>) | undefined;
+  /** P13: aprovado reprovado depois → o que ainda não saiu sai da agenda. */
+  onRevoked?: ((pkg: PackageRow) => Promise<void>) | undefined;
 }
 
 export interface ApprovalService {
@@ -189,6 +193,7 @@ export function createApprovalService(deps: ApprovalDeps): ApprovalService {
         const cur = await load(id);
         return { outcome: 'already', status: cur.status, pkg: cur };
       }
+      if (row.status === 'approved') await deps.onApproved?.(row);
       return { outcome: 'applied', status: row.status, pkg: row };
     },
 
@@ -213,6 +218,7 @@ export function createApprovalService(deps: ApprovalDeps): ApprovalService {
         .set({ status: 'rejected', decidedAt: now(), decidedVia: via, comment: 'reprovado depois da aprovação automática' })
         .where(and(eq(approvalPackages.id, id), eq(approvalPackages.status, 'approved'), eq(approvalPackages.autoApproved, true)))
         .returning();
+      if (row) await deps.onRevoked?.(row);
       return row ?? null;
     },
 

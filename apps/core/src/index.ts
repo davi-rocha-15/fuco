@@ -16,6 +16,8 @@ import { geminiProvider, groqProvider } from './llm/providers.js';
 import { loadAberturas } from './agentes/aberturas.js';
 import { loadAgentesConfig } from './agentes/config.js';
 import { startAgentesTick } from './agentes/tick.js';
+import { loadAgendaConfig } from './agenda/config.js';
+import { startDespacho } from './agenda/tick.js';
 import { createD1Client } from './vitrine/d1.js';
 import { startVitrineSync } from './vitrine/schedule.js';
 import { runSync } from './vitrine/sync.js';
@@ -33,6 +35,7 @@ const shopee =
     : undefined;
 let tts: Tts | undefined;
 const agentesCfg = loadAgentesConfig(config.AGENTES_PATH);
+const agendaCfg = loadAgendaConfig(config.AGENDA_PATH);
 let notifyTelegram: ((text: string, buttons?: { text: string; data: string }[][]) => Promise<void>) | undefined;
 const llmModelsCfg = loadLlmModels(config.LLM_MODELS_PATH);
 const app = buildServer({
@@ -42,6 +45,7 @@ const app = buildServer({
   },
   agentesNotify: () => notifyTelegram,
   agentesCfg,
+  agendaCfg,
   aberturas: loadAberturas(config.ABERTURAS_PATH),
   tts: () => tts,
   db,
@@ -123,11 +127,16 @@ if (config.TELEGRAM_BOT_TOKEN && config.TELEGRAM_ADMIN_ID.length > 0) {
 const agentesTick = startAgentesTick({ svc: app.agentes, cfg: agentesCfg, now: () => new Date(), log: (e) => app.log.info({ agentes: e }, String(e.type)), warn: (e) => app.log.warn({ agentes: e }, String(e.type)) });
 app.log.info({ everyMin: agentesCfg.tickMin }, 'agentes ligados (preparo e pedidos)');
 
+// Agenda (P13): confere os itens vencidos (recheck ≤ 60 min, publicador do canal). Nesta fase todo publicador é dry-run.
+const despacho = startDespacho({ svc: app.agenda, everyMs: agendaCfg.despachoMin * 60_000, log: (e) => app.log.info({ agenda: e }, String(e.type)), warn: (e) => app.log.warn({ agenda: e }, String(e.type)) });
+app.log.info({ everyMin: agendaCfg.despachoMin }, 'agenda ligada (publicadores dry-run)');
+
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   process.on(sig, () => {
     app.log.info({ sig }, 'encerrando');
     vitrineSync?.stop();
     agentesTick.stop();
+    despacho.stop();
     void (approvalBot?.stop() ?? Promise.resolve())
       .then(() => app.close())
       .then(() => sql.end())

@@ -28,12 +28,17 @@ import { registerShopeeRoutes } from './routes/shopee.js';
 import { registerTtsRoutes } from './routes/tts.js';
 import type { Tts } from './tts/index.js';
 import { registerV1 } from './routes/v1.js';
+import { loadAgendaConfig, proximoDia, type AgendaConfig, type Channel } from './agenda/config.js';
+import { createAgendaService, dryRunPublisher, type AgendaService, type Publisher } from './agenda/service.js';
+import { registerAgendaRoutes } from './routes/agenda.js';
+import { CHANNELS } from './db/schema.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
     budget: BudgetController;
     approval: ApprovalService;
     agentes: AgentesService;
+    agenda: AgendaService;
   }
 }
 
@@ -70,6 +75,10 @@ export interface ServerDeps {
   agentesCfg?: AgentesConfig | undefined;
   aberturas?: Aberturas | undefined;
   agentesNotify?: (() => ((text: string, buttons?: { text: string; data: string }[][]) => Promise<void>) | undefined) | undefined;
+  /** config/agenda.json já lido (P13). */
+  agendaCfg?: AgendaConfig | undefined;
+  /** Publicadores por canal (P13). Padrão: todos dry-run. P14/P15 trocam pelo real. */
+  agendaPublishers?: Partial<Record<Channel, Publisher>> | undefined;
 }
 
 /** Nada que possa ter chave ou senha vai para o log. */
@@ -126,7 +135,51 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     registerRenderRoutes(app, deps.db, deps.media);
     const reviewRules = { ...(deps.reviewRules ?? loadReviewRules()), links: deps.linkRules };
     registerReviewRoutes(app, deps.db, reviewRules, deps.now ?? (() => new Date()));
-    const approval = createApprovalService({ db: deps.db, rules: reviewRules, now: deps.now ?? (() => new Date()), ...(deps.approvalTtlMs !== undefined ? { ttlMs: deps.approvalTtlMs } : {}) });
+    const now = deps.now ?? (() => new Date());
+    const db = deps.db;
+    const mediaDeps = deps.media ?? undefined;
+    const passos =
+      deps.agentesPassos ??
+      (deps.shopee && mediaDeps
+        ? passosReais({ db: deps.db, linkRules: deps.linkRules, shopee: deps.shopee, categorias, media: mediaDeps, now })
+        : {
+            prepararProduto: async () => {
+              throw new RuleError(503, 'shopee_or_media_not_configured');
+            },
+            recheck: async () => {
+              throw new RuleError(503, 'shopee_not_configured');
+            },
+            enfileirar: async () => {
+              throw new RuleError(503, 'media_not_configured');
+            },
+          });
+    // Agenda (P13): ao aprovar, itens por canal ligado; o relógio do index despacha (dry-run nesta fase).
+    const notifyTg = async (text: string) => deps.agentesNotify?.()?.(text);
+    const agenda = createAgendaService({
+      db,
+      cfg: deps.agendaCfg ?? loadAgendaConfig(),
+      now,
+      recheck: (productId) => passos.recheck(productId),
+      publishers: { ...(Object.fromEntries(CHANNELS.map((c) => [c, dryRunPublisher()])) as Record<Channel, Publisher>), ...deps.agendaPublishers },
+      notify: notifyTg,
+      log: (o) => app.log.info({ agenda: o }, String(o.type)),
+    });
+    app.decorate('agenda', agenda);
+    registerAgendaRoutes(app, agenda);
+    const approval = createApprovalService({
+      db,
+      rules: reviewRules,
+      now,
+      ...(deps.approvalTtlMs !== undefined ? { ttlMs: deps.approvalTtlMs } : {}),
+      onApproved: async (pkg) => {
+        try {
+          await agenda.planejar(pkg.id);
+        } catch (e) {
+          app.log.warn({ agenda: { type: 'agenda.planejar_falhou', packageId: pkg.id, err: e instanceof Error ? e.message : String(e) } }, 'agenda.planejar_falhou');
+        }
+      },
+      onRevoked: async (pkg) => void (await agenda.cancelarPacote(pkg.id, 'reprovado')),
+    });
     app.decorate('approval', approval);
     registerPackageRoutes(app, approval);
     const budget = createBudgetController({
@@ -144,8 +197,6 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
 
     // Agentes (P12)
     const agentesCfg = deps.agentesCfg ?? loadAgentesConfig();
-    const now = deps.now ?? (() => new Date());
-    const db = deps.db;
     const { groq, gemini } = deps.llmProviders ?? {};
     const geminiLigado = async () => (await getFlags(db)).llm_gemini;
     const gateway = groq || gemini
@@ -161,22 +212,6 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
           log: (o) => app.log.warn({ llm: o }, String(o.type)),
         })
       : undefined;
-    const mediaDeps = deps.media ?? undefined;
-    const passos =
-      deps.agentesPassos ??
-      (deps.shopee && mediaDeps
-        ? passosReais({ db: deps.db, linkRules: deps.linkRules, shopee: deps.shopee, categorias, media: mediaDeps, now })
-        : {
-            prepararProduto: async () => {
-              throw new RuleError(503, 'shopee_or_media_not_configured');
-            },
-            recheck: async () => {
-              throw new RuleError(503, 'shopee_not_configured');
-            },
-            enfileirar: async () => {
-              throw new RuleError(503, 'media_not_configured');
-            },
-          });
     const agentes = createAgentesService({
       db: deps.db,
       cfg: agentesCfg,
@@ -192,6 +227,7 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
       passos,
       gateway,
       notify: async (text, buttons) => deps.agentesNotify?.()?.(text, buttons),
+      agendaAmanha: () => agenda.textoAgenda(proximoDia(agenda.hoje())),
       log: (o) => app.log.info({ agentes: o }, String(o.type)),
     });
     app.decorate('agentes', agentes);

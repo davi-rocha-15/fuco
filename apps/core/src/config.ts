@@ -3,6 +3,7 @@ import { DEFAULT_CATEGORIAS_PATH } from './integrations/shopee/categorias.js';
 import { DEFAULT_MEDIA_RULES_PATH } from './extract/media.js';
 import { DEFAULT_ABERTURAS_PATH } from './agentes/aberturas.js';
 import { DEFAULT_AGENTES_PATH } from './agentes/config.js';
+import { DEFAULT_AGENDA_PATH } from './agenda/config.js';
 import { DEFAULT_LLM_MODELS_PATH } from './llm/models.js';
 import { DEFAULT_LINK_RULES_PATH } from './rules.js';
 import { parseEngineSpec } from './tts/index.js';
@@ -81,6 +82,8 @@ const env = z.object({
   REVISOR_PATH: z.string().default(DEFAULT_REVISOR_PATH),
   /** Agentes (P12): limites e regras, e o pool de aberturas do roteiro. */
   AGENTES_PATH: z.string().default(DEFAULT_AGENTES_PATH),
+  /** P13: horários, tetos e silêncio por canal. */
+  AGENDA_PATH: z.string().default(DEFAULT_AGENDA_PATH),
   ABERTURAS_PATH: z.string().default(DEFAULT_ABERTURAS_PATH),
   /** Agentes (P12): Gemini principal (API direta, pelo contador) e Groq de reserva. Sem chave, o provedor fica desligado. */
   GEMINI_API_KEY: optionalSecret,

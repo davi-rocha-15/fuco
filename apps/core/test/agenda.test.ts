@@ -1,0 +1,400 @@
+// P13: agendador de publicações. Itens por canal ligado, no próximo horário livre; regras de repetição, vendedor,
+// teto e variedade; recheck de preço ≤ 60 min antes de publicar; publicador dry-run (nunca chama rede).
+import { createHash, randomBytes } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { loadAgendaConfig, type AgendaConfig, type Channel } from '../src/agenda/config.js';
+import { createAgendaService, dryRunPublisher, type PublishPayload, type Publisher } from '../src/agenda/service.js';
+import { agentCandidates, approvalPackages, creativeRequests, listings, media, publications, renderJobs, scheduleItems } from '../src/db/schema.js';
+import { RuleError } from '../src/errors.js';
+import { LINK, NOW, produtoPronto } from './support/package.js';
+import { newProduct, setupTestApp, type TestCtx } from './support/app.js';
+
+let ctx: TestCtx;
+beforeAll(async () => { ctx = await setupTestApp(); });
+afterAll(async () => { await ctx.close(); });
+beforeEach(async () => { await ctx.reset(); ctx.clock.set(NOW); });
+afterEach(() => vi.restoreAllMocks());
+
+const CFG = loadAgendaConfig();
+const T = (iso: string) => new Date(iso);
+/** HH:MM em America/Bahia de um dia → Date (UTC-3 fixo). */
+const B = (day: string, hhmm: string) => new Date(`${day}T${hhmm}:00.000-03:00`);
+const hm = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Bahia', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+
+async function ligar(...canais: Channel[]) {
+  for (const c of canais) expect((await ctx.put(`/v1/flags/canal_${c}`, { enabled: true })).status).toBe(200);
+}
+
+interface Fake {
+  clock: Date;
+  rechecks: string[];
+  notes: string[];
+  published: PublishPayload[];
+}
+
+/** Agendador com relógio, recheck e Telegram de mentira. `recheck` padrão: confirma o preço atual agora. */
+function agenda(o: { cfg?: AgendaConfig; recheck?: (productId: string, f: Fake) => Promise<void>; publishers?: Partial<Record<Channel, Publisher>> } = {}) {
+  const f: Fake = { clock: NOW, rechecks: [], notes: [], published: [] };
+  const recheck = o.recheck ?? (async (productId: string) => void (await ctx.db.update(listings).set({ priceCheckedAt: f.clock }).where(eq(listings.productId, productId))));
+  const spy: Publisher = { dryRun: true, async publish(p) { f.published.push(p); return { externalId: null }; } };
+  const svc = createAgendaService({
+    db: ctx.db,
+    cfg: o.cfg ?? CFG,
+    now: () => f.clock,
+    recheck: async (pid) => { f.rechecks.push(pid); await recheck(pid, f); },
+    publishers: { whatsapp: spy, instagram_reels: spy, instagram_stories: spy, tiktok: spy, ...o.publishers },
+    notify: async (t) => void f.notes.push(t),
+    log: () => {},
+  });
+  return { svc, f };
+}
+
+/** Produto com listing (R$ 10,99 conferido em `checkedAt`), foto, vídeo, legendas e pacote aprovado (direto no banco). */
+async function aprovado(o: { title?: string; category?: string; shopId?: string; checkedAt?: Date; priceCents?: number } = {}) {
+  const title = o.title ?? `Produto ${randomBytes(3).toString('hex')}`;
+  const r = await ctx.post('/v1/products', { title, category: o.category ?? 'casa', researchReason: 'teste' });
+  const productId = r.body.id as string;
+  const l = await ctx.post('/v1/listings', { productId, platform: 'shopee', affiliateUrl: LINK, linkSource: 'generated' });
+  const checkedAt = o.checkedAt ?? NOW;
+  await ctx.db.update(listings).set({ priceCents: o.priceCents ?? 1099, priceCheckedAt: checkedAt }).where(eq(listings.id, l.body.id));
+  await ctx.post('/v1/captions', { productId, network: 'whatsapp', text: `${title}. Tá por R$ 10,99. ${LINK} #publi` });
+  await ctx.post('/v1/captions', { productId, network: 'instagram', text: `${title}. Link na bio. #publi` });
+  const sha = () => createHash('sha256').update(randomBytes(8)).digest('hex');
+  await ctx.db.insert(media).values({ productId, kind: 'photo', path: `produtos/${productId}/foto.jpg`, sha256: sha(), origin: 'shopee_api', mimeType: 'image/jpeg', sizeBytes: 1000 });
+  const [v] = await ctx.db.insert(media).values({ productId, kind: 'video', path: `produtos/${productId}/video/v2.mp4`, sha256: sha(), origin: 'render', mimeType: 'video/mp4', sizeBytes: 1000, durationMs: 30_000 }).returning({ id: media.id });
+  await ctx.db.insert(renderJobs).values({ productId, status: 'done', finishedAt: NOW, mediaId: v!.id, props: {} });
+  if (o.shopId) {
+    await ctx.db.insert(agentCandidates).values({ day: '2026-11-26', itemId: randomBytes(6).toString('hex'), shopId: o.shopId, title, aba: o.category ?? 'casa', status: 'packaged', productId });
+  }
+  const snapshot = { listings: [{ id: l.body.id, platform: 'shopee', priceCents: o.priceCents ?? 1099, priceCheckedAt: checkedAt.toISOString() }] };
+  const [pkg] = await ctx.db.insert(approvalPackages).values({ productId, version: 1, status: 'approved', decidedAt: NOW, decidedVia: 'api', snapshot }).returning();
+  return { productId, listingId: l.body.id as string, packageId: pkg!.id };
+}
+
+const itens = (packageId?: string) => ctx.db.select().from(scheduleItems).where(packageId ? eq(scheduleItems.packageId, packageId) : undefined).orderBy(scheduleItems.scheduledAt);
+const doCanal = async (packageId: string, c: Channel) => (await itens(packageId)).find((i) => i.channel === c);
+
+describe('gerar itens ao aprovar', () => {
+  test('canal desligado não gera item (todos começam desligados)', async () => {
+    const { packageId } = await aprovado();
+    const { svc } = agenda();
+    expect(await svc.planejar(packageId)).toEqual([]);
+    expect(await itens()).toHaveLength(0);
+  });
+
+  test('aprovar pela API (manual) gera um item por canal ligado, no próximo horário livre; aprovar de novo não duplica', async () => {
+    await ligar('whatsapp', 'instagram_reels', 'instagram_stories', 'tiktok');
+    const { productId } = await produtoPronto(ctx);
+    const p = (await ctx.post('/v1/packages', { productId })).body;
+    expect((await ctx.post(`/v1/packages/${p.id}/decision`, { version: 1, decision: 'approve' })).status).toBe(200);
+    // NOW = 19:00 em Bahia (26/11)
+    const got = Object.fromEntries((await itens(p.id)).map((i) => [i.channel, `${i.day} ${hm(i.scheduledAt)} ${i.status}`]));
+    expect(got).toEqual({
+      whatsapp: '2026-11-26 21:30 scheduled',
+      instagram_stories: '2026-11-26 21:00 scheduled',
+      tiktok: '2026-11-26 19:30 scheduled',
+      instagram_reels: '2026-11-27 12:00 scheduled', // 19:00 já chegou: o dia da agenda dos Reels é amanhã
+    });
+    expect((await ctx.post(`/v1/packages/${p.id}/decision`, { version: 1, decision: 'approve' })).body.outcome).toBe('already');
+    await ctx.app.agenda.planejar(p.id);
+    expect(await itens(p.id)).toHaveLength(4);
+    const [i] = await itens(p.id);
+    expect(i).toMatchObject({ productId, platform: 'shopee', mode: 'semi' });
+  });
+
+  test('aprovação automática também gera (mode auto)', async () => {
+    await ligar('whatsapp');
+    const { productId } = await produtoPronto(ctx);
+    const p = (await ctx.post('/v1/packages', { productId })).body;
+    expect((await ctx.app.approval.decide(p.id, { decision: 'approve', via: 'auto' })).outcome).toBe('applied');
+    expect(await itens(p.id)).toMatchObject([{ channel: 'whatsapp', mode: 'auto', status: 'scheduled' }]);
+  });
+
+  test('slot ocupado → próximo livre; sem horário livre no dia → skipped (não empurra para o dia seguinte)', async () => {
+    await ligar('whatsapp');
+    const { svc, f } = agenda();
+    f.clock = B('2026-11-27', '14:00');
+    const a = await aprovado();
+    const b = await aprovado({ category: 'cozinha' });
+    const c = await aprovado({ category: 'pets' });
+    const d = await aprovado({ category: 'beleza' });
+    await svc.planejar(a.packageId);
+    await svc.planejar(b.packageId);
+    await svc.planejar(c.packageId);
+    await svc.planejar(d.packageId);
+    expect(hm((await doCanal(a.packageId, 'whatsapp'))!.scheduledAt)).toBe('15:30');
+    expect(hm((await doCanal(b.packageId, 'whatsapp'))!.scheduledAt)).toBe('18:30');
+    expect(hm((await doCanal(c.packageId, 'whatsapp'))!.scheduledAt)).toBe('21:30');
+    expect(await doCanal(d.packageId, 'whatsapp')).toMatchObject({ status: 'skipped', reason: 'sem_horario', day: '2026-11-27' });
+    expect((await itens()).filter((i) => i.status === 'scheduled' && i.day !== '2026-11-27')).toHaveLength(0);
+  });
+
+  test('janela de silêncio: aprovado às 23:00 não agenda na madrugada; vai para as 08:00', async () => {
+    await ligar('whatsapp');
+    const { svc, f } = agenda();
+    f.clock = B('2026-11-27', '23:00');
+    const a = await aprovado();
+    await svc.planejar(a.packageId);
+    const i = (await doCanal(a.packageId, 'whatsapp'))!;
+    expect(i.day).toBe('2026-11-28');
+    expect(hm(i.scheduledAt)).toBe('08:00');
+  });
+
+  test('o mesmo produto não repete no mesmo canal em 7 dias', async () => {
+    await ligar('whatsapp', 'tiktok');
+    const { svc, f } = agenda();
+    f.clock = B('2026-11-27', '07:00');
+    const a = await aprovado();
+    // publicado no WhatsApp há 3 dias
+    await ctx.db.insert(scheduleItems).values({ packageId: a.packageId, productId: a.productId, network: 'whatsapp', channel: 'whatsapp', scheduledAt: B('2026-11-24', '10:30'), day: '2026-11-24', mode: 'semi', status: 'published' });
+    const [velho] = await ctx.db.select().from(scheduleItems);
+    // nova versão do pacote do mesmo produto
+    await ctx.db.update(approvalPackages).set({ status: 'rejected' }).where(eq(approvalPackages.id, a.packageId));
+    const [v2] = await ctx.db.insert(approvalPackages).values({ productId: a.productId, version: 2, status: 'approved', decidedAt: f.clock, snapshot: (await ctx.db.select().from(approvalPackages))[0]!.snapshot }).returning();
+    await svc.planejar(v2!.id);
+    expect(await doCanal(v2!.id, 'whatsapp')).toMatchObject({ status: 'skipped', reason: 'repeticao_7d' });
+    expect(await doCanal(v2!.id, 'tiktok')).toMatchObject({ status: 'scheduled' }); // outro canal: pode
+    // 8 dias depois: pode de novo
+    await ctx.db.update(scheduleItems).set({ scheduledAt: B('2026-11-19', '10:30'), day: '2026-11-19' }).where(eq(scheduleItems.id, velho!.id));
+    await ctx.db.delete(scheduleItems).where(and(eq(scheduleItems.packageId, v2!.id), eq(scheduleItems.channel, 'whatsapp')));
+    await svc.planejar(v2!.id);
+    expect(await doCanal(v2!.id, 'whatsapp')).toMatchObject({ status: 'scheduled' });
+  });
+
+  test('no máximo 2 produtos do mesmo vendedor por canal por dia', async () => {
+    await ligar('whatsapp', 'instagram_stories');
+    const { svc, f } = agenda();
+    f.clock = B('2026-11-27', '07:00');
+    const ps = [await aprovado({ shopId: 'loja1' }), await aprovado({ shopId: 'loja1', category: 'cozinha' }), await aprovado({ shopId: 'loja1', category: 'pets' }), await aprovado({ shopId: 'loja2' })];
+    for (const p of ps) await svc.planejar(p.packageId);
+    expect((await doCanal(ps[0]!.packageId, 'whatsapp'))!.status).toBe('scheduled');
+    expect((await doCanal(ps[1]!.packageId, 'whatsapp'))!.status).toBe('scheduled');
+    expect(await doCanal(ps[2]!.packageId, 'whatsapp')).toMatchObject({ status: 'skipped', reason: 'teto_vendedor' });
+    expect((await doCanal(ps[3]!.packageId, 'whatsapp'))!.status).toBe('scheduled');
+    // o teto é por canal
+    expect(await doCanal(ps[2]!.packageId, 'instagram_stories')).toMatchObject({ status: 'skipped', reason: 'teto_vendedor' });
+  });
+
+  test('teto diário do canal e teto compartilhado do Instagram', async () => {
+    await ligar('whatsapp', 'instagram_reels', 'instagram_stories');
+    const cfg = structuredClone(CFG);
+    cfg.canais.whatsapp.tetoDiario = 1;
+    cfg.tetosCompartilhados[0]!.tetoDiario = 3;
+    const { svc, f } = agenda({ cfg });
+    f.clock = B('2026-11-27', '07:00');
+    const a = await aprovado();
+    const b = await aprovado({ category: 'cozinha' });
+    await svc.planejar(a.packageId);
+    await svc.planejar(b.packageId);
+    expect((await doCanal(a.packageId, 'whatsapp'))!.status).toBe('scheduled');
+    expect(await doCanal(b.packageId, 'whatsapp')).toMatchObject({ status: 'skipped', reason: 'teto_diario' });
+    // Instagram: a ocupa reels + stories (2), b ocupa reels (3) e o stories de b passa do teto compartilhado
+    expect((await doCanal(b.packageId, 'instagram_reels'))!.status).toBe('scheduled');
+    expect(await doCanal(b.packageId, 'instagram_stories')).toMatchObject({ status: 'skipped', reason: 'teto_compartilhado:instagram' });
+  });
+
+  test('variedade de categoria: não põe a mesma categoria em horários vizinhos quando há outra opção', async () => {
+    await ligar('whatsapp');
+    const { svc, f } = agenda();
+    f.clock = B('2026-11-27', '07:00');
+    const a = await aprovado({ category: 'casa' });
+    const b = await aprovado({ category: 'casa' });
+    const c = await aprovado({ category: 'cozinha' });
+    for (const p of [a, b, c]) await svc.planejar(p.packageId);
+    const h = async (p: { packageId: string }) => hm((await doCanal(p.packageId, 'whatsapp'))!.scheduledAt);
+    expect(await h(a)).toBe('08:00');
+    expect(await h(b)).toBe('13:00'); // 10:30 ficaria colado no 08:00 (casa)
+    expect(await h(c)).toBe('10:30');
+  });
+
+  test('pedido de novo criativo: só agenda o criativo novo depois de aprovado; a versão nova cancela a velha', async () => {
+    await ligar('whatsapp');
+    const { productId } = await produtoPronto(ctx);
+    const p1 = (await ctx.post('/v1/packages', { productId })).body;
+    await ctx.post(`/v1/packages/${p1.id}/decision`, { version: 1, decision: 'regenerate' });
+    expect(await itens()).toHaveLength(0);
+    const p2 = (await ctx.post('/v1/packages', { productId })).body;
+    expect(await itens()).toHaveLength(0); // aberto, ainda não aprovado
+    await ctx.post(`/v1/packages/${p2.id}/decision`, { version: 2, decision: 'approve' });
+    expect(await itens(p2.id)).toMatchObject([{ channel: 'whatsapp', status: 'scheduled' }]);
+    // aprovado de novo numa v3: o item da v2 que ainda não saiu é cancelado
+    const p3 = (await ctx.post('/v1/packages', { productId })).body;
+    await ctx.post(`/v1/packages/${p3.id}/decision`, { version: 3, decision: 'approve' });
+    expect(await doCanal(p2.id, 'whatsapp')).toMatchObject({ status: 'cancelled', reason: 'nova_versao' });
+    expect(await doCanal(p3.id, 'whatsapp')).toMatchObject({ status: 'scheduled' });
+  });
+
+  test('reprovar depois da aprovação automática cancela os itens que ainda não saíram', async () => {
+    await ligar('whatsapp');
+    const { productId } = await produtoPronto(ctx);
+    const p = (await ctx.post('/v1/packages', { productId })).body;
+    await ctx.app.approval.decide(p.id, { decision: 'approve', via: 'auto' });
+    await ctx.app.approval.revertAuto(p.id, 'telegram');
+    expect(await doCanal(p.id, 'whatsapp')).toMatchObject({ status: 'cancelled', reason: 'reprovado' });
+  });
+});
+
+describe('disparo: recheck de preço e publicador dry-run', () => {
+  async function agendado(o: Parameters<typeof aprovado>[0] = {}) {
+    await ligar('whatsapp', 'instagram_reels');
+    const p = await aprovado({ checkedAt: B('2026-11-27', '07:00'), ...o });
+    return p;
+  }
+
+  test('preço igual → publica (dry-run grava texto, mídia e link)', async () => {
+    const { svc, f } = agenda({ publishers: { whatsapp: dryRunPublisher(), instagram_reels: dryRunPublisher() } });
+    f.clock = B('2026-11-27', '07:30');
+    const p = await agendado();
+    await svc.planejar(p.packageId);
+    f.clock = B('2026-11-27', '08:00'); // conferido às 07:00: 60 min, ainda vale
+    expect(await svc.despachar()).toMatchObject({ published: 1 });
+    expect(f.rechecks).toEqual([]);
+    const wa = (await doCanal(p.packageId, 'whatsapp'))!;
+    expect(wa.status).toBe('published');
+    const [pub] = await ctx.db.select().from(publications);
+    expect(pub).toMatchObject({ scheduleItemId: wa.id, network: 'whatsapp', channel: 'whatsapp', dryRun: true, externalId: null });
+    expect(pub!.payload).toMatchObject({ canal: 'whatsapp', texto: expect.stringContaining('#publi'), midia: { tipo: 'photo', caminho: `produtos/${p.productId}/foto.jpg` }, link: LINK, precoCents: 1099 });
+    // Reels (12:00) usa o vídeo; preço conferido há > 60 min → recheck antes
+    f.clock = B('2026-11-27', '12:00');
+    expect(await svc.despachar()).toMatchObject({ published: 1 });
+    expect(f.rechecks).toEqual([p.productId]);
+    const reels = await ctx.db.select().from(publications).where(eq(publications.channel, 'instagram_reels'));
+    expect(reels[0]!.payload).toMatchObject({ midia: { tipo: 'video', caminho: `produtos/${p.productId}/video/v2.mp4` } });
+  });
+
+  test('preço mudou → não publica, marca changed (o pacote todo), pede novo criativo e avisa "preço mudou, reaprove" uma vez', async () => {
+    const { svc, f } = agenda({ recheck: async (pid, ff) => void (await ctx.db.update(listings).set({ priceCents: 1299, priceCheckedAt: ff.clock }).where(eq(listings.productId, pid))) });
+    f.clock = B('2026-11-27', '07:30');
+    const p = await agendado({ checkedAt: B('2026-11-27', '06:00') });
+    await svc.planejar(p.packageId);
+    f.clock = B('2026-11-27', '08:00');
+    expect(await svc.despachar()).toMatchObject({ changed: 1, published: 0 });
+    expect(f.published).toEqual([]);
+    expect(await doCanal(p.packageId, 'whatsapp')).toMatchObject({ status: 'changed', reason: 'preco_mudou' });
+    expect(await doCanal(p.packageId, 'instagram_reels')).toMatchObject({ status: 'changed', reason: 'preco_mudou' });
+    expect(f.notes).toHaveLength(1);
+    expect(f.notes[0]).toMatch(/preço mudou, reaprove/i);
+    expect(f.notes[0]).toContain('R$ 10,99');
+    expect(f.notes[0]).toContain('R$ 12,99');
+    expect(await ctx.db.select().from(creativeRequests).where(eq(creativeRequests.sourcePackageId, p.packageId))).toHaveLength(1);
+    expect(await ctx.db.select().from(publications)).toHaveLength(0);
+    // nada mais sai desse pacote
+    f.clock = B('2026-11-27', '12:00');
+    expect(await svc.despachar()).toMatchObject({ published: 0, changed: 0 });
+    expect(f.notes).toHaveLength(1);
+  });
+
+  test('falha no recheck → skipped com motivo; não publica', async () => {
+    const { svc, f } = agenda({ recheck: async () => { throw new RuleError(404, 'offer_not_found'); } });
+    f.clock = B('2026-11-27', '07:30');
+    const p = await agendado({ checkedAt: B('2026-11-27', '06:00') });
+    await svc.planejar(p.packageId);
+    f.clock = B('2026-11-27', '08:00');
+    expect(await svc.despachar()).toMatchObject({ skipped: 1 });
+    expect(await doCanal(p.packageId, 'whatsapp')).toMatchObject({ status: 'skipped', reason: 'recheck_falhou:offer_not_found' });
+    expect(f.published).toEqual([]);
+  });
+
+  test('recheck que não atualiza a hora também não publica (preço sem conferência ≤ 60 min)', async () => {
+    const { svc, f } = agenda({ recheck: async () => {} });
+    f.clock = B('2026-11-27', '07:30');
+    const p = await agendado({ checkedAt: B('2026-11-27', '06:00') });
+    await svc.planejar(p.packageId);
+    f.clock = B('2026-11-27', '08:00');
+    await svc.despachar();
+    expect(await doCanal(p.packageId, 'whatsapp')).toMatchObject({ status: 'skipped', reason: 'recheck_falhou:sem_conferencia' });
+  });
+
+  test('item vencido há muito tempo (Core parado) ou dentro do silêncio não publica', async () => {
+    const { svc, f } = agenda();
+    f.clock = B('2026-11-27', '07:30');
+    const p = await agendado();
+    await svc.planejar(p.packageId);
+    f.clock = B('2026-11-27', '09:00'); // 08:00 + 60 min > tolerância de 30
+    await svc.despachar();
+    expect(await doCanal(p.packageId, 'whatsapp')).toMatchObject({ status: 'skipped', reason: 'atrasado' });
+    // item posto à mão às 21:59 e despachado às 22:05 (silêncio)
+    const q = await aprovado({ category: 'pets' });
+    await ctx.db.insert(scheduleItems).values({ packageId: q.packageId, productId: q.productId, network: 'whatsapp', channel: 'whatsapp', platform: 'shopee', scheduledAt: B('2026-11-27', '21:59'), day: '2026-11-27', mode: 'semi' });
+    f.clock = B('2026-11-27', '22:05');
+    await svc.despachar();
+    expect(await doCanal(q.packageId, 'whatsapp')).toMatchObject({ status: 'skipped', reason: 'janela_silencio' });
+  });
+
+  test('pacote que deixou de valer (reprovado depois) → cancelled, nada publica', async () => {
+    const { svc, f } = agenda();
+    f.clock = B('2026-11-27', '07:30');
+    const p = await agendado();
+    await svc.planejar(p.packageId);
+    await ctx.db.update(approvalPackages).set({ status: 'rejected' }).where(eq(approvalPackages.id, p.packageId));
+    f.clock = B('2026-11-27', '08:00');
+    await svc.despachar();
+    expect(await doCanal(p.packageId, 'whatsapp')).toMatchObject({ status: 'cancelled', reason: 'pacote_desatualizado' });
+    expect(f.published).toEqual([]);
+  });
+
+  test('dry-run nunca chama rede', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => { throw new Error('rede chamada no dry-run'); });
+    const { svc, f } = agenda({ publishers: { whatsapp: dryRunPublisher(), instagram_reels: dryRunPublisher(), instagram_stories: dryRunPublisher(), tiktok: dryRunPublisher() } });
+    await ligar('instagram_stories', 'tiktok');
+    f.clock = B('2026-11-27', '07:30');
+    const p = await agendado();
+    await svc.planejar(p.packageId);
+    for (const h of ['08:00', '09:00', '12:00', '12:30']) {
+      f.clock = B('2026-11-27', h);
+      await svc.despachar();
+    }
+    expect((await ctx.db.select().from(publications)).map((x) => x.channel).sort()).toEqual(['instagram_reels', 'instagram_stories', 'tiktok', 'whatsapp']);
+    expect((await ctx.db.select().from(publications)).every((x) => x.dryRun)).toBe(true);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(dryRunPublisher().dryRun).toBe(true);
+  });
+
+  test('publicador que falha → failed com o erro; os outros itens seguem', async () => {
+    const quebra: Publisher = { dryRun: false, async publish() { throw new Error('evolution fora'); } };
+    const { svc, f } = agenda({ publishers: { whatsapp: quebra } });
+    f.clock = B('2026-11-27', '07:30');
+    const p = await agendado();
+    await svc.planejar(p.packageId);
+    f.clock = B('2026-11-27', '08:00');
+    expect(await svc.despachar()).toMatchObject({ failed: 1 });
+    expect(await doCanal(p.packageId, 'whatsapp')).toMatchObject({ status: 'failed', error: 'evolution fora' });
+    expect((await doCanal(p.packageId, 'instagram_reels'))!.status).toBe('scheduled');
+  });
+});
+
+describe('visibilidade', () => {
+  test('GET /v1/agenda?dia=hoje|amanha|AAAA-MM-DD', async () => {
+    await ligar('whatsapp', 'instagram_reels');
+    const { productId } = await produtoPronto(ctx, { title: 'Organizador de Gaveta' });
+    const p = (await ctx.post('/v1/packages', { productId })).body;
+    await ctx.post(`/v1/packages/${p.id}/decision`, { version: 1, decision: 'approve' });
+    const hoje = await ctx.get('/v1/agenda?dia=hoje');
+    expect(hoje.status).toBe(200);
+    expect(hoje.body).toMatchObject({ dia: '2026-11-26', canais: { whatsapp: true, instagram_reels: true, instagram_stories: false, tiktok: false } });
+    expect(hoje.body.itens).toEqual([
+      expect.objectContaining({ canal: 'whatsapp', hora: '21:30', status: 'scheduled', produto: 'Organizador de Gaveta', categoria: 'casa', vitrine: expect.any(Number) }),
+    ]);
+    const amanha = await ctx.get('/v1/agenda?dia=amanha');
+    expect(amanha.body.dia).toBe('2026-11-27');
+    expect(amanha.body.itens.map((i: any) => `${i.canal} ${i.hora}`)).toEqual(['instagram_reels 12:00']);
+    expect((await ctx.get('/v1/agenda?dia=2026-11-27')).body.itens).toHaveLength(1);
+    expect((await ctx.get('/v1/agenda')).body.dia).toBe('2026-11-26');
+    expect((await ctx.get('/v1/agenda?dia=ontem')).status).toBe(400);
+    expect((await ctx.get('/v1/agenda', ctx.KEY.shopee)).status).toBe(200);
+  });
+
+  test('texto da agenda para o Telegram: horários por canal e canais desligados', async () => {
+    await ligar('whatsapp');
+    const { svc, f } = agenda();
+    f.clock = B('2026-11-27', '07:00');
+    const a = await aprovado({ title: 'Organizador de Gaveta' });
+    await svc.planejar(a.packageId);
+    const t = await svc.textoAgenda('2026-11-27');
+    expect(t).toContain('27/11');
+    expect(t).toContain('08:00');
+    expect(t).toContain('Organizador de Gaveta');
+    expect(t).toMatch(/desligad/);
+  });
+});
