@@ -16,6 +16,7 @@ Fontes: `developers.facebook.com/docs/instagram-platform/reference/instagram-med
 - **Período:** a doc lista `day, week, days_28, month, lifetime, total_over_range`, mas a mesma página diz que, para mídia, o período é sempre `lifetime`. **A confirmar** com 1 chamada real.
 - **Carrossel:** não há insights dos itens de dentro de um álbum; só do post.
 - **Limite de taxa das chamadas de insights:** a doc não informa. **A confirmar.**
+- **P20 (2026-12-01), confirmado com chamadas reais na v27.0:** período sempre `lifetime`; `total_views` existe no login unificado; o erro `10` de story vale para a chamada inteira; o limite de taxa está na página de rate limiting ("4800 * Number of Impressions" por 24 h, cabeçalho `X-Business-Use-Case-Usage`, erro `80002`). Detalhes em `instagram.md`, seção P20.
 
 ## 2. Instagram — busca de hashtag (P23)
 
