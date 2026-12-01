@@ -111,7 +111,7 @@ describe('gerar itens ao aprovar', () => {
     expect(await itens(p.id)).toMatchObject([{ channel: 'whatsapp', mode: 'auto', status: 'scheduled' }]);
   });
 
-  test('slot ocupado → próximo livre; sem horário livre no dia → skipped (não empurra para o dia seguinte)', async () => {
+  test('slot ocupado → próximo livre; sem horário livre no dia → fica na fila (queued) e sai no dia seguinte', async () => {
     await ligar('whatsapp');
     const { svc, f } = agenda();
     f.clock = B('2026-11-27', '14:00');
@@ -126,8 +126,71 @@ describe('gerar itens ao aprovar', () => {
     expect(hm((await doCanal(a.packageId, 'whatsapp'))!.scheduledAt)).toBe('15:30');
     expect(hm((await doCanal(b.packageId, 'whatsapp'))!.scheduledAt)).toBe('18:30');
     expect(hm((await doCanal(c.packageId, 'whatsapp'))!.scheduledAt)).toBe('21:30');
-    expect(await doCanal(d.packageId, 'whatsapp')).toMatchObject({ status: 'skipped', reason: 'sem_horario', day: '2026-11-27' });
+    expect(await doCanal(d.packageId, 'whatsapp')).toMatchObject({ status: 'queued', day: null });
     expect((await itens()).filter((i) => i.status === 'scheduled' && i.day !== '2026-11-27')).toHaveLength(0);
+    // depois do último horário de hoje, o dia da agenda vira amanhã: o relógio preenche com quem está na fila
+    f.clock = B('2026-11-27', '21:45');
+    await svc.preencher();
+    const i = (await doCanal(d.packageId, 'whatsapp'))!;
+    expect(i).toMatchObject({ status: 'scheduled', day: '2026-11-28' });
+    expect(hm(i.scheduledAt)).toBe('08:00');
+  });
+
+  test('fila FIFO: cada canal publica o produto mais antigo ainda não publicado nele', async () => {
+    await ligar('whatsapp');
+    const cfg = structuredClone(CFG);
+    cfg.canais.whatsapp.tetoDiario = 1;
+    const { svc, f } = agenda({ cfg });
+    f.clock = B('2026-11-27', '07:00');
+    const ps: Awaited<ReturnType<typeof aprovado>>[] = [];
+    for (const [k, cat] of ['casa', 'cozinha', 'pets', 'beleza'].entries()) {
+      f.clock = new Date(B('2026-11-27', '07:00').getTime() + k * 60_000); // aprovados um minuto depois do outro
+      const p = await aprovado({ category: cat });
+      await svc.planejar(p.packageId);
+      ps.push(p);
+    }
+    const st = async () => Promise.all(ps.map(async (p) => (await doCanal(p.packageId, 'whatsapp'))!.status));
+    expect(await st()).toEqual(['scheduled', 'queued', 'queued', 'queued']);
+    // dia seguinte: sai o 2º aprovado (o mais antigo na fila), não o último
+    f.clock = B('2026-11-27', '21:45');
+    await svc.preencher();
+    expect(await st()).toEqual(['scheduled', 'scheduled', 'queued', 'queued']);
+    expect((await doCanal(ps[1]!.packageId, 'whatsapp'))!.day).toBe('2026-11-28');
+    // um aprovado agora entra no fim da fila, atrás do 3º e do 4º
+    f.clock = B('2026-11-28', '21:45');
+    const novo = await aprovado({ category: 'games' });
+    await svc.planejar(novo.packageId);
+    expect(await st()).toEqual(['scheduled', 'scheduled', 'scheduled', 'queued']);
+    expect(await doCanal(novo.packageId, 'whatsapp')).toMatchObject({ status: 'queued' });
+  });
+
+  test('fila: depois de filaDias (3) sem horário, o item vira skipped (expirado)', async () => {
+    await ligar('whatsapp');
+    const cfg = structuredClone(CFG);
+    cfg.canais.whatsapp.tetoDiario = 1;
+    expect(cfg.filaDias).toBe(3);
+    const { svc, f } = agenda({ cfg });
+    f.clock = B('2026-11-27', '07:00');
+    const a = await aprovado();
+    await svc.planejar(a.packageId);
+    // b, c e d na fila; só 1 por dia: b sai no dia 28, c no 29, d no 30 (3 dias e 14 h depois: expira antes)
+    const fila = [];
+    for (const cat of ['cozinha', 'pets', 'beleza']) {
+      const p = await aprovado({ category: cat });
+      await svc.planejar(p.packageId);
+      fila.push(p);
+    }
+    for (const dia of ['2026-11-27', '2026-11-28', '2026-11-29']) {
+      f.clock = B(dia, '21:45');
+      await svc.despachar();
+    }
+    // (os horários das 08:00 já passaram no despacho das 21:45 e viraram `atrasado`: aqui só importa o dia que pegaram)
+    expect((await doCanal(fila[0]!.packageId, 'whatsapp'))!.day).toBe('2026-11-28');
+    expect((await doCanal(fila[1]!.packageId, 'whatsapp'))!.day).toBe('2026-11-29');
+    expect((await doCanal(fila[2]!.packageId, 'whatsapp'))!.status).toBe('queued');
+    f.clock = B('2026-11-30', '07:01'); // 3 dias + 1 min depois de entrar na fila
+    await svc.despachar();
+    expect(await doCanal(fila[2]!.packageId, 'whatsapp')).toMatchObject({ status: 'skipped', reason: 'expirado' });
   });
 
   test('janela de silêncio: aprovado às 23:00 não agenda na madrugada; vai para as 08:00', async () => {
@@ -170,10 +233,11 @@ describe('gerar itens ao aprovar', () => {
     for (const p of ps) await svc.planejar(p.packageId);
     expect((await doCanal(ps[0]!.packageId, 'whatsapp'))!.status).toBe('scheduled');
     expect((await doCanal(ps[1]!.packageId, 'whatsapp'))!.status).toBe('scheduled');
-    expect(await doCanal(ps[2]!.packageId, 'whatsapp')).toMatchObject({ status: 'skipped', reason: 'teto_vendedor' });
+    // 3º da mesma loja no dia: fica na fila (pode sair noutro dia); o da loja2, que veio depois, passa na frente
+    expect(await doCanal(ps[2]!.packageId, 'whatsapp')).toMatchObject({ status: 'queued' });
     expect((await doCanal(ps[3]!.packageId, 'whatsapp'))!.status).toBe('scheduled');
     // o teto é por canal
-    expect(await doCanal(ps[2]!.packageId, 'instagram_stories')).toMatchObject({ status: 'skipped', reason: 'teto_vendedor' });
+    expect(await doCanal(ps[2]!.packageId, 'instagram_stories')).toMatchObject({ status: 'queued' });
   });
 
   test('teto diário do canal e teto compartilhado do Instagram', async () => {
@@ -188,10 +252,10 @@ describe('gerar itens ao aprovar', () => {
     await svc.planejar(a.packageId);
     await svc.planejar(b.packageId);
     expect((await doCanal(a.packageId, 'whatsapp'))!.status).toBe('scheduled');
-    expect(await doCanal(b.packageId, 'whatsapp')).toMatchObject({ status: 'skipped', reason: 'teto_diario' });
+    expect(await doCanal(b.packageId, 'whatsapp')).toMatchObject({ status: 'queued' });
     // Instagram: a ocupa reels + stories (2), b ocupa reels (3) e o stories de b passa do teto compartilhado
     expect((await doCanal(b.packageId, 'instagram_reels'))!.status).toBe('scheduled');
-    expect(await doCanal(b.packageId, 'instagram_stories')).toMatchObject({ status: 'skipped', reason: 'teto_compartilhado:instagram' });
+    expect(await doCanal(b.packageId, 'instagram_stories')).toMatchObject({ status: 'queued' });
   });
 
   test('variedade de categoria: não põe a mesma categoria em horários vizinhos quando há outra opção', async () => {
@@ -408,5 +472,13 @@ describe('visibilidade', () => {
     expect(t).toContain('08:00');
     expect(t).toContain('Organizador de Gaveta');
     expect(t).toMatch(/desligad/);
+    // P14: a fila aparece no texto
+    const cfg = structuredClone(CFG);
+    cfg.canais.whatsapp.tetoDiario = 1;
+    const outro = agenda({ cfg });
+    outro.f.clock = f.clock;
+    const b = await aprovado({ title: 'Cabide' });
+    await outro.svc.planejar(b.packageId);
+    expect(await outro.svc.textoAgenda('2026-11-27')).toContain('Na fila: 1');
   });
 });

@@ -228,6 +228,7 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
       gateway,
       notify: async (text, buttons) => deps.agentesNotify?.()?.(text, buttons),
       agendaAmanha: () => agenda.textoAgenda(proximoDia(agenda.hoje())),
+      capacidadeCanais: () => agenda.capacidadeLigada(),
       log: (o) => app.log.info({ agentes: o }, String(o.type)),
     });
     app.decorate('agentes', agentes);

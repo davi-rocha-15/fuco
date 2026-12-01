@@ -71,12 +71,12 @@ async function concluirRender(productId: string) {
   await ctx.db.update(renderJobs).set({ status: 'done', finishedAt: ctx.clock.now(), previewMediaId: pv!.id, props }).where(eq(renderJobs.id, job!.id));
 }
 
-function servico(o: { cfg?: Partial<typeof baseCfg>; shopee?: ShopeeAdapter; passos?: PassosDePreparo; gateway?: any; notify?: any; random?: () => number; agendaAmanha?: () => Promise<string> } = {}) {
+function servico(o: { cfg?: Partial<typeof baseCfg>; shopee?: ShopeeAdapter; passos?: PassosDePreparo; gateway?: any; notify?: any; random?: () => number; agendaAmanha?: () => Promise<string>; capacidadeCanais?: () => Promise<number | null> } = {}) {
   const logs: Record<string, unknown>[] = [];
   const svc = createAgentesService({
     db: ctx.db, cfg: { ...baseCfg, ...o.cfg }, aberturas: loadAberturas(), now: ctx.clock.now, random: o.random ?? Math.random,
     approval: ctx.app.approval, budget: ctx.controller, rules: { ...loadReviewRules(), links: RULES }, categorias, imageHosts: ['cf.shopee.com.br'],
-    shopee: o.shopee, passos: o.passos ?? passosFalsos(), gateway: o.gateway, notify: o.notify, agendaAmanha: o.agendaAmanha, log: (l) => logs.push(l),
+    shopee: o.shopee, passos: o.passos ?? passosFalsos(), gateway: o.gateway, notify: o.notify, agendaAmanha: o.agendaAmanha, capacidadeCanais: o.capacidadeCanais, log: (l) => logs.push(l),
   });
   return { svc, logs };
 }
@@ -122,6 +122,23 @@ describe('busca e seleção', () => {
     expect(r.proposed).toBe(3);
     expect((await cand()).filter((c) => c.status === 'proposed').map((c) => c.aba).sort()).toEqual(['beleza', 'casa', 'pets']);
     expect((await svc.buscar()).proposed).toBe(0); // meta do dia cumprida
+  });
+
+  test('P14: a meta do dia é no máximo a capacidade somada dos canais ligados; sem canal ligado vale a meta da config', async () => {
+    const ofertas = () => shopeeCom({
+      [CAT.casa]: [oferta('c1', 'a', 'Organizador de gaveta'), oferta('c2', 'b', 'Cabide giratório')],
+      [CAT.pets]: [oferta('p1', 'c', 'Comedouro para gato')],
+      [CAT.beleza]: [oferta('b1', 'd', 'Escova de cabelo')],
+    });
+    const { svc } = servico({ cfg: { produtosNovosPorDia: 8, metaPelaCapacidadeDosCanais: true }, shopee: ofertas(), capacidadeCanais: async () => 2 });
+    expect((await svc.buscar()).proposed).toBe(2);
+    expect((await svc.status()).limits).toMatchObject({ produtosNovosPorDia: 8, metaHoje: 2 });
+    await ctx.reset();
+    const sem = servico({ cfg: { produtosNovosPorDia: 3, metaPelaCapacidadeDosCanais: true }, shopee: ofertas(), capacidadeCanais: async () => null });
+    expect((await sem.svc.buscar()).proposed).toBe(3);
+    await ctx.reset();
+    const desligada = servico({ cfg: { produtosNovosPorDia: 3, metaPelaCapacidadeDosCanais: false }, shopee: ofertas(), capacidadeCanais: async () => 1 });
+    expect((await desligada.svc.buscar()).proposed).toBe(3);
   });
 
   test('uma aba que falha na Shopee não derruba a busca; todas falhando, sim', async () => {

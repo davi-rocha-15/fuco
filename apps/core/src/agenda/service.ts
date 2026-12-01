@@ -1,10 +1,12 @@
 // Agendador de publicações (Task P13).
 //
-// Planejar (ao aprovar um pacote, manual ou automático): um item por canal LIGADO (flag canal_<nome>), no próximo
-// horário livre do dia da agenda do canal (config/agenda.json). Regras, na ordem: o mesmo produto não repete no
-// mesmo canal em N dias; teto diário do canal; teto compartilhado (Instagram); no máximo N produtos do mesmo
-// vendedor por canal por dia; variedade de categoria (evita a mesma categoria em horários vizinhos). Sem horário
-// livre no dia → `skipped` (nunca rola para o dia seguinte). Idempotente: um item por (pacote, canal).
+// Planejar (ao aprovar um pacote, manual ou automático): um item por canal LIGADO (flag canal_<nome>). O mesmo
+// produto não repete no mesmo canal em N dias (→ `skipped`); senão o item entra na FILA do canal (`queued`).
+// Preencher (ao planejar e a cada despacho, P14): cada canal ocupa os horários livres do dia da agenda com os itens
+// da fila, do mais antigo para o mais novo (FIFO). Regras por dia: teto diário do canal; teto compartilhado
+// (Instagram); no máximo N produtos do mesmo vendedor por canal por dia (esse fica na fila e o próximo passa);
+// variedade de categoria (evita a mesma categoria em horários vizinhos). Um item só pega horário antes de completar
+// `filaDias` na fila; depois disso vira `skipped` (`expirado`). Idempotente: um item por (pacote, canal).
 //
 // Despachar (relógio do Core): itens vencidos → pacote ainda aprovado e na versão atual → no prazo e fora do
 // silêncio → preço conferido há ≤ 60 min (senão recheck na API) → preço igual ao do pacote aprovado → publicador
@@ -16,7 +18,7 @@ import { agentCandidates, approvalPackages, captions, CHANNELS, creativeRequests
 import { RuleError } from '../errors.js';
 import { getFlags } from '../services/flags.js';
 import { bahiaDay } from '../time.js';
-import { bahiaHHMM, bahiaInstante, diaDaAgenda, emSilencio, slotsDoDia, type AgendaConfig, type Channel } from './config.js';
+import { bahiaHHMM, bahiaInstante, capacidadeDiaria, diaDaAgenda, emSilencio, slotsDoDia, type AgendaConfig, type Channel } from './config.js';
 
 export type ItemRow = typeof scheduleItems.$inferSelect;
 type PackageRow = typeof approvalPackages.$inferSelect;
@@ -86,6 +88,8 @@ export interface DespachoResult {
 }
 
 const ATIVOS = ['scheduled', 'publishing', 'published'] as const;
+/** Ainda não saiu: fila, horário marcado ou canal pausado. */
+const PENDENTES = ['queued', 'scheduled', 'paused'] as const;
 const DIA_MS = 86_400_000;
 const isUnique = (e: unknown): boolean => {
   const err = e as { code?: string; cause?: { code?: string } };
@@ -109,47 +113,111 @@ export function createAgendaService(deps: AgendaDeps) {
     return r!.v;
   }
 
-  type Escolha = { status: 'scheduled'; day: string; at: Date } | { status: 'skipped'; day: string; reason: string };
-
-  /** Aplica as regras do canal para o produto e escolhe o horário. `ocupadosExtra`: horários que deram conflito. */
-  async function escolher(c: Channel, prod: { id: string; category: string }, shopId: string | undefined, now: Date, ocupadosExtra: Set<number>): Promise<Escolha> {
-    const day = diaDaAgenda(cfg, c, now);
-    const todos = slotsDoDia(cfg, c, day);
+  const repetido = async (c: Channel, productId: string, day: string): Promise<boolean> => {
     const janela = new Date(bahiaInstante(day, '00:00').getTime() - cfg.repeticaoDias * DIA_MS);
     const [rep] = await db
       .select({ id: scheduleItems.id })
       .from(scheduleItems)
-      .where(and(eq(scheduleItems.productId, prod.id), eq(scheduleItems.channel, c), inArray(scheduleItems.status, [...ATIVOS]), gt(scheduleItems.scheduledAt, janela)))
+      .where(and(eq(scheduleItems.productId, productId), eq(scheduleItems.channel, c), inArray(scheduleItems.status, [...ATIVOS]), gt(scheduleItems.scheduledAt, janela)))
       .limit(1);
-    if (rep) return { status: 'skipped', day, reason: `repeticao_${cfg.repeticaoDias}d` };
+    return rep !== undefined;
+  };
 
+  /** Ocupação do dia no canal: horário → categoria, lojas, e se o dia já bateu um teto. */
+  async function ocupacao(c: Channel, day: string) {
     const doDia = await db
       .select({ at: scheduleItems.scheduledAt, productId: scheduleItems.productId, category: products.category })
       .from(scheduleItems)
       .innerJoin(products, eq(products.id, scheduleItems.productId))
       .where(and(eq(scheduleItems.channel, c), eq(scheduleItems.day, day), inArray(scheduleItems.status, [...ATIVOS])));
-    if (doDia.length >= cfg.canais[c].tetoDiario) return { status: 'skipped', day, reason: 'teto_diario' };
+    let cheio = doDia.length >= cfg.canais[c].tetoDiario;
     for (const t of cfg.tetosCompartilhados.filter((x) => x.canais.includes(c))) {
       const [n] = await db
         .select({ n: sql<number>`count(*)::int` })
         .from(scheduleItems)
         .where(and(inArray(scheduleItems.channel, t.canais), eq(scheduleItems.day, day), inArray(scheduleItems.status, [...ATIVOS])));
-      if (n!.n >= t.tetoDiario) return { status: 'skipped', day, reason: `teto_compartilhado:${t.nome}` };
+      if (n!.n >= t.tetoDiario) cheio = true;
     }
-    if (shopId !== undefined) {
-      const lojas = await vendedorDe(doDia.map((d) => d.productId!).filter(Boolean));
-      if (doDia.filter((d) => lojas.get(d.productId!) === shopId).length >= cfg.maxPorVendedorPorCanalPorDia) return { status: 'skipped', day, reason: 'teto_vendedor' };
+    const lojas = await vendedorDe(doDia.map((d) => d.productId!).filter(Boolean));
+    const porLoja = new Map<string, number>();
+    for (const d of doDia) {
+      const l = lojas.get(d.productId!);
+      if (l !== undefined) porLoja.set(l, (porLoja.get(l) ?? 0) + 1);
     }
+    return { cheio, catPorHora: new Map(doDia.map((d) => [d.at.getTime(), d.category])), porLoja };
+  }
 
-    const catPorHora = new Map(doDia.map((d) => [d.at.getTime(), d.category]));
+  /** Melhor horário livre do dia para a categoria, antes de `limite` (variedade: menos vizinhos iguais; empate → mais cedo). */
+  function horario(c: Channel, day: string, category: string, catPorHora: Map<number, string>, now: Date, limite: Date, conflitos: Set<number>): Date | null {
+    const todos = slotsDoDia(cfg, c, day);
     const livres = todos
       .map((at, i) => ({ at, i }))
-      .filter(({ at }) => at > now && !emSilencio(cfg, c, at) && !catPorHora.has(at.getTime()) && !ocupadosExtra.has(at.getTime()));
-    if (livres.length === 0) return { status: 'skipped', day, reason: 'sem_horario' };
-    // Variedade: o horário com menos vizinhos da mesma categoria; empate → o mais cedo.
-    const iguais = (i: number) => [todos[i - 1], todos[i + 1]].filter((v) => v !== undefined && catPorHora.get(v.getTime()) === prod.category).length;
-    const melhor = livres.reduce((a, b) => (iguais(b.i) < iguais(a.i) ? b : a));
-    return { status: 'scheduled', day, at: melhor.at };
+      .filter(({ at }) => at > now && at < limite && !emSilencio(cfg, c, at) && !catPorHora.has(at.getTime()) && !conflitos.has(at.getTime()));
+    if (livres.length === 0) return null;
+    const iguais = (i: number) => [todos[i - 1], todos[i + 1]].filter((v) => v !== undefined && catPorHora.get(v.getTime()) === category).length;
+    return livres.reduce((a, b) => (iguais(b.i) < iguais(a.i) ? b : a)).at;
+  }
+
+  /**
+   * Fila do canal (P14): expira o que passou de `filaDias`; depois ocupa os horários livres do dia da agenda com os
+   * itens da fila, do mais antigo para o mais novo. Devolve quantos ganharam horário.
+   */
+  async function preencherCanal(c: Channel): Promise<number> {
+    const now = deps.now();
+    const prazo = cfg.filaDias * DIA_MS;
+    await db
+      .update(scheduleItems)
+      .set({ status: 'skipped', reason: 'expirado', updatedAt: now })
+      .where(and(eq(scheduleItems.channel, c), eq(scheduleItems.status, 'queued'), lte(scheduleItems.scheduledAt, new Date(now.getTime() - prazo))));
+    const fila = await db
+      .select({ i: scheduleItems, category: products.category })
+      .from(scheduleItems)
+      .innerJoin(products, eq(products.id, scheduleItems.productId))
+      .where(and(eq(scheduleItems.channel, c), eq(scheduleItems.status, 'queued')))
+      .orderBy(asc(scheduleItems.scheduledAt), asc(scheduleItems.createdAt), asc(scheduleItems.id));
+    if (fila.length === 0) return 0;
+    const day = diaDaAgenda(cfg, c, now);
+    const lojas = await vendedorDe(fila.map((f) => f.i.productId!).filter(Boolean));
+    let n = 0;
+    for (const { i, category } of fila) {
+      if (await repetido(c, i.productId!, day)) {
+        await db.update(scheduleItems).set({ status: 'skipped', reason: `repeticao_${cfg.repeticaoDias}d`, updatedAt: now }).where(and(eq(scheduleItems.id, i.id), eq(scheduleItems.status, 'queued')));
+        continue;
+      }
+      const conflitos = new Set<number>();
+      for (let tentativa = 0; tentativa < 5; tentativa++) {
+        const oc = await ocupacao(c, day);
+        if (oc.cheio) return n;
+        const loja = lojas.get(i.productId!);
+        if (loja !== undefined && (oc.porLoja.get(loja) ?? 0) >= cfg.maxPorVendedorPorCanalPorDia) break; // fica na fila; o próximo passa
+        const at = horario(c, day, category, oc.catPorHora, now, new Date(i.scheduledAt.getTime() + prazo), conflitos);
+        if (!at) break;
+        try {
+          const r = await db
+            .update(scheduleItems)
+            .set({ status: 'scheduled', scheduledAt: at, day, updatedAt: now })
+            .where(and(eq(scheduleItems.id, i.id), eq(scheduleItems.status, 'queued')))
+            .returning({ id: scheduleItems.id });
+          if (r.length > 0) {
+            n++;
+            deps.log({ type: 'agenda.planejado', packageId: i.packageId, canal: c, status: 'scheduled', at: at.toISOString() });
+          }
+          break;
+        } catch (err) {
+          if (!isUnique(err)) throw err;
+          conflitos.add(at.getTime()); // outro despacho pegou o mesmo horário
+        }
+      }
+    }
+    return n;
+  }
+
+  /** Preenche a fila de todos os canais ligados. */
+  async function preencher(): Promise<number> {
+    const flags = await getFlags(db);
+    let n = 0;
+    for (const c of CHANNELS) if (flags[`canal_${c}`]) n += await preencherCanal(c);
+    return n;
   }
 
   /** Gera os itens do pacote aprovado (um por canal ligado). Idempotente. Devolve os itens do pacote. */
@@ -160,40 +228,25 @@ export function createAgendaService(deps: AgendaDeps) {
     const flags = await getFlags(db);
     const ligados = CHANNELS.filter((c) => flags[`canal_${c}`]);
     if (ligados.length === 0) return [];
-    const [prod] = await db.select({ id: products.id, category: products.category }).from(products).where(eq(products.id, pkg.productId));
     const [listing] = await db.select({ platform: listings.platform }).from(listings).where(eq(listings.productId, pkg.productId)).orderBy(asc(listings.platform));
-    const shopId = (await vendedorDe([pkg.productId])).get(pkg.productId);
     const now = deps.now();
 
     // Versão nova aprovada: o que a versão velha ainda não publicou sai da agenda.
     await db
       .update(scheduleItems)
       .set({ status: 'cancelled', reason: 'nova_versao', updatedAt: now })
-      .where(and(eq(scheduleItems.productId, pkg.productId), ne(scheduleItems.packageId, pkg.id), eq(scheduleItems.status, 'scheduled')));
+      .where(and(eq(scheduleItems.productId, pkg.productId), ne(scheduleItems.packageId, pkg.id), inArray(scheduleItems.status, [...PENDENTES])));
 
     for (const c of ligados) {
-      const [existe] = await db.select({ id: scheduleItems.id }).from(scheduleItems).where(and(eq(scheduleItems.packageId, pkg.id), eq(scheduleItems.channel, c)));
-      if (existe) continue;
       const base = { packageId: pkg.id, productId: pkg.productId, network: cfg.canais[c].rede, channel: c, platform: listing?.platform ?? null, mode: pkg.autoApproved ? ('auto' as const) : ('semi' as const) };
-      const conflitos = new Set<number>();
-      for (let tentativa = 0; tentativa < 5; tentativa++) {
-        const e = await escolher(c, prod!, shopId, now, conflitos);
-        try {
-          await db.insert(scheduleItems).values(
-            e.status === 'scheduled'
-              ? { ...base, scheduledAt: e.at, day: e.day, status: 'scheduled' }
-              : { ...base, scheduledAt: now, day: e.day, status: 'skipped', reason: e.reason },
-          );
-          deps.log({ type: 'agenda.planejado', packageId: pkg.id, canal: c, status: e.status, ...(e.status === 'scheduled' ? { at: e.at.toISOString() } : { reason: e.reason }) });
-          break;
-        } catch (err) {
-          if (!isUnique(err)) throw err;
-          // Outro pacote pegou o mesmo horário (ou o mesmo pacote foi planejado ao mesmo tempo): tenta de novo.
-          const [ja] = await db.select({ id: scheduleItems.id }).from(scheduleItems).where(and(eq(scheduleItems.packageId, pkg.id), eq(scheduleItems.channel, c)));
-          if (ja) break;
-          if (e.status === 'scheduled') conflitos.add(e.at.getTime());
-        }
-      }
+      const day = diaDaAgenda(cfg, c, now);
+      const valores = (await repetido(c, pkg.productId, day))
+        ? { ...base, scheduledAt: now, day, status: 'skipped' as const, reason: `repeticao_${cfg.repeticaoDias}d` }
+        : { ...base, scheduledAt: now, day: null, status: 'queued' as const };
+      // Clique duplo / automático + manual: o índice único (pacote, canal) segura.
+      const novo = await db.insert(scheduleItems).values(valores).onConflictDoNothing().returning({ id: scheduleItems.id });
+      if (novo.length > 0) deps.log({ type: 'agenda.na_fila', packageId: pkg.id, canal: c, status: valores.status });
+      if (valores.status === 'queued') await preencherCanal(c);
     }
     return db.select().from(scheduleItems).where(eq(scheduleItems.packageId, pkg.id)).orderBy(asc(scheduleItems.scheduledAt));
   }
@@ -203,7 +256,7 @@ export function createAgendaService(deps: AgendaDeps) {
     const rows = await db
       .update(scheduleItems)
       .set({ status: 'cancelled', reason, updatedAt: deps.now() })
-      .where(and(eq(scheduleItems.packageId, packageId), eq(scheduleItems.status, 'scheduled')))
+      .where(and(eq(scheduleItems.packageId, packageId), inArray(scheduleItems.status, [...PENDENTES])))
       .returning({ id: scheduleItems.id });
     return rows.length;
   }
@@ -247,6 +300,10 @@ export function createAgendaService(deps: AgendaDeps) {
     if (!pkg || pkg.status !== 'approved' || pkg.version < (await ultimaVersao(pkg.productId))) {
       await encerrar(item.id, 'cancelled', { reason: 'pacote_desatualizado' });
       return 'cancelled';
+    }
+    if (!(await getFlags(db))[`canal_${c}`]) {
+      await encerrar(item.id, 'skipped', { reason: 'canal_desligado' });
+      return 'skipped';
     }
     if (now.getTime() - item.scheduledAt.getTime() > cfg.toleranciaAtrasoMin * 60_000) {
       await encerrar(item.id, 'skipped', { reason: 'atrasado' });
@@ -310,7 +367,7 @@ export function createAgendaService(deps: AgendaDeps) {
     await db
       .update(scheduleItems)
       .set({ status: 'changed', reason: 'preco_mudou', updatedAt: now })
-      .where(and(eq(scheduleItems.packageId, pkg.id), inArray(scheduleItems.status, ['scheduled', 'publishing'])));
+      .where(and(eq(scheduleItems.packageId, pkg.id), inArray(scheduleItems.status, ['queued', 'scheduled', 'publishing', 'paused'])));
     const novo = await db.insert(creativeRequests).values({ productId: pkg.productId, sourcePackageId: pkg.id, createdAt: now }).onConflictDoNothing({ target: creativeRequests.sourcePackageId }).returning({ id: creativeRequests.id });
     deps.log({ type: 'agenda.preco_mudou', packageId: pkg.id, de, para });
     if (novo.length > 0 && deps.notify) {
@@ -323,6 +380,7 @@ export function createAgendaService(deps: AgendaDeps) {
 
   async function despachar(): Promise<DespachoResult> {
     const out: DespachoResult = { published: 0, skipped: 0, changed: 0, cancelled: 0, failed: 0 };
+    await preencher();
     const due = await db
       .select()
       .from(scheduleItems)
@@ -346,8 +404,9 @@ export function createAgendaService(deps: AgendaDeps) {
     return out;
   }
 
-  async function agendaDoDia(day: string): Promise<{ dia: string; canais: Record<Channel, boolean>; itens: AgendaItemView[] }> {
+  async function agendaDoDia(day: string): Promise<{ dia: string; canais: Record<Channel, boolean>; fila: Record<Channel, number>; itens: AgendaItemView[] }> {
     const flags = await getFlags(db);
+    const naFila = await db.select({ c: scheduleItems.channel, n: sql<number>`count(*)::int` }).from(scheduleItems).where(eq(scheduleItems.status, 'queued')).groupBy(scheduleItems.channel);
     const rows = await db
       .select({ i: scheduleItems, title: products.title, n: products.vitrineNumber, cat: products.category, v: approvalPackages.version })
       .from(scheduleItems)
@@ -358,6 +417,7 @@ export function createAgendaService(deps: AgendaDeps) {
     return {
       dia: day,
       canais: Object.fromEntries(CHANNELS.map((c) => [c, flags[`canal_${c}`]])) as Record<Channel, boolean>,
+      fila: Object.fromEntries(CHANNELS.map((c) => [c, naFila.find((r) => r.c === c)?.n ?? 0])) as Record<Channel, number>,
       itens: rows.map((r) => ({
         id: r.i.id, canal: r.i.channel, hora: r.i.status === 'skipped' ? '--:--' : bahiaHHMM(r.i.scheduledAt), status: r.i.status, motivo: r.i.reason,
         produto: r.title, vitrine: r.n, categoria: r.cat, pacote: r.i.packageId, versao: r.v,
@@ -375,6 +435,7 @@ export function createAgendaService(deps: AgendaDeps) {
       const its = a.itens.filter((i) => i.canal === c && i.status === 'scheduled');
       linhas.push(`${CANAL_NOME[c]} (${its.length}/${cfg.canais[c].tetoDiario}):${its.length === 0 ? ' nada agendado' : ''}`);
       for (const i of its) linhas.push(`  ${i.hora} #${i.vitrine} ${i.produto.slice(0, 50)} (${i.categoria})`);
+      if (a.fila[c] > 0) linhas.push(`  Na fila: ${a.fila[c]} (sai pelo mais antigo; expira em ${cfg.filaDias} dias)`);
     }
     const desligados = CHANNELS.filter((c) => !a.canais[c]).map((c) => CANAL_NOME[c]);
     if (ligados.length === 0) linhas.push('Nenhum canal ligado.');
@@ -386,7 +447,14 @@ export function createAgendaService(deps: AgendaDeps) {
 
   const hoje = () => bahiaDay(deps.now());
 
-  return { planejar, cancelarPacote, despachar, agendaDoDia, textoAgenda, hoje };
+  /** P14: capacidade diária somada dos canais ligados; null quando nenhum está ligado. */
+  async function capacidadeLigada(): Promise<number | null> {
+    const flags = await getFlags(db);
+    const ligados = CHANNELS.filter((c) => flags[`canal_${c}`]);
+    return ligados.length === 0 ? null : capacidadeDiaria(cfg, ligados);
+  }
+
+  return { planejar, preencher, capacidadeLigada, cancelarPacote, despachar, agendaDoDia, textoAgenda, hoje };
 }
 
 export type AgendaService = ReturnType<typeof createAgendaService>;

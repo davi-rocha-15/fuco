@@ -1,7 +1,8 @@
 {
-  "fonte": "Task P13 (2026-12-01). Agenda de publicações por canal: horários (America/Bahia), teto diário e janela de silêncio. Editável sem código; o Core relê no boot. Cada canal só gera itens com a flag canal_<nome> ligada (todas começam desligadas).",
+  "fonte": "Task P13 (2026-12-01). Agenda de publicações por canal: horários (America/Bahia), teto diário e janela de silêncio. Editável sem código; o Core relê no boot. Cada canal só gera itens com a flag canal_<nome> ligada (todas começam desligadas). P14: item sem horário no dia espera na fila do canal (FIFO) até filaDias; depois vira skipped (expirado).",
   "repeticaoDias": 7,
   "maxPorVendedorPorCanalPorDia": 2,
+  "filaDias": 3,
   "recheckMaxMin": 60,
   "toleranciaAtrasoMin": 30,
   "despachoMin": 1,

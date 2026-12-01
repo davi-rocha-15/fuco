@@ -1,6 +1,7 @@
 {
   "fonte": "Task P12 (2026-11-29). Limites e regras dos agentes que buscam e preparam produtos. Editável sem código; o Core relê no boot.",
   "produtosNovosPorDia": 8,
+  "metaPelaCapacidadeDosCanais": true,
   "maxPorVendedorPorDia": 2,
   "maxRendersSimultaneos": 1,
   "maxPacotesPendentes": 3,
