@@ -16,7 +16,7 @@ import { geminiProvider, groqProvider } from './llm/providers.js';
 import { loadAberturas } from './agentes/aberturas.js';
 import { loadAgentesConfig } from './agentes/config.js';
 import { startAgentesTick } from './agentes/tick.js';
-import { loadAgendaConfig } from './agenda/config.js';
+import { loadAgendaConfig, loadStoriesConfig } from './agenda/config.js';
 import { startDespacho } from './agenda/tick.js';
 import { createD1Client } from './vitrine/d1.js';
 import { startVitrineSync } from './vitrine/schedule.js';
@@ -41,7 +41,8 @@ const shopee =
     : undefined;
 let tts: Tts | undefined;
 const agentesCfg = loadAgentesConfig(config.AGENTES_PATH);
-const agendaCfg = loadAgendaConfig(config.AGENDA_PATH);
+const agendaCfg = loadAgendaConfig(config.AGENDA_PATH, config.STORIES_PATH);
+const storiesCfg = loadStoriesConfig(config.STORIES_PATH);
 let notifyTelegram: ((text: string, buttons?: { text: string; data: string }[][]) => Promise<void>) | undefined;
 const llmModelsCfg = loadLlmModels(config.LLM_MODELS_PATH);
 const whatsappCfg = loadWhatsappConfig(config.WHATSAPP_PATH);
@@ -69,6 +70,7 @@ const app = buildServer({
   agentesNotify: () => notifyTelegram,
   agentesCfg,
   agendaCfg,
+  storiesCfg,
   aberturas: loadAberturas(config.ABERTURAS_PATH),
   tts: () => tts,
   db,

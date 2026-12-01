@@ -3,7 +3,7 @@ import { DEFAULT_CATEGORIAS_PATH } from './integrations/shopee/categorias.js';
 import { DEFAULT_MEDIA_RULES_PATH } from './extract/media.js';
 import { DEFAULT_ABERTURAS_PATH } from './agentes/aberturas.js';
 import { DEFAULT_AGENTES_PATH } from './agentes/config.js';
-import { DEFAULT_AGENDA_PATH } from './agenda/config.js';
+import { DEFAULT_AGENDA_PATH, DEFAULT_STORIES_PATH } from './agenda/config.js';
 import { DEFAULT_WHATSAPP_PATH } from './channels/whatsapp.js';
 import { DEFAULT_INSTAGRAM_PATH } from './channels/instagram.js';
 import { DEFAULT_LLM_MODELS_PATH } from './llm/models.js';
@@ -86,6 +86,8 @@ const env = z.object({
   AGENTES_PATH: z.string().default(DEFAULT_AGENTES_PATH),
   /** P13: horários, tetos e silêncio por canal. */
   AGENDA_PATH: z.string().default(DEFAULT_AGENDA_PATH),
+  /** P15b: horários dos stories e antecedência do render. */
+  STORIES_PATH: z.string().default(DEFAULT_STORIES_PATH),
   /** WhatsApp (P14): Evolution só pela rede interna; travas da conta em config/whatsapp.json. */
   WHATSAPP_PATH: z.string().default(DEFAULT_WHATSAPP_PATH),
   EVOLUTION_URL: z.url().default('http://evolution:8080'),
