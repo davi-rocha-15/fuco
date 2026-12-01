@@ -46,7 +46,7 @@ Content-Type: multipart/form-data
 
 ## Grupos
 - `GET /group/findGroupInfos/{instanceName}?groupJid=...` e `GET /group/participants/{instanceName}?groupJid=...`. JID no campo `id` (ex.: `...@g.us`).
-- ⚠️ `fetchAllGroups` **não está documentado** na doc nova (conferido de novo em 2026-12-01). O JID de cada grupo é lido uma vez (pelo Manager) e guardado no `.env` como `WHATSAPP_GRUPO_TESTE_ID` e `WHATSAPP_GRUPO_ID`.
+- ⚠️ `fetchAllGroups` **não está documentado** na doc nova (conferido de novo em 2026-12-01). Com autorização do Davi, foi chamado **uma vez, à mão** (`GET /group/fetchAllGroups/fuco?getParticipants=false`, só leitura) para achar os JIDs; respondeu uma lista `[{id, subject, size, owner, ...}]`. O código do Core não usa essa rota. O JID de cada grupo é lido uma vez (pelo Manager) e guardado no `.env` como `WHATSAPP_GRUPO_TESTE_ID` e `WHATSAPP_GRUPO_ID`.
 
 ## Estado da conexão
 - `GET /instance/connectionState/{instanceName}` → `{"instance": {"instanceName": "...", "state": "open|close|connecting"}}`.
