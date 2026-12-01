@@ -6,7 +6,7 @@
 // (nunca corta o produto). O resto do movimento vem das camadas de texto, do selo e das listras.
 import { Fragment, type ComponentType, type CSSProperties } from 'react';
 import { Easing, interpolate, spring } from 'remotion';
-import { conferidoLabel, discountPercent, formatCents } from './format.js';
+import { discountPercent, formatCents } from './format.js';
 import { Quati } from './Quati.js';
 import { showDe, type Video2Props } from './schema.js';
 import { FPS, HEIGHT as HEIGHT_PX, WIDTH as WIDTH_PX, phrasesFromWords, phrasesOf, timelineOf, type Phrase, type WordPhrase } from './timeline.js';
@@ -84,7 +84,6 @@ export function Video2Frame({ input, frame, Image = 'img' as unknown as ImageCom
   const t = timelineOf(input);
   const de = showDe(input);
   const off = discountPercent(input.priceCents, input.originalPriceCents);
-  const conferido = conferidoLabel(input.checkedAt);
   const inFecho = frame >= t.fechoIn;
 
   // Gancho: entra grande e torto, depois encolhe para o topo.
@@ -289,21 +288,6 @@ export function Video2Frame({ input, frame, Image = 'img' as unknown as ImageCom
                   </span>
                 )}
               </div>
-              <div
-                data-layer="conferido"
-                style={{
-                  ...abs({ top: 1360, right: SAFE + 24, width: 480 }),
-                  textAlign: 'right',
-                  fontFamily: FONT.sans,
-                  fontWeight: 600,
-                  fontSize: 26,
-                  lineHeight: 1.35,
-                  color: COLORS.inkMuted,
-                  opacity: interpolate(frame, [t.seloIn + 8, t.seloIn + 18], [0, 1], clamp),
-                }}
-              >
-                {conferido}
-              </div>
             </>
           )}
 
@@ -394,7 +378,6 @@ export function Video2Frame({ input, frame, Image = 'img' as unknown as ImageCom
               {formatCents(input.priceCents)}
             </strong>
           </div>
-          <div style={{ fontFamily: FONT.sans, fontWeight: 600, fontSize: 28, color: COLORS.inkMuted }}>{conferido}</div>
         </div>
       )}
 
