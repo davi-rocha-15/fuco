@@ -1,13 +1,13 @@
 # Instagram Platform API — Reels e stories
 
-> **P15 (2026-12-01): caminho em uso = Instagram API com login unificado** (Facebook Login for Business, token de usuário do sistema, `graph.facebook.com` + `rupload.facebook.com`, Graph API **v25.0**). As seções abaixo da linha "Registro de 2026-11-26" são o levantamento antigo (login do Instagram) e ficam só como histórico.
+> **P15 (2026-12-01): caminho em uso = Instagram API com login unificado** (Facebook Login for Business, token de usuário do sistema, `graph.facebook.com` + `rupload.facebook.com`, Graph API **v27.0** desde a P20; era v25.0). As seções abaixo da linha "Registro de 2026-11-26" são o levantamento antigo (login do Instagram) e ficam só como histórico.
 
 ## P15 — conferido na doc oficial em 2026-12-01
 
 Fontes: `instagram-platform/content-publishing`, `content-publishing/resumable-uploads`, `instagram-graph-api/reference/ig-user/media`, `.../ig-user/content_publishing_limit`, `.../ig-container`, `.../ig-media`, `instagram-platform/overview`, `graph-api/guides/error-handling`, `graph-api/changelog` (todas em developers.facebook.com/docs).
 
 - **Login unificado:** permissões `instagram_basic` + `instagram_content_publish`; token "Business Integration System User Access Token"; exige portfólio empresarial. Recomendado pela Meta para integrações novas.
-- **Versão:** v25.0 (lançada 2026-02-18, disponível até 2028-07-29). A mais nova é v27.0 (2026-11-04); ficamos na v25.0 por pedido do Davi (`config/instagram.json`, `graphVersion`).
+- **Versão:** **v27.0** (lançada 2026-11-04; changelog oficial: "The latest Graph API version is: v27.0"), a mesma que a API devolve nas URLs de paginação. Subiu da v25.0 na P20, num lugar só (`config/instagram.json`, `graphVersion`). O changelog da v26/v27 não muda nada de publicação nem de insights do Instagram. Os testes de Reels e stories passaram de novo com a v27.0.
 - **Upload resumível (sem URL pública):** "available only for apps that have implemented Facebook Login for Business". A tabela de hosts da página de publicação lista `rupload.facebook.com` para login unificado e login do Facebook (não para o login do Instagram).
   1. `POST https://graph.facebook.com/v25.0/{IG_USER_ID}/media` com `media_type=REELS`, `upload_type=resumable`, `caption`, `is_ai_generated` → `{"id", "uri": "https://rupload.facebook.com/ig-api-upload/v25.0/{CONTAINER_ID}"}`. Parâmetros de Reels aceitos no resumível: `audio_name, caption, collaborators, cover_url, is_ai_generated, location_id, thumb_offset, user_tags` ("Other parameters are not supported": por isso **não** mandamos `share_to_feed`).
   2. `POST {uri}` com headers `Authorization: OAuth <token>`, `offset: 0`, `file_size: <bytes>` e o MP4 no corpo → `{"success": true, "message": "Upload successful."}`.

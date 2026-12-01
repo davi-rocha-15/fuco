@@ -28,26 +28,26 @@ function mockFetch(responder: (c: Call) => { status?: number; body: unknown }) {
   return { f, calls };
 }
 
-describe('cliente Meta (login unificado, v25.0)', () => {
-  const client = (f: typeof fetch) => createMetaIgClient({ token: TOKEN, igUserId: IG, version: 'v25.0', fetch: f });
+describe('cliente Meta (login unificado, v27.0)', () => {
+  const client = (f: typeof fetch) => createMetaIgClient({ token: TOKEN, igUserId: IG, version: 'v27.0', fetch: f });
 
   test('cria o contêiner REELS com upload_type=resumable, caption e is_ai_generated; token só no header', async () => {
-    const { f, calls } = mockFetch(() => ({ body: { id: 'C1', uri: 'https://rupload.facebook.com/ig-api-upload/v25.0/C1' } }));
+    const { f, calls } = mockFetch(() => ({ body: { id: 'C1', uri: 'https://rupload.facebook.com/ig-api-upload/v27.0/C1' } }));
     const r = await client(f).criarContainerReels({ caption: 'oi #publi', aiGenerated: true });
-    expect(r).toEqual({ id: 'C1', uri: 'https://rupload.facebook.com/ig-api-upload/v25.0/C1' });
+    expect(r).toEqual({ id: 'C1', uri: 'https://rupload.facebook.com/ig-api-upload/v27.0/C1' });
     const c = calls[0]!;
     expect(c.method).toBe('POST');
-    expect(c.url).toBe(`https://graph.facebook.com/v25.0/${IG}/media`);
+    expect(c.url).toBe(`https://graph.facebook.com/v27.0/${IG}/media`);
     expect(c.body).toEqual({ media_type: 'REELS', upload_type: 'resumable', caption: 'oi #publi', is_ai_generated: true });
     expect(c.headers.authorization).toBe(`Bearer ${TOKEN}`);
     expect(c.url).not.toContain(TOKEN);
   });
 
   test('P15b: contêiner STORIES com upload_type=resumable, sem caption; is_ai_generated só se pedido', async () => {
-    const { f, calls } = mockFetch(() => ({ body: { id: 'S1', uri: 'https://rupload.facebook.com/ig-api-upload/v25.0/S1' } }));
+    const { f, calls } = mockFetch(() => ({ body: { id: 'S1', uri: 'https://rupload.facebook.com/ig-api-upload/v27.0/S1' } }));
     const r = await client(f).criarContainerStory({ aiGenerated: false });
-    expect(r).toEqual({ id: 'S1', uri: 'https://rupload.facebook.com/ig-api-upload/v25.0/S1' });
-    expect(calls[0]!.url).toBe(`https://graph.facebook.com/v25.0/${IG}/media`);
+    expect(r).toEqual({ id: 'S1', uri: 'https://rupload.facebook.com/ig-api-upload/v27.0/S1' });
+    expect(calls[0]!.url).toBe(`https://graph.facebook.com/v27.0/${IG}/media`);
     expect(calls[0]!.body).toEqual({ media_type: 'STORIES', upload_type: 'resumable' });
     await client(f).criarContainerStory({ aiGenerated: true });
     expect(calls[1]!.body).toEqual({ media_type: 'STORIES', upload_type: 'resumable', is_ai_generated: true });
@@ -56,9 +56,9 @@ describe('cliente Meta (login unificado, v25.0)', () => {
   test('upload resumível: POST no uri do rupload com Authorization OAuth, offset 0, file_size e o binário', async () => {
     const { f, calls } = mockFetch(() => ({ body: { success: true, message: 'Upload successful.' } }));
     const bytes = new Uint8Array([1, 2, 3, 4, 5]);
-    await client(f).enviarVideo('https://rupload.facebook.com/ig-api-upload/v25.0/C1', bytes);
+    await client(f).enviarVideo('https://rupload.facebook.com/ig-api-upload/v27.0/C1', bytes);
     const c = calls[0]!;
-    expect(c.url).toBe('https://rupload.facebook.com/ig-api-upload/v25.0/C1');
+    expect(c.url).toBe('https://rupload.facebook.com/ig-api-upload/v27.0/C1');
     expect(c.method).toBe('POST');
     expect(c.headers.authorization).toBe(`OAuth ${TOKEN}`);
     expect(c.headers.offset).toBe('0');
@@ -74,7 +74,7 @@ describe('cliente Meta (login unificado, v25.0)', () => {
 
   test('upload sem success → erro', async () => {
     const { f } = mockFetch(() => ({ body: { success: false, debug_info: { retriable: false, type: 'X', message: 'bad' } } }));
-    await expect(client(f).enviarVideo('https://rupload.facebook.com/ig-api-upload/v25.0/C1', new Uint8Array([1]))).rejects.toBeInstanceOf(MetaError);
+    await expect(client(f).enviarVideo('https://rupload.facebook.com/ig-api-upload/v27.0/C1', new Uint8Array([1]))).rejects.toBeInstanceOf(MetaError);
   });
 
   test('status, publish, limite e permalink', async () => {
@@ -86,13 +86,13 @@ describe('cliente Meta (login unificado, v25.0)', () => {
     });
     const cl = client(f);
     expect(await cl.statusContainer('C1')).toEqual({ statusCode: 'FINISHED', status: 'Finished: Media has been uploaded' });
-    expect(calls[0]!.url).toBe('https://graph.facebook.com/v25.0/C1?fields=status_code%2Cstatus');
+    expect(calls[0]!.url).toBe('https://graph.facebook.com/v27.0/C1?fields=status_code%2Cstatus');
     expect(await cl.publicar('C1')).toEqual({ mediaId: 'M9' });
-    expect(calls[1]!.url).toBe(`https://graph.facebook.com/v25.0/${IG}/media_publish`);
+    expect(calls[1]!.url).toBe(`https://graph.facebook.com/v27.0/${IG}/media_publish`);
     expect(calls[1]!.body).toEqual({ creation_id: 'C1' });
     const since = new Date('2026-12-01T12:00:00.000Z');
     expect(await cl.limitePublicacao(since)).toEqual({ usado: 3, total: 50, duracaoSeg: 86400 });
-    expect(calls[2]!.url).toBe(`https://graph.facebook.com/v25.0/${IG}/content_publishing_limit?fields=quota_usage%2Cconfig&since=${since.getTime() / 1000}`);
+    expect(calls[2]!.url).toBe(`https://graph.facebook.com/v27.0/${IG}/content_publishing_limit?fields=quota_usage%2Cconfig&since=${since.getTime() / 1000}`);
     expect(await cl.permalink('M9')).toBe('https://www.instagram.com/reel/abc/');
     for (const c of calls) expect(c.url).not.toContain(TOKEN);
   });
@@ -183,13 +183,13 @@ function fakeMeta(): FakeMeta {
       m.log.push('criar');
       if (m.falha?.criar) throw m.falha.criar;
       m.criado = o;
-      return { id: 'C1', uri: 'https://rupload.facebook.com/ig-api-upload/v25.0/C1' };
+      return { id: 'C1', uri: 'https://rupload.facebook.com/ig-api-upload/v27.0/C1' };
     },
     async criarContainerStory(o) {
       m.log.push('criar_story');
       if (m.falha?.criar) throw m.falha.criar;
       m.story = o;
-      return { id: 'S1', uri: 'https://rupload.facebook.com/ig-api-upload/v25.0/S1' };
+      return { id: 'S1', uri: 'https://rupload.facebook.com/ig-api-upload/v27.0/S1' };
     },
     async enviarVideo(_uri, bytes) {
       m.log.push('enviar');
@@ -388,5 +388,15 @@ describe('publicador de stories', () => {
     await expect(svc.storiesPublisher.publish(storyPayload({ midia: { tipo: 'photo', caminho: 'render/p1/v2.mp4' } }))).rejects.toBeInstanceOf(EnvioRecusado);
     await expect(svc.storiesPublisher.publish(storyPayload({ midia: { tipo: 'video', caminho: '../fora.mp4' } }))).rejects.toBeInstanceOf(EnvioRecusado);
     await expect(svc.storiesPublisher.publish(storyPayload({ canal: 'instagram_reels' }))).rejects.toBeInstanceOf(EnvioRecusado);
+  });
+});
+
+describe('P20: versão da Graph API centralizada na config', () => {
+  test('config/instagram.json usa a v27.0 (a que a própria API devolve na paginação) e o cliente monta as URLs com ela', async () => {
+    const cfg = loadInstagramConfig();
+    expect(cfg.graphVersion).toBe('v27.0');
+    const { f, calls } = mockFetch(() => ({ body: { permalink: 'https://www.instagram.com/reel/x/' } }));
+    await createMetaIgClient({ token: TOKEN, igUserId: IG, version: cfg.graphVersion, fetch: f }).permalink('M1');
+    expect(calls[0]!.url.startsWith('https://graph.facebook.com/v27.0/M1?')).toBe(true);
   });
 });
