@@ -19,6 +19,7 @@ import { RuleError } from '../errors.js';
 import { getFlags, setFlag } from '../services/flags.js';
 import { CanalIndisponivel, EnvioRecusado } from '../channels/erros.js';
 import { brl, textoComConferido, textoWhatsapp } from '../channels/texto.js';
+import { textoReels } from '../channels/instagram.js';
 import { bahiaDay } from '../time.js';
 import { bahiaHHMM, bahiaInstante, capacidadeDiaria, diaDaAgenda, emSilencio, slotsDoDia, type AgendaConfig, type Channel } from './config.js';
 
@@ -297,6 +298,8 @@ export function createAgendaService(deps: AgendaDeps) {
     // P14: o texto sai agora, com a hora do recheck (a data não está no vídeo). WhatsApp: texto curto próprio.
     let texto: string;
     if (c === 'whatsapp') texto = textoWhatsapp({ produto: prod.title, porCents: precoCents, deCents, link: listing.affiliateUrl, conferidoEm: listing.priceCheckedAt });
+    // P15: o Reel também sai com texto próprio (sem link: "Link na bio"), #publi e "Feito com IA".
+    else if (c === 'instagram_reels') texto = textoReels({ produto: prod.title, porCents: precoCents, deCents, conferidoEm: listing.priceCheckedAt });
     else if (legenda) texto = textoComConferido(legenda.text, listing.priceCheckedAt);
     else return null;
     return {
@@ -421,7 +424,7 @@ export function createAgendaService(deps: AgendaDeps) {
    * P14: o post do WhatsApp de um produto aprovado, para o envio de teste (fora da agenda). Confere o preço antes se
    * a última conferência passou de `recheckMaxMin` (o texto diz "Conferido hoje às HH:MM").
    */
-  async function payloadDeTeste(productId: string): Promise<PublishPayload> {
+  async function payloadDeTeste(productId: string, canal: 'whatsapp' | 'instagram_reels' = 'whatsapp'): Promise<PublishPayload> {
     const [pkg] = await db.select().from(approvalPackages).where(and(eq(approvalPackages.productId, productId), eq(approvalPackages.status, 'approved'))).orderBy(desc(approvalPackages.version)).limit(1);
     if (!pkg) throw new RuleError(404, 'sem_pacote_aprovado');
     const listingDe = async () => (await db.select().from(listings).where(eq(listings.productId, productId)).orderBy(asc(listings.platform)).limit(1))[0];
@@ -432,8 +435,8 @@ export function createAgendaService(deps: AgendaDeps) {
       await deps.recheck(productId);
       listing = (await listingDe())!;
     }
-    const p = await montarPayload({ channel: 'whatsapp', network: 'whatsapp', id: null }, pkg, listing);
-    if (!p) throw new RuleError(409, 'sem_foto');
+    const p = await montarPayload({ channel: canal, network: canal === 'whatsapp' ? 'whatsapp' : 'instagram', id: null }, pkg, listing);
+    if (!p) throw new RuleError(409, canal === 'whatsapp' ? 'sem_foto' : 'sem_video');
     return p;
   }
 

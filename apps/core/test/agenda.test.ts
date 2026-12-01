@@ -343,8 +343,10 @@ describe('disparo: recheck de preço e publicador dry-run', () => {
     expect(f.rechecks).toEqual([p.productId]);
     const reels = await ctx.db.select().from(publications).where(eq(publications.channel, 'instagram_reels'));
     expect(reels[0]!.payload).toMatchObject({ midia: { tipo: 'video', caminho: `produtos/${p.productId}/video/v2.mp4` } });
-    // a legenda do Reels ganha a hora do recheck que acabou de acontecer (12:00)
-    expect((reels[0]!.payload as PublishPayload).texto).toMatch(/Link na bio\. #publi\nConferido hoje às 12:00\. Preço pode mudar\.$/);
+    // P15: a legenda do Reel sai na hora: nome curto, POR, conferido às 12:00 (o recheck), Link na bio, #publi, Feito com IA
+    const tr = (reels[0]!.payload as PublishPayload).texto;
+    expect(tr).toMatch(/\nPor R\$ 10,99\nConferido hoje às 12:00\. Preço pode mudar\.\nLink na bio\n#publi\nFeito com IA$/);
+    expect(tr).not.toMatch(/https?:\/\//);
   });
 
   test('preço mudou → não publica, marca changed (o pacote todo), pede novo criativo e avisa "preço mudou, reaprove" uma vez', async () => {

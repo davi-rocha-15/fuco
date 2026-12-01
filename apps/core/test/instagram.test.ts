@@ -310,8 +310,7 @@ describe('publicador de Reels', () => {
 
   test('travas: sem cliente, conta diferente, sem #publi, sem Feito com IA, foto em vez de vídeo, fora do disco', async () => {
     await expect(ig({ meta: null }).svc.publisher.publish(payload())).rejects.toBeInstanceOf(CanalIndisponivel);
-    const outra = fakeMeta();
-    outra.igUserId = '999';
+    const outra = { ...fakeMeta(), igUserId: '999' } as FakeMeta;
     await expect(ig({ meta: outra }).svc.publisher.publish(payload())).rejects.toBeInstanceOf(CanalIndisponivel);
     const recusa = async (p: PublishPayload, motivo: string) => {
       const { svc, meta } = ig();
