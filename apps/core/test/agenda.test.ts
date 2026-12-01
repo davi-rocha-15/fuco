@@ -7,6 +7,7 @@ import { loadAgendaConfig, type AgendaConfig, type Channel } from '../src/agenda
 import { createAgendaService, dryRunPublisher, type PublishPayload, type Publisher } from '../src/agenda/service.js';
 import { agentCandidates, approvalPackages, creativeRequests, listings, media, publications, renderJobs, scheduleItems } from '../src/db/schema.js';
 import { RuleError } from '../src/errors.js';
+import { setFlag } from '../src/services/flags.js';
 import { CanalIndisponivel, EnvioRecusado } from '../src/channels/erros.js';
 import { LINK, NOW, produtoPronto } from './support/package.js';
 import { newProduct, setupTestApp, type TestCtx } from './support/app.js';
@@ -24,6 +25,8 @@ const B = (day: string, hhmm: string) => new Date(`${day}T${hhmm}:00.000-03:00`)
 const hm = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Bahia', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
 
 async function ligar(...canais: Channel[]) {
+  // P15: o canal de Reels só liga pela API depois do 1º Reel aprovado no Telegram.
+  if (canais.includes('instagram_reels')) await setFlag(ctx.db, 'instagram_1o_reel', true);
   for (const c of canais) expect((await ctx.put(`/v1/flags/canal_${c}`, { enabled: true })).status).toBe(200);
 }
 
@@ -343,8 +346,10 @@ describe('disparo: recheck de preço e publicador dry-run', () => {
     expect(f.rechecks).toEqual([p.productId]);
     const reels = await ctx.db.select().from(publications).where(eq(publications.channel, 'instagram_reels'));
     expect(reels[0]!.payload).toMatchObject({ midia: { tipo: 'video', caminho: `produtos/${p.productId}/video/v2.mp4` } });
-    // a legenda do Reels ganha a hora do recheck que acabou de acontecer (12:00)
-    expect((reels[0]!.payload as PublishPayload).texto).toMatch(/Link na bio\. #publi\nConferido hoje às 12:00\. Preço pode mudar\.$/);
+    // P15: a legenda do Reel sai na hora: nome curto, POR, conferido às 12:00 (o recheck), Link na bio, #publi, Feito com IA
+    const tr = (reels[0]!.payload as PublishPayload).texto;
+    expect(tr).toMatch(/\nPor R\$ 10,99\nConferido hoje às 12:00\. Preço pode mudar\.\nLink na bio\n#publi\nFeito com IA$/);
+    expect(tr).not.toMatch(/https?:\/\//);
   });
 
   test('preço mudou → não publica, marca changed (o pacote todo), pede novo criativo e avisa "preço mudou, reaprove" uma vez', async () => {

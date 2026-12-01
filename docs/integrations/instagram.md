@@ -1,5 +1,29 @@
 # Instagram Platform API — Reels
 
+> **P15 (2026-12-01): caminho em uso = Instagram API com login unificado** (Facebook Login for Business, token de usuário do sistema, `graph.facebook.com` + `rupload.facebook.com`, Graph API **v25.0**). As seções abaixo da linha "Registro de 2026-11-26" são o levantamento antigo (login do Instagram) e ficam só como histórico.
+
+## P15 — conferido na doc oficial em 2026-12-01
+
+Fontes: `instagram-platform/content-publishing`, `content-publishing/resumable-uploads`, `instagram-graph-api/reference/ig-user/media`, `.../ig-user/content_publishing_limit`, `.../ig-container`, `.../ig-media`, `instagram-platform/overview`, `graph-api/guides/error-handling`, `graph-api/changelog` (todas em developers.facebook.com/docs).
+
+- **Login unificado:** permissões `instagram_basic` + `instagram_content_publish`; token "Business Integration System User Access Token"; exige portfólio empresarial. Recomendado pela Meta para integrações novas.
+- **Versão:** v25.0 (lançada 2026-02-18, disponível até 2028-07-29). A mais nova é v27.0 (2026-11-04); ficamos na v25.0 por pedido do Davi (`config/instagram.json`, `graphVersion`).
+- **Upload resumível (sem URL pública):** "available only for apps that have implemented Facebook Login for Business". A tabela de hosts da página de publicação lista `rupload.facebook.com` para login unificado e login do Facebook (não para o login do Instagram).
+  1. `POST https://graph.facebook.com/v25.0/{IG_USER_ID}/media` com `media_type=REELS`, `upload_type=resumable`, `caption`, `is_ai_generated` → `{"id", "uri": "https://rupload.facebook.com/ig-api-upload/v25.0/{CONTAINER_ID}"}`. Parâmetros de Reels aceitos no resumível: `audio_name, caption, collaborators, cover_url, is_ai_generated, location_id, thumb_offset, user_tags` ("Other parameters are not supported": por isso **não** mandamos `share_to_feed`).
+  2. `POST {uri}` com headers `Authorization: OAuth <token>`, `offset: 0`, `file_size: <bytes>` e o MP4 no corpo → `{"success": true, "message": "Upload successful."}`.
+  3. `GET /{CONTAINER_ID}?fields=status_code,status` → `IN_PROGRESS | FINISHED | ERROR | EXPIRED | PUBLISHED`. Recomendação da Meta: 1 consulta por minuto, por no máximo 5 minutos (`esperaIntervaloSeg: 60`, `esperaMaxTentativas: 5`).
+  4. `POST /{IG_USER_ID}/media_publish` com `creation_id` → `{"id": MEDIA_ID}`. Link: `GET /{MEDIA_ID}?fields=permalink`.
+- **Rótulo de IA:** `is_ai_generated` ("Set to `true` to self-disclose that the reel contains AI-generated content"). Mandamos sempre `true` (o vídeo tem narração TTS e roteiro de LLM); a legenda também leva "Feito com IA".
+- **Limite:** `GET /{IG_USER_ID}/content_publishing_limit?fields=quota_usage,config&since=<unix>` → `{"data":[{"quota_usage", "config": {"quota_total": 50, "quota_duration": 86400}}]}`. A página de publicação ainda diz 100/24 h; a referência diz 50. O Core usa o menor entre `quota_total` e o teto compartilhado "instagram" de `config/agenda.json` (50, Reels + Stories). A doc **não diz** se stories contam: tratamos como se contassem. Máximo de 400 contêineres em 24 h.
+- **Legenda:** até 2.200 caracteres, 30 hashtags, 20 @.
+- **Vídeo de Reels:** MP4/MOV com moov no início, H.264 ou HEVC, 4:2:0, AAC ≤ 48 kHz, 23–60 fps, largura ≤ 1920, 9:16 recomendado, 3 s a 15 min, ≤ 300 MB.
+- **Erros que pausam o canal:** token (`190`, `102`, HTTP 401), permissão (`3`, `10`, `200–299`, `24/2207006`), limite (`9/2207042`, `4`, `17`, `341`). O resto (ex.: `352/2207026` formato, `ERROR` no processamento, timeout) falha só o item.
+- **Token:** vai só no header (`Authorization: Bearer` na Graph, `Authorization: OAuth` no rupload), nunca na URL, e é apagado de qualquer mensagem de erro.
+
+---
+
+## Registro de 2026-11-26 (histórico: login do Instagram)
+
 **Verificado em:** 2026-11-26 · **Versão da Graph API nos exemplos:** v27.0 · **Status:** ✅ fluxo confirmado; ⚠️ especificações de vídeo e limite de legenda **não confirmados**
 
 ## Fontes

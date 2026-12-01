@@ -55,6 +55,8 @@ export const FLAG_KEYS = [
   'canal_whatsapp', 'canal_instagram_reels', 'canal_instagram_stories', 'canal_tiktok',
   /** P14: o WhatsApp envia ao grupo REAL (WHATSAPP_GRUPO_ID). Desligada = grupo de teste. Só liga pelo botão no Telegram. */
   'whatsapp_grupo_real',
+  /** P15: o 1º Reel foi aprovado no Telegram e publicado. Antes disso, canal_instagram_reels não liga. Só liga pelo botão. */
+  'instagram_1o_reel',
 ] as const;
 /** O que pode gastar reais (P05). `llm_paid` = LLM fora do plano gratuito. */
 export const SPEND_FEATURES = ['v1', 'v3', 'openseo', 'llm_paid'] as const;

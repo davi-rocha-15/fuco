@@ -1,0 +1,8 @@
+{
+  "fonte": "Task P15 (2026-12-01). Publicador de Reels pela Instagram API com login unificado (Facebook Login for Business, token de usuário do sistema): graph.facebook.com + upload resumível em rupload.facebook.com. Doc: docs/integrations/instagram.md. Editável sem código; o Core relê no boot.",
+  "graphVersion": "v25.0",
+  "esperaIntervaloSeg": 60,
+  "esperaMaxTentativas": 5,
+  "tetoDiarioCompartilhado": "instagram",
+  "aiGenerated": true
+}

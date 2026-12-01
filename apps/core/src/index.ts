@@ -24,6 +24,8 @@ import { runSync } from './vitrine/sync.js';
 import { createApprovalBot } from './approval/bot.js';
 import { createTelegramClient } from './approval/telegram.js';
 import { createEvolutionClient } from './channels/evolution.js';
+import { createMetaIgClient } from './channels/meta-ig.js';
+import { loadInstagramConfig } from './channels/instagram.js';
 import { loadWhatsappConfig } from './channels/whatsapp.js';
 import { startWhatsappWatchdog } from './channels/watchdog.js';
 import { getFlags } from './services/flags.js';
@@ -47,8 +49,17 @@ const whatsappCfg = loadWhatsappConfig(config.WHATSAPP_PATH);
 const evolution = config.EVOLUTION_API_KEY
   ? createEvolutionClient({ baseUrl: config.EVOLUTION_URL, apiKey: config.EVOLUTION_API_KEY, instance: config.EVOLUTION_INSTANCE })
   : undefined;
+// Instagram Reels (P15): login unificado (graph.facebook.com + rupload). Sem token ou conta, o canal fica em dry-run.
+const instagramCfg = loadInstagramConfig(config.INSTAGRAM_PATH);
+const metaIg =
+  config.META_IG_TOKEN && config.META_IG_USER_ID
+    ? createMetaIgClient({ token: config.META_IG_TOKEN, igUserId: config.META_IG_USER_ID, version: instagramCfg.graphVersion })
+    : undefined;
+let notifyVideoTelegram: ((path: string, caption: string) => Promise<void>) | undefined;
 const app = buildServer({
   evolution,
+  ...(metaIg ? { instagram: { meta: metaIg, igUserId: metaIg.igUserId, cfg: instagramCfg } } : {}),
+  notifyVideo: () => notifyVideoTelegram,
   whatsappGrupos: { teste: config.WHATSAPP_GRUPO_TESTE_ID, real: config.WHATSAPP_GRUPO_ID },
   whatsappCfg,
   llmProviders: {
@@ -128,6 +139,7 @@ if (config.TELEGRAM_BOT_TOKEN && config.TELEGRAM_ADMIN_ID.length > 0) {
     extraCallback: (data) => app.canaisCallback(data),
   });
   notifyTelegram = (text, buttons) => bot.notify(text, buttons);
+  notifyVideoTelegram = (path, caption) => bot.notifyVideo(path, caption);
   app.addHook('onReady', async () => {
     approvalBot = bot.start();
   });
@@ -155,6 +167,7 @@ const vigia = evolution
     })
   : undefined;
 if (!evolution) app.log.warn('EVOLUTION_API_KEY vazia: canal do WhatsApp em dry-run');
+app.log.info({ instagramReels: metaIg ? 'real' : 'dry-run', graph: instagramCfg.graphVersion }, 'canal de Reels');
 
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   process.on(sig, () => {
