@@ -197,3 +197,30 @@ describe('cliente da Evolution', () => {
     await expect(evo.connectionState()).rejects.toMatchObject({ status: 500, message: expect.stringContaining('Connection Closed') });
   });
 });
+
+describe('vigia da conexão', () => {
+  test('canal ligado e desconectado → pausa; ligado e open → nada; desligado → nem consulta', async () => {
+    const { startWhatsappWatchdog } = await import('../src/channels/watchdog.js');
+    const pausas: string[] = [];
+    let ligado = true;
+    let estado: string | Error = 'close';
+    let consultas = 0;
+    const w = startWhatsappWatchdog({
+      everyMs: 3_600_000,
+      ligado: async () => ligado,
+      conexao: async () => { consultas++; if (estado instanceof Error) throw estado; return estado; },
+      pausar: async (m) => { pausas.push(m); return true; },
+      warn: () => {},
+    });
+    await w.runOnce();
+    estado = 'open';
+    await w.runOnce();
+    estado = new Error('ECONNREFUSED');
+    await w.runOnce();
+    ligado = false;
+    await w.runOnce();
+    w.stop();
+    expect(pausas).toEqual(['desconectado:close', 'evolution_fora: ECONNREFUSED']);
+    expect(consultas).toBe(3);
+  });
+});

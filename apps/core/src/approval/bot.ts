@@ -41,6 +41,8 @@ export interface BotDeps {
   maxSendAttempts?: number;
   /** Espera entre tentativas de envio, em ms (cresce com a tentativa). */
   sendBackoffMs?: (attempt: number) => number;
+  /** Outros botões (P14: canais). Devolve o texto da resposta, ou null se o dado não é dele. */
+  extraCallback?: ((data: string) => Promise<string | null>) | undefined;
 }
 
 export interface ApprovalBot {
@@ -172,6 +174,19 @@ export function createApprovalBot(deps: BotDeps): ApprovalBot {
   async function onCallback(q: TgCallbackQuery): Promise<void> {
     const auto = CALLBACK_AUTO.exec(q.data ?? '');
     if (auto) return onAutoCallback(q, auto[1]!);
+    if (deps.extraCallback && q.data) {
+      const txt = await deps.extraCallback(q.data);
+      if (txt !== null) {
+        log('info', { data: q.data, txt }, 'telegram.extra_callback');
+        await tg.answerCallbackQuery(q.id, txt).catch((e) => log('warn', { err: String(e) }, 'approval.answer_failed'));
+        const chat = q.message?.chat.id;
+        const msgId = q.message?.message_id;
+        if (chat !== undefined && msgId !== undefined) {
+          await tg.editMessageText(chat, msgId, `${q.message?.text ?? ''}\n\n→ ${txt}`.slice(0, 4000)).catch((e) => log('warn', { err: String(e) }, 'approval.edit_failed'));
+        }
+        return;
+      }
+    }
     const m = CALLBACK.exec(q.data ?? '');
     if (!m) {
       await tg.answerCallbackQuery(q.id, 'Botão inválido');

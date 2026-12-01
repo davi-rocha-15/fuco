@@ -45,7 +45,7 @@ function fakeTg(over: Partial<Record<keyof TelegramClient, (...a: any[]) => any>
   return tg as unknown as Fake;
 }
 
-function bot(tg: Fake, extra: { maxSendAttempts?: number } = {}) {
+function bot(tg: Fake, extra: { maxSendAttempts?: number; extraCallback?: (data: string) => Promise<string | null> } = {}) {
   const logs: { level: string; msg: string; obj: any }[] = [];
   const b = createApprovalBot({
     db: ctx.db,
@@ -278,6 +278,19 @@ describe('botões', () => {
     const { b } = bot(tg);
     await b.handleUpdate({ update_id: 2, callback_query: { id: 'x', from: { id: DAVI }, data: 'ap:nao-e-id:a', message: { message_id: 1, chat: { id: DAVI } } } });
     expect(tg.answerCallbackQuery).toHaveBeenCalledWith('x', 'Botão inválido');
+  });
+
+  test('P14: botões dos canais vão para o extraCallback; a mensagem perde os botões e mostra a resposta; de fora é ignorado', async () => {
+    const tg = fakeTg();
+    const vistos: string[] = [];
+    const { b } = bot(tg, { extraCallback: async (d) => (d.startsWith('wa:') ? (vistos.push(d), 'Pronto ✅') : null) });
+    await b.handleUpdate({ update_id: 3, callback_query: { id: 'w', from: { id: DAVI }, data: 'wa:real:sim', message: { message_id: 9, chat: { id: DAVI }, text: 'Teste ok?' } } });
+    expect(vistos).toEqual(['wa:real:sim']);
+    expect(tg.answerCallbackQuery).toHaveBeenCalledWith('w', 'Pronto ✅');
+    expect(tg.editMessageText).toHaveBeenCalledWith(DAVI, 9, 'Teste ok?\n\n→ Pronto ✅');
+    // outra pessoa apertando o botão: ignorado
+    await b.handleUpdate({ update_id: 4, callback_query: { id: 'z', from: { id: 999 }, data: 'wa:real:sim', message: { message_id: 9, chat: { id: 999 } } } });
+    expect(vistos).toHaveLength(1);
   });
 });
 

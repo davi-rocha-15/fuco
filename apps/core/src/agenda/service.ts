@@ -29,7 +29,8 @@ type PackageRow = typeof approvalPackages.$inferSelect;
 export interface PublishPayload {
   canal: Channel;
   rede: string;
-  scheduleItemId: string;
+  /** null = envio de teste, fora da agenda (P14). */
+  scheduleItemId: string | null;
   productId: string;
   vitrine: number;
   produto: string;
@@ -270,8 +271,8 @@ export function createAgendaService(deps: AgendaDeps) {
     await db.update(scheduleItems).set({ status, reason: o.reason ?? null, error: o.error ?? null, updatedAt: deps.now() }).where(eq(scheduleItems.id, id));
   }
 
-  async function montarPayload(item: ItemRow, pkg: PackageRow, listing: typeof listings.$inferSelect): Promise<PublishPayload | null> {
-    const c = item.channel!;
+  async function montarPayload(item: { channel: Channel; network: ItemRow['network']; id: string | null }, pkg: PackageRow, listing: typeof listings.$inferSelect): Promise<PublishPayload | null> {
+    const c = item.channel;
     const [prod] = await db.select().from(products).where(eq(products.id, pkg.productId));
     const redesLegenda = c === 'whatsapp' ? ['whatsapp'] : c === 'tiktok' ? ['tiktok', 'instagram'] : ['instagram'];
     const caps = await db.select().from(captions).where(and(eq(captions.productId, pkg.productId), inArray(captions.network, redesLegenda as ('whatsapp' | 'tiktok' | 'instagram')[]))).orderBy(desc(captions.createdAt));
@@ -353,7 +354,7 @@ export function createAgendaService(deps: AgendaDeps) {
       await precoMudou(pkg, snap?.priceCents ?? null, listing.priceCents);
       return 'changed';
     }
-    const payload = await montarPayload(item, pkg, listing);
+    const payload = await montarPayload({ channel: c, network: item.network, id: item.id }, pkg, listing);
     if (!payload) {
       await encerrar(item.id, 'skipped', { reason: 'sem_midia_ou_legenda' });
       return 'skipped';
@@ -414,6 +415,26 @@ export function createAgendaService(deps: AgendaDeps) {
       .returning({ id: scheduleItems.id });
     deps.log({ type: 'agenda.canal_retomado', canal: c, itens: n.length });
     return n.length;
+  }
+
+  /**
+   * P14: o post do WhatsApp de um produto aprovado, para o envio de teste (fora da agenda). Confere o preço antes se
+   * a última conferência passou de `recheckMaxMin` (o texto diz "Conferido hoje às HH:MM").
+   */
+  async function payloadDeTeste(productId: string): Promise<PublishPayload> {
+    const [pkg] = await db.select().from(approvalPackages).where(and(eq(approvalPackages.productId, productId), eq(approvalPackages.status, 'approved'))).orderBy(desc(approvalPackages.version)).limit(1);
+    if (!pkg) throw new RuleError(404, 'sem_pacote_aprovado');
+    const listingDe = async () => (await db.select().from(listings).where(eq(listings.productId, productId)).orderBy(asc(listings.platform)).limit(1))[0];
+    let listing = await listingDe();
+    if (!listing) throw new RuleError(404, 'sem_listing');
+    const now = deps.now();
+    if (listing.priceCheckedAt === null || now.getTime() - listing.priceCheckedAt.getTime() > cfg.recheckMaxMin * 60_000) {
+      await deps.recheck(productId);
+      listing = (await listingDe())!;
+    }
+    const p = await montarPayload({ channel: 'whatsapp', network: 'whatsapp', id: null }, pkg, listing);
+    if (!p) throw new RuleError(409, 'sem_foto');
+    return p;
   }
 
   /** Preço mudou: o pacote todo sai da agenda (`changed`), pede novo criativo com o preço novo e avisa uma vez. */
@@ -509,7 +530,7 @@ export function createAgendaService(deps: AgendaDeps) {
     return ligados.length === 0 ? null : capacidadeDiaria(cfg, ligados);
   }
 
-  return { planejar, preencher, capacidadeLigada, pausarCanal, retomarCanal, cancelarPacote, despachar, agendaDoDia, textoAgenda, hoje };
+  return { planejar, preencher, capacidadeLigada, pausarCanal, retomarCanal, payloadDeTeste, cancelarPacote, despachar, agendaDoDia, textoAgenda, hoje };
 }
 
 export type AgendaService = ReturnType<typeof createAgendaService>;
