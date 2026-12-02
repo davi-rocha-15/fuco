@@ -1,0 +1,8 @@
+{
+  "fonte": "P21. Job semanal (systemd timer do usuário davi, domingo 06:00 de Brasília) que roda a skill last30days via `claude -p --bare` com ANTHROPIC_API_KEY (cobrança da API, não a assinatura Pro) e grava docs/tendencias/AAAA-SS.md. Nichos = abas de config/categorias.json menos abasProibidas de config/agentes.json.",
+  "fontes": ["hackernews", "polymarket"],
+  "fontesNota": "Só fontes grátis, sem chave e com uso automatizado permitido. Fora: reddit (termos não conferidos; o User Agreement proíbe coleta sem autorização), youtube (robots.txt bloqueia /results e /youtubei/, que o yt-dlp usa na busca), tiktok/instagram (ScrapeCreators: chave, 10.000 chamadas grátis e depois pago), x, brave, perplexity, openrouter, parallel (pagos). A busca na web do próprio Claude (WebSearch) complementa e é cobrada na mesma chave da API.",
+  "modelo": "sonnet",
+  "orcamentoUsd": 3,
+  "timeoutMin": 60
+}
