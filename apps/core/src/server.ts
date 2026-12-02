@@ -39,6 +39,8 @@ import { createInstagramPublisher, loadInstagramConfig, type InstagramConfig, ty
 import { registerAgendaRoutes } from './routes/agenda.js';
 import { CHANNELS } from './db/schema.js';
 import { registerMetricasRoutes } from './routes/metricas.js';
+import { registerTendenciasRoutes } from './routes/tendencias.js';
+import { createAlert } from './alerts.js';
 import { linhaMetricas } from './metrics/report.js';
 
 declare module 'fastify' {
@@ -107,6 +109,8 @@ export interface ServerDeps {
   alcanceHoje?: (() => Promise<number | null>) | undefined;
   /** P20: link de afiliado com o subId da publicação (WhatsApp). Sem ele, sai o link do listing. */
   linkDaPublicacao?: ((sourceUrl: string, publicationId: string) => Promise<string>) | undefined;
+  /** P21: pasta dos docs/tendencias/AAAA-SS.md (montada só leitura no container). */
+  tendenciasDir?: string | undefined;
   /** Vídeo para o chat do Davi (prévia do 1º Reel). */
   notifyVideo?: (() => ((path: string, caption: string) => Promise<void>) | undefined) | undefined;
 }
@@ -233,6 +237,11 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     app.decorate('agenda', agenda);
     registerAgendaRoutes(app, agenda);
     registerMetricasRoutes(app, db, now);
+    registerTendenciasRoutes(app, {
+      dir: deps.tendenciasDir,
+      now,
+      alert: createAlert(db, async (t) => void (await notifyTg(t)), (o) => app.log.warn({ alerta: o }, String(o.type))),
+    });
     const canais = {
       db,
       agenda,

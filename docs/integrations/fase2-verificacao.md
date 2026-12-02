@@ -79,7 +79,10 @@ Fonte: `SKILL.md` do plugin instalado (licença MIT).
 - **Com chave (opcional):** `SCRAPECREATORS_API_KEY` para TikTok e Instagram (**10.000 chamadas grátis, depois pago por uso**). X precisa de `X_BEARER_TOKEN`/`XAI_API_KEY` ou de cookie do navegador. Brave, Perplexity, OpenRouter e Parallel são opcionais e pagos.
 - **Primeira execução:** tem um assistente de configuração que pede consentimento (cookies do navegador, cadastro na ScrapeCreators). Roda **uma vez, de forma interativa**, com respostas "não" para cookies. Depois disso, o `SETUP_COMPLETE=true` fica em `~/.config/last30days/.env`.
 - **Não cobre Shopee nem ML.**
-- **A confirmar:** os termos de uso de Reddit, YouTube (yt-dlp) e ScrapeCreators para coleta automatizada semanal; e se o plano do Claude do Davi permite uma sessão headless agendada (`claude -p`) no servidor.
+- **Conferido na P21 (2026-12-02):**
+  - **Sessão agendada:** o plano do Davi é o Pro, e os termos de consumidor (seção 3, item 7) só liberam acesso automatizado "via an Anthropic API Key or where we otherwise explicitly permit it". A doc do Claude Code não permite isso de forma explícita para a assinatura. Decisão do Davi: chave da API, com `claude -p --bare`, que nunca usa o login da assinatura.
+  - **Fontes:** só HN e Polymarket (grátis, sem chave), mais a busca na web do Claude, cobrada na mesma chave.
+  - **Fora:** YouTube (o `robots.txt` bloqueia `/results` e `/youtubei/`), Reddit (os termos não abriram para leitura automática, então fica fora até ser conferido) e ScrapeCreators (exige chave). Detalhes em `docs/tendencias/README.md`.
 
 ## 8. lemo-opuscar (P27)
 

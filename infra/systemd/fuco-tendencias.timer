@@ -1,0 +1,11 @@
+# Domingo 06:00 de Brasília. Persistent: se o servidor estava desligado, roda ao ligar.
+[Unit]
+Description=Fuçô: tendências semanais, domingo 06:00 (America/Sao_Paulo)
+
+[Timer]
+OnCalendar=Sun *-*-* 06:00:00 America/Sao_Paulo
+Persistent=true
+Unit=fuco-tendencias.service
+
+[Install]
+WantedBy=timers.target

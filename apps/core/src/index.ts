@@ -75,6 +75,7 @@ const insights = metaIg
     }
   : undefined;
 const app = buildServer({
+  tendenciasDir: config.TENDENCIAS_DIR,
   ...(insights
     ? { alcanceHoje: async () => (await insights.conta(['reach'], inicioDiaBahia(bahiaDay(new Date())), new Date())).values.reach ?? null }
     : {}),
