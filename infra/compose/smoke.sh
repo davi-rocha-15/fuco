@@ -5,6 +5,7 @@
 #    pode usar o IP da LAN (LAN_IP), nunca 0.0.0.0/::. `network_mode: host` é proibido.
 # 2b. core, tts e render-worker montam MEDIA_ROOT (do .env) em /midia.
 # 3. Sobe `postgres` e `core`, espera o healthcheck e faz `curl /health`.
+# 3b. Dentro do core, abre cada config/*.json do repo (falha se faltar ou não abrir).
 # 4. Confere de novo as portas nos containers que estão rodando.
 # Sai com código != 0 na primeira falha. No fim imprime `ok`.
 #
@@ -52,6 +53,21 @@ body="$(curl -fsS -m 5 "http://127.0.0.1:${CORE_PORT}/health")" || fail "curl ht
 echo "   /health -> $body"
 echo "$body" | python3 -I -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("status")=="ok" else 1)' \
   || fail "/health não respondeu {status:\"ok\"}"
+
+echo "== 3b. config/*.json dentro do container core"
+cfgs="$(cd "$ROOT/config" && ls -1 *.json)"
+[ -n "$cfgs" ] || fail "nenhum config/*.json no repo"
+echo "$cfgs" | dc exec -T core node -e '
+  const fs = require("fs");
+  const nomes = fs.readFileSync(0, "utf8").split("\n").filter(Boolean);
+  let erros = 0;
+  for (const n of nomes) {
+    try { JSON.parse(fs.readFileSync("/app/config/" + n, "utf8")); }
+    catch (e) { console.error("   " + n + ": " + e.message); erros++; }
+  }
+  console.log("   " + (nomes.length - erros) + "/" + nomes.length + " config/*.json abertos");
+  process.exit(erros ? 1 : 0);
+' || fail "config/*.json faltando ou inválido no container core"
 
 echo "== 4. portas publicadas (containers rodando)"
 dc ps --format json | LAN_IP="$LAN_IP" python3 -I "$DIR/check-ports.py" ps \
