@@ -4,9 +4,10 @@ import type { AgendaService } from '../agenda/service.js';
 import { CanalIndisponivel, EnvioRecusado } from '../channels/erros.js';
 import type { WhatsappService } from '../channels/whatsapp.js';
 import type { InstagramService } from '../channels/instagram.js';
+import type { YoutubeService } from '../channels/youtube.js';
 import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
-import { CHANNELS, media, renderJobs } from '../db/schema.js';
+import { CHANNELS, media, publications, renderJobs } from '../db/schema.js';
 import type { Db } from '../db/client.js';
 import { RuleError } from '../errors.js';
 import { getFlags, setFlag } from '../services/flags.js';
@@ -23,6 +24,9 @@ export interface CanaisDeps {
   notify: Notify;
   /** P15: publicador de Reels e a prévia em vídeo no Telegram. */
   instagram: InstagramService;
+  /** P24: publicador de Shorts. */
+  youtube: YoutubeService;
+  now: () => Date;
   notifyVideo: (path: string, caption: string) => Promise<void>;
   mediaRoot: string;
   log: (o: Record<string, unknown>) => void;
@@ -149,13 +153,86 @@ export function createStoryPrimeiro(d: CanaisDeps) {
 export type StoryPrimeiro = ReturnType<typeof createStoryPrimeiro>;
 
 /**
+ * P24: o 1º Short. A prévia (vídeo + título + descrição) vai ao Telegram com "Publicar o 1º Short?". Só o botão
+ * publica (com o preço conferido de novo se passou de 60 min), e só depois dele as flags `youtube_1o_short` e
+ * `canal_youtube_shorts` ligam. O upload roda em segundo plano e o resultado chega por aviso no Telegram.
+ */
+export function createYoutubePrimeiro(d: CanaisDeps) {
+  let rodando: Promise<void> | null = null;
+
+  async function previa(productId: string) {
+    if (!d.youtube.configurado()) throw new RuleError(503, 'youtube_nao_configurado');
+    if ((await getFlags(d.db)).youtube_1o_short) throw new RuleError(409, 'primeiro_short_ja_publicado');
+    const p = await d.agenda.payloadDeTeste(productId, 'youtube_shorts');
+    await d.notifyVideo(join(d.mediaRoot, p.midia.caminho), `Prévia do 1º Short (#${p.vitrine}): é o mesmo vídeo do Reel.`);
+    await d.notify(`▶️ Prévia do 1º Short (#${p.vitrine}) acima.\n\nTítulo: ${p.titulo ?? ''}\n\nDescrição:\n${p.texto}\n\nSobe público, com o aviso oficial de conteúdo sintético (IA) ligado. Na hora de publicar eu confiro o preço de novo.\nPublicar o 1º Short?`, [
+      [{ text: '✅ Publicar o 1º Short', data: `yt:1:${productId}` }, { text: '❌ Ainda não', data: 'yt:1:nao' }],
+    ]);
+    return { titulo: p.titulo, descricao: p.texto, video: p.midia.caminho };
+  }
+
+  async function publicar(productId: string): Promise<void> {
+    try {
+      const p = await d.agenda.payloadDeTeste(productId, 'youtube_shorts'); // confere o preço de novo se passou de 60 min
+      const r = await d.youtube.enviar(p);
+      await setFlag(d.db, 'youtube_1o_short', true);
+      await setFlag(d.db, 'canal_youtube_shorts', true);
+      d.log({ type: 'youtube.primeiro_short', videoId: r.videoId, channelId: r.channelId, productId });
+      const canal = d.youtube.status().canal ? '' : `\nCanal do vídeo: ${r.channelId ?? '?'}. Se for o da Fuçô, ponha YOUTUBE_CHANNEL_ID=${r.channelId ?? ''} no .env (trava os próximos nesse canal).`;
+      await d.notify(`✅ 1º Short publicado: ${r.url}\nCanal de Shorts ligado: os próximos saem pela agenda.${canal}`);
+    } catch (e) {
+      const msg = e instanceof RuleError ? e.reason : e instanceof Error ? e.message : String(e);
+      d.log({ type: 'youtube.primeiro_short_falhou', productId, err: msg });
+      await d.notify(`❌ O 1º Short não saiu: ${msg.slice(0, 300)}\nO canal de Shorts continua desligado.`);
+    }
+  }
+
+  /** Botões `yt:1:<productId>` e `yt:1:nao`. */
+  async function callback(data: string): Promise<string | null> {
+    if (data === 'yt:1:nao') return 'Ok: o 1º Short não sai agora';
+    const m = /^yt:1:([0-9a-f-]{36})$/.exec(data);
+    if (!m) return null;
+    if ((await getFlags(d.db)).youtube_1o_short) return 'O 1º Short já foi publicado';
+    if (rodando) return 'O 1º Short já está sendo publicado';
+    rodando = publicar(m[1]!).finally(() => {
+      rodando = null;
+    });
+    return 'Publicando o 1º Short… aviso aqui quando sair';
+  }
+
+  return { previa, callback, aguardar: async () => void (await rodando) };
+}
+
+export type YoutubePrimeiro = ReturnType<typeof createYoutubePrimeiro>;
+
+/** P24: botões do TikTok assistido: `tk:ok:<publicationId>` (Postei) e `tk:pula:<publicationId>` (Pular). */
+async function tiktokManualCallback(d: CanaisDeps, data: string): Promise<string | null> {
+  const m = /^tk:(ok|pula):([0-9a-f-]{36})$/.exec(data);
+  if (!m) return null;
+  const status = m[1] === 'ok' ? ('postado' as const) : ('pulado' as const);
+  const r = await d.db
+    .update(publications)
+    .set({ manualStatus: status, manualAt: d.now() })
+    .where(and(eq(publications.id, m[2]!), eq(publications.channel, 'tiktok_manual'), eq(publications.manualStatus, 'enviado')))
+    .returning({ id: publications.id });
+  if (r.length === 0) {
+    const [p] = await d.db.select({ s: publications.manualStatus }).from(publications).where(eq(publications.id, m[2]!));
+    return p ? `Já marcado: ${p.s}` : 'Publicação não encontrada';
+  }
+  d.log({ type: 'tiktok_manual.marcado', publicationId: m[2], status });
+  return status === 'postado' ? 'Postado ✅ anotado' : 'Pulado ⏭️ anotado';
+}
+
+/**
  * Botões do Telegram dos canais (P14). Devolve o texto da resposta, ou null se o dado não é daqui.
  * - `canal:<canal>:retomar` → retoma o canal pausado
  * - `wa:real:sim` / `wa:real:nao` → aprova (ou não) apontar o WhatsApp para o grupo real, depois do teste
  */
-export function canaisCallback(d: CanaisDeps, primeiro?: InstagramPrimeiro, story?: StoryPrimeiro): (data: string) => Promise<string | null> {
+export function canaisCallback(d: CanaisDeps, primeiro?: InstagramPrimeiro, story?: StoryPrimeiro, youtube?: YoutubePrimeiro): (data: string) => Promise<string | null> {
   return async (data) => {
     if (primeiro && data.startsWith('ig:1:')) return primeiro.callback(data);
+    if (youtube && data.startsWith('yt:1:')) return youtube.callback(data);
+    if (data.startsWith('tk:')) return tiktokManualCallback(d, data);
     if (story && data.startsWith('igs:1:')) return story.callback(data);
     const m = /^canal:([a-z_]+):retomar$/.exec(data);
     if (m) {
@@ -167,6 +244,7 @@ export function canaisCallback(d: CanaisDeps, primeiro?: InstagramPrimeiro, stor
       }
       if (c === 'instagram_reels' && !(await getFlags(d.db)).instagram_1o_reel) return 'Falta aprovar o 1º Reel no Telegram: nada mudou';
       if (c === 'instagram_stories' && !(await getFlags(d.db)).instagram_1o_story) return 'Falta aprovar o 1º story no Telegram: nada mudou';
+      if (c === 'youtube_shorts' && !(await getFlags(d.db)).youtube_1o_short) return 'Falta aprovar o 1º Short no Telegram: nada mudou';
       const n = await d.agenda.retomarCanal(c);
       return `Retomado ▶️ ${n} item(ns) voltaram para a agenda`;
     }
@@ -191,9 +269,19 @@ const testeBody = z.object({ productId: z.uuid() });
  * - POST /v1/channels/instagram_reels/previa → manda a prévia do 1º Reel ao Telegram e pergunta (só admin, P15)
  * - GET  /v1/channels/instagram_stories  → configurado, teto, último limite e se o 1º story já saiu (P15b)
  * - POST /v1/channels/instagram_stories/previa → renderiza o 1º story; pronto, vai ao Telegram com a pergunta (P15b)
+ * - GET  /v1/channels/youtube_shorts     → configurado, canal, cota e se o 1º Short já saiu (P24)
+ * - POST /v1/channels/youtube_shorts/previa → manda a prévia do 1º Short ao Telegram e pergunta (só admin, P24)
  * - POST /v1/channels/:canal/retomar     → retoma um canal pausado (só admin)
  */
-export function registerCanaisRoutes(app: FastifyInstance, d: CanaisDeps, primeiro: InstagramPrimeiro, story: StoryPrimeiro): void {
+export function registerCanaisRoutes(app: FastifyInstance, d: CanaisDeps, primeiro: InstagramPrimeiro, story: StoryPrimeiro, youtube: YoutubePrimeiro): void {
+  app.get('/v1/channels/youtube_shorts', async () => ({ ...d.youtube.status(), primeiroShort: (await getFlags(d.db)).youtube_1o_short }));
+
+  app.post('/v1/channels/youtube_shorts/previa', async (req) => {
+    if (req.principal.role !== 'admin') throw new RuleError(403, 'admin_only');
+    const { productId } = testeBody.parse(req.body);
+    return { ok: true, ...(await youtube.previa(productId)) };
+  });
+
   app.get('/v1/channels/instagram_stories', async () => ({ ...d.instagram.status(), primeiroStory: (await getFlags(d.db)).instagram_1o_story }));
 
   app.post('/v1/channels/instagram_stories/previa', async (req, reply) => {
@@ -235,6 +323,7 @@ export function registerCanaisRoutes(app: FastifyInstance, d: CanaisDeps, primei
     if (!(CHANNELS as readonly string[]).includes(canal)) throw new RuleError(404, 'canal_not_found');
     if (canal === 'instagram_reels' && !(await getFlags(d.db)).instagram_1o_reel) throw new RuleError(403, 'primeiro_reel_pelo_telegram');
     if (canal === 'instagram_stories' && !(await getFlags(d.db)).instagram_1o_story) throw new RuleError(403, 'primeiro_story_pelo_telegram');
+    if (canal === 'youtube_shorts' && !(await getFlags(d.db)).youtube_1o_short) throw new RuleError(403, 'primeiro_short_pelo_telegram');
     return { retomados: await d.agenda.retomarCanal(canal as Channel) };
   });
 }
