@@ -32,7 +32,7 @@ function agenda(o: { cfg?: AgendaConfig; recheck?: (pid: string, f: Fake) => Pro
     cfg: o.cfg ?? CFG,
     now: () => f.clock,
     recheck: async (pid) => { f.rechecks.push(pid); await recheck(pid, f); },
-    publishers: { whatsapp: dryRunPublisher(), instagram_reels: dryRunPublisher(), instagram_stories: real, tiktok: dryRunPublisher() },
+    publishers: { whatsapp: dryRunPublisher(), instagram_reels: dryRunPublisher(), instagram_stories: real, tiktok: dryRunPublisher(), youtube_shorts: dryRunPublisher(), tiktok_manual: dryRunPublisher() },
     enqueueStory: async (productId, itemId) => {
       const [l] = await ctx.db.select().from(listings).where(eq(listings.productId, productId));
       f.enfileirados.push({ productId, itemId, checkedAt: l!.priceCheckedAt });

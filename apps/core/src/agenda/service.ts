@@ -118,7 +118,7 @@ const isUnique = (e: unknown): boolean => {
   return err?.code === '23505' || err?.cause?.code === '23505';
 };
 export { brl };
-const CANAL_NOME: Record<Channel, string> = { whatsapp: 'WhatsApp', instagram_reels: 'Reels', instagram_stories: 'Stories', tiktok: 'TikTok' };
+const CANAL_NOME: Record<Channel, string> = { whatsapp: 'WhatsApp', instagram_reels: 'Reels', instagram_stories: 'Stories', tiktok: 'TikTok', youtube_shorts: 'Shorts', tiktok_manual: 'TikTok (manual)' };
 
 export function createAgendaService(deps: AgendaDeps) {
   const { db, cfg } = deps;

@@ -23,7 +23,9 @@ import {
 export const PLATFORMS = ['shopee', 'ml', 'tiktok'] as const;
 export const NETWORKS = ['instagram', 'youtube', 'tiktok', 'whatsapp'] as const;
 /** Canais da agenda (P13): cada um com horários, teto e silêncio em config/agenda.json, ligado pela flag canal_<nome>. */
-export const CHANNELS = ['whatsapp', 'instagram_reels', 'instagram_stories', 'tiktok'] as const;
+/** P24: estado de um post manual (TikTok assistido). */
+export const MANUAL_STATUSES = ['enviado', 'postado', 'pulado'] as const;
+export const CHANNELS = ['whatsapp', 'instagram_reels', 'instagram_stories', 'tiktok', 'youtube_shorts', 'tiktok_manual'] as const;
 /** Origem do link de afiliado: gerado pela esteira (API/automação) ou colado à mão (Painel, fallback). */
 export const LINK_SOURCES = ['generated', 'manual'] as const;
 export const PRODUCT_STATUSES = ['researched', 'linked', 'extracted', 'creatives', 'approval', 'scheduled', 'published', 'archived'] as const;
@@ -61,6 +63,10 @@ export const FLAG_KEYS = [
   'instagram_1o_reel',
   /** P15b: o 1º story foi aprovado no Telegram (prévia em vídeo) e publicado. Antes disso, canal_instagram_stories não liga. */
   'instagram_1o_story',
+  /** P24: canais YouTube Shorts (API) e TikTok assistido (o bot manda o vídeo e a legenda ao Telegram; eu posto). */
+  'canal_youtube_shorts', 'canal_tiktok_manual',
+  /** P24: o 1º Short foi aprovado no Telegram (prévia) e publicado. Antes disso, canal_youtube_shorts não liga. */
+  'youtube_1o_short',
 ] as const;
 /** O que pode gastar reais (P05). `llm_paid` = LLM fora do plano gratuito. */
 export const SPEND_FEATURES = ['v1', 'v3', 'openseo', 'llm_paid'] as const;
@@ -450,9 +456,13 @@ export const publications = pgTable(
     payload: jsonb('payload'),
     externalId: text('external_id'),
     publishedAt: ts('published_at').notNull().defaultNow(),
+    /** P24: post manual (TikTok assistido): enviado ao Telegram → postado (botão "Postei") ou pulado. null = automático. */
+    manualStatus: text('manual_status', { enum: MANUAL_STATUSES }),
+    manualAt: ts('manual_at'),
   },
   (t) => [
     uniqueIndex('publications_schedule_item_uq').on(t.scheduleItemId),
+    check('publications_manual_status_ck', sql`${t.manualStatus} is null or ${oneOf(t.manualStatus, MANUAL_STATUSES)}`),
     check('publications_network_ck', oneOf(t.network, NETWORKS)),
     check('publications_channel_ck', sql`${t.channel} is null or ${oneOf(t.channel, CHANNELS)}`),
   ],

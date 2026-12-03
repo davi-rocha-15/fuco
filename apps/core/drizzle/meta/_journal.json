@@ -113,6 +113,13 @@
       "when": 1796168560039,
       "tag": "0015_p20_metricas",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796318070428,
+      "tag": "0016_p24_shorts_tiktok_manual",
+      "breakpoints": true
     }
   ]
 }
