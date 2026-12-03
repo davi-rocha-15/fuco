@@ -28,6 +28,7 @@ import { createMetaIgClient } from './channels/meta-ig.js';
 import { loadInstagramConfig } from './channels/instagram.js';
 import { loadYoutubeConfig } from './channels/youtube.js';
 import { createYoutubeClient } from './channels/youtube-api.js';
+import { loadTiktokManualConfig } from './channels/tiktok-manual.js';
 import { loadWhatsappConfig } from './channels/whatsapp.js';
 import { startWhatsappWatchdog } from './channels/watchdog.js';
 import { getFlags } from './services/flags.js';
@@ -93,6 +94,8 @@ const app = buildServer({
   notifyVideo: () => notifyVideoTelegram,
   ...(youtubeClient ? { youtube: { client: youtubeClient, channelId: config.YOUTUBE_CHANNEL_ID, cfg: youtubeCfg } } : {}),
   vitrineUrl: config.VITRINE_URL?.replace(/\/$/, ''),
+  youtubeCfg,
+  tiktokManualCfg: loadTiktokManualConfig(config.TIKTOK_MANUAL_PATH),
   whatsappGrupos: { teste: config.WHATSAPP_GRUPO_TESTE_ID, real: config.WHATSAPP_GRUPO_ID },
   whatsappCfg,
   llmProviders: {

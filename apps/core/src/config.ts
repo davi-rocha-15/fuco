@@ -7,6 +7,7 @@ import { DEFAULT_AGENDA_PATH, DEFAULT_STORIES_PATH } from './agenda/config.js';
 import { DEFAULT_WHATSAPP_PATH } from './channels/whatsapp.js';
 import { DEFAULT_INSTAGRAM_PATH } from './channels/instagram.js';
 import { DEFAULT_YOUTUBE_PATH } from './channels/youtube.js';
+import { DEFAULT_TIKTOK_MANUAL_PATH } from './channels/tiktok-manual.js';
 import { DEFAULT_METRICAS_PATH } from './metrics/config.js';
 import { DEFAULT_TENDENCIAS_DIR } from './tendencias/read.js';
 import { DEFAULT_LLM_MODELS_PATH } from './llm/models.js';
@@ -117,6 +118,7 @@ const env = z.object({
   YOUTUBE_REFRESH_TOKEN: optionalSecret,
   YOUTUBE_CHANNEL_ID: optionalSecret,
   YOUTUBE_PATH: z.string().default(DEFAULT_YOUTUBE_PATH),
+  TIKTOK_MANUAL_PATH: z.string().default(DEFAULT_TIKTOK_MANUAL_PATH),
   /** P24: URL pública da vitrine (ex.: https://fuco-vitrine.<sub>.workers.dev). O Short leva o link da página do produto. */
   VITRINE_URL: optionalSecret.refine((v) => v === undefined || /^https:\/\/[^\s/]+$/.test(v.replace(/\/$/, '')), 'VITRINE_URL precisa ser https://dominio'),
   ABERTURAS_PATH: z.string().default(DEFAULT_ABERTURAS_PATH),
