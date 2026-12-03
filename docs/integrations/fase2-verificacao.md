@@ -42,6 +42,8 @@ Fontes: `.../instagram-platform/content-publishing`, `.../ig-user/media`.
 
 ## 4. YouTube Data API (P24)
 
+> **Atualizado em 2026-12-03 (P24):** reverificado em `youtube.md`. A trava "privado" acabou (revision history, 2026-11-02); o upload custa 1 unidade num balde de 100/dia.
+
 Fontes: `developers.google.com/youtube/v3/docs/videos/insert`, `.../determine_quota_cost`, `.../getting-started`, `.../guides/quota_and_compliance_audits`, `.../terms/developer-policies`, `support.google.com/youtube/answer/15424877`.
 
 - **Escopo:** `https://www.googleapis.com/auth/youtube.upload`.
