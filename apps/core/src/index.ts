@@ -26,6 +26,8 @@ import { createTelegramClient } from './approval/telegram.js';
 import { createEvolutionClient } from './channels/evolution.js';
 import { createMetaIgClient } from './channels/meta-ig.js';
 import { loadInstagramConfig } from './channels/instagram.js';
+import { loadYoutubeConfig } from './channels/youtube.js';
+import { createYoutubeClient } from './channels/youtube-api.js';
 import { loadWhatsappConfig } from './channels/whatsapp.js';
 import { startWhatsappWatchdog } from './channels/watchdog.js';
 import { getFlags } from './services/flags.js';
@@ -64,6 +66,12 @@ const metaIg =
   config.META_IG_TOKEN && config.META_IG_USER_ID
     ? createMetaIgClient({ token: config.META_IG_TOKEN, igUserId: config.META_IG_USER_ID, version: instagramCfg.graphVersion })
     : undefined;
+// YouTube Shorts (P24): refresh token só no .env. Sem as três chaves, o canal fica em dry-run.
+const youtubeCfg = loadYoutubeConfig(config.YOUTUBE_PATH);
+const youtubeClient =
+  config.YOUTUBE_CLIENT_ID && config.YOUTUBE_CLIENT_SECRET && config.YOUTUBE_REFRESH_TOKEN
+    ? createYoutubeClient({ clientId: config.YOUTUBE_CLIENT_ID, clientSecret: config.YOUTUBE_CLIENT_SECRET, refreshToken: config.YOUTUBE_REFRESH_TOKEN })
+    : undefined;
 let notifyVideoTelegram: ((path: string, caption: string) => Promise<void>) | undefined;
 // Métricas (P20): insights do Instagram (só leitura) e conversões da Shopee.
 const metricasCfg = loadMetricasConfig(config.METRICAS_PATH);
@@ -83,6 +91,8 @@ const app = buildServer({
   evolution,
   ...(metaIg ? { instagram: { meta: metaIg, igUserId: metaIg.igUserId, cfg: instagramCfg } } : {}),
   notifyVideo: () => notifyVideoTelegram,
+  ...(youtubeClient ? { youtube: { client: youtubeClient, channelId: config.YOUTUBE_CHANNEL_ID, cfg: youtubeCfg } } : {}),
+  vitrineUrl: config.VITRINE_URL?.replace(/\/$/, ''),
   whatsappGrupos: { teste: config.WHATSAPP_GRUPO_TESTE_ID, real: config.WHATSAPP_GRUPO_ID },
   whatsappCfg,
   llmProviders: {
@@ -209,6 +219,7 @@ const vigia = evolution
     })
   : undefined;
 if (!evolution) app.log.warn('EVOLUTION_API_KEY vazia: canal do WhatsApp em dry-run');
+app.log.info({ youtubeShorts: youtubeClient ? 'real' : 'dry-run', canalTravado: Boolean(config.YOUTUBE_CHANNEL_ID), vitrine: Boolean(config.VITRINE_URL), tiktokManual: config.TELEGRAM_BOT_TOKEN ? 'telegram' : 'dry-run' }, 'canais P24');
 app.log.info({ instagramReels: metaIg ? 'real' : 'dry-run', instagramStories: metaIg ? 'real' : 'dry-run', graph: instagramCfg.graphVersion }, 'canais do Instagram');
 
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {

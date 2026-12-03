@@ -1,0 +1,64 @@
+{
+  "fonte": "Task P24 (2026-12-03). TikTok assistido (até o app do TikTok ser aprovado): nos horários do canal tiktok, o bot manda ao Telegram o MP4 do Reel e a legenda pronta para copiar, com os botões Postei e Pular. Hashtags: 3 a 5 por post (além do #publi), as da categoria primeiro e depois as padrão. Editável sem código; o Core relê no boot.",
+  "hashtagsPadrao": [
+    "#achadinhos",
+    "#promocao",
+    "#oferta",
+    "#shopee"
+  ],
+  "hashtagsPorCategoria": {
+    "casa": [
+      "#casa",
+      "#organizacao"
+    ],
+    "cozinha": [
+      "#cozinha",
+      "#utilidades"
+    ],
+    "beleza": [
+      "#beleza",
+      "#autocuidado"
+    ],
+    "pets": [
+      "#pets",
+      "#cachorro"
+    ],
+    "saude": [
+      "#saude",
+      "#bemestar"
+    ],
+    "eletrodomesticos": [
+      "#eletrodomesticos",
+      "#casa"
+    ],
+    "acessorios": [
+      "#acessorios",
+      "#estilo"
+    ],
+    "bebes-e-brinquedos": [
+      "#bebe",
+      "#brinquedos"
+    ],
+    "papelaria": [
+      "#papelaria",
+      "#estudos"
+    ],
+    "automotivo": [
+      "#carro",
+      "#automotivo"
+    ],
+    "eletronicos": [
+      "#eletronicos",
+      "#tecnologia"
+    ],
+    "moda": [
+      "#moda",
+      "#look"
+    ],
+    "esporte": [
+      "#esporte",
+      "#treino"
+    ]
+  },
+  "maxHashtags": 5
+}

@@ -21,6 +21,9 @@ import { getFlags, setFlag } from '../services/flags.js';
 import { CanalIndisponivel, EnvioRecusado } from '../channels/erros.js';
 import { brl, textoComConferido, textoWhatsapp } from '../channels/texto.js';
 import { textoReels } from '../channels/instagram.js';
+import { textoShorts } from '../channels/youtube.js';
+import { hashtagsDe, loadTiktokManualConfig, textoTiktok, type TiktokManualConfig } from '../channels/tiktok-manual.js';
+import { slugFor } from '../vitrine/sql.js';
 import { bahiaDay } from '../time.js';
 import { bahiaHHMM, bahiaInstante, capacidadeDiaria, diaDaAgenda, emSilencio, slotsDoDia, type AgendaConfig, type Channel } from './config.js';
 
@@ -37,19 +40,27 @@ export interface PublishPayload {
   vitrine: number;
   produto: string;
   texto: string;
-  midia: { tipo: 'photo' | 'video'; caminho: string };
+  /** P24: título (Shorts). */
+  titulo?: string | undefined;
+  /** P24: `duracaoMs` do vídeo (Shorts: até 60 s). */
+  midia: { tipo: 'photo' | 'video'; caminho: string; duracaoMs?: number | undefined };
   link: string;
   precoCents: number;
   /** P14: preço DE (só quando existe e é maior que o POR). */
   deCents: number | null;
   /** P14: hora do último recheck (vai no texto: "Conferido hoje às HH:MM"). */
   conferidoEm: string;
+  /** P24: id da publicação que vai ser gravada (TikTok assistido: botões "Postei" / "Pular"). */
+  publicationId?: string | undefined;
+  /** P24: categoria do produto (hashtags do TikTok assistido). */
+  categoria?: string | undefined;
 }
 
 /** Interface única por canal. P14/P15 trocam o dry-run pelo publicador real. */
 export interface Publisher {
   readonly dryRun: boolean;
-  publish(p: PublishPayload): Promise<{ externalId: string | null }>;
+  /** `manual`: o post é feito por mim (TikTok assistido); a publicação nasce `manual_status = enviado`. */
+  publish(p: PublishPayload): Promise<{ externalId: string | null; manual?: boolean }>;
 }
 
 /** Não chama rede nenhuma: o despachante grava o payload em `publications` com `dry_run = true`. */
@@ -85,6 +96,10 @@ export interface AgendaDeps {
    * figurinha de link pela API). Falha → sai com o link do listing.
    */
   linkDaPublicacao?: ((sourceUrl: string, publicationId: string) => Promise<string>) | undefined;
+  /** P24: URL pública da vitrine (VITRINE_URL). O Short leva o link da página do produto nela. */
+  vitrineUrl?: string | undefined;
+  /** P24: hashtags do TikTok assistido (config/tiktok-manual.json). */
+  tiktokManual?: TiktokManualConfig | undefined;
   log: (o: Record<string, unknown>) => void;
 }
 
@@ -118,7 +133,7 @@ const isUnique = (e: unknown): boolean => {
   return err?.code === '23505' || err?.cause?.code === '23505';
 };
 export { brl };
-const CANAL_NOME: Record<Channel, string> = { whatsapp: 'WhatsApp', instagram_reels: 'Reels', instagram_stories: 'Stories', tiktok: 'TikTok' };
+const CANAL_NOME: Record<Channel, string> = { whatsapp: 'WhatsApp', instagram_reels: 'Reels', instagram_stories: 'Stories', tiktok: 'TikTok', youtube_shorts: 'Shorts', tiktok_manual: 'TikTok (manual)' };
 
 export function createAgendaService(deps: AgendaDeps) {
   const { db, cfg } = deps;
@@ -314,8 +329,10 @@ export function createAgendaService(deps: AgendaDeps) {
 
   async function montarPayload(item: { channel: Channel; network: ItemRow['network']; id: string | null }, pkg: PackageRow, listing: typeof listings.$inferSelect, storyVideo?: string, linkProprio?: string): Promise<PublishPayload | null> {
     const c = item.channel;
-    const link = linkProprio ?? listing.affiliateUrl;
     const [prod] = await db.select().from(products).where(eq(products.id, pkg.productId));
+    // P24: o Short leva o link da página do produto na vitrine (o link de afiliado fica lá).
+    const vitrine = c === 'youtube_shorts' && deps.vitrineUrl && prod ? `${deps.vitrineUrl.replace(/\/$/, '')}/p/${slugFor(prod.title, prod.vitrineNumber)}` : undefined;
+    const link = vitrine ?? linkProprio ?? listing.affiliateUrl;
     const redesLegenda = c === 'whatsapp' ? ['whatsapp'] : c === 'tiktok' ? ['tiktok', 'instagram'] : ['instagram'];
     const caps = await db.select().from(captions).where(and(eq(captions.productId, pkg.productId), inArray(captions.network, redesLegenda as ('whatsapp' | 'tiktok' | 'instagram')[]))).orderBy(desc(captions.createdAt));
     const legenda = redesLegenda.map((r) => caps.find((x) => x.network === r)).find(Boolean);
@@ -327,20 +344,31 @@ export function createAgendaService(deps: AgendaDeps) {
       if (foto) midia = { tipo: 'photo', caminho: foto.path };
     } else {
       const [video] = await db
-        .select({ path: media.path })
+        .select({ path: media.path, durationMs: media.durationMs })
         .from(renderJobs)
         .innerJoin(media, eq(media.id, renderJobs.mediaId))
         .where(and(eq(renderJobs.productId, pkg.productId), eq(renderJobs.kind, 'v2'), eq(renderJobs.status, 'done'), isNull(media.deletedAt)))
         .orderBy(desc(renderJobs.finishedAt))
         .limit(1);
-      if (video) midia = { tipo: 'video', caminho: video.path };
+      if (video) midia = { tipo: 'video', caminho: video.path, ...(video.durationMs !== null ? { duracaoMs: video.durationMs } : {}) };
     }
     if (!midia || !prod || listing.priceCheckedAt === null) return null;
     const precoCents = listing.priceCents!;
     const deCents = listing.originalPriceCents !== null && listing.originalPriceCents > precoCents ? listing.originalPriceCents : null;
     // P14: o texto sai agora, com a hora do recheck (a data não está no vídeo). WhatsApp: texto curto próprio.
     let texto: string;
-    if (c === 'whatsapp') texto = textoWhatsapp({ produto: prod.title, porCents: precoCents, deCents, link, conferidoEm: listing.priceCheckedAt });
+    let titulo: string | undefined;
+    if (c === 'youtube_shorts') {
+      // P24: título e descrição do Short, com a hora do recheck e o link da vitrine.
+      if (!/^https:\/\/\S+$/.test(link)) return null;
+      const t = textoShorts({ produto: prod.title, porCents: precoCents, deCents, conferidoEm: listing.priceCheckedAt, link });
+      texto = t.descricao;
+      titulo = t.titulo;
+    } else if (c === 'tiktok_manual') {
+      // P24: legenda pronta do TikTok assistido (nome, preço, conferido, "Link na bio", #publi, IA e hashtags).
+      const tk = deps.tiktokManual ?? loadTiktokManualConfig();
+      texto = textoTiktok({ produto: prod.title, porCents: precoCents, deCents, conferidoEm: listing.priceCheckedAt, hashtags: hashtagsDe(tk, prod.category) });
+    } else if (c === 'whatsapp') texto = textoWhatsapp({ produto: prod.title, porCents: precoCents, deCents, link, conferidoEm: listing.priceCheckedAt });
     // P15: o Reel também sai com texto próprio (sem link: "Link na bio"), #publi e "Feito com IA".
     else if (c === 'instagram_reels') texto = textoReels({ produto: prod.title, porCents: precoCents, deCents, conferidoEm: listing.priceCheckedAt });
     // P15b: story não tem legenda (a API não lista caption para story); #publi e "Feito com IA" estão no vídeo.
@@ -349,7 +377,7 @@ export function createAgendaService(deps: AgendaDeps) {
     else return null;
     return {
       canal: c, rede: item.network, scheduleItemId: item.id, productId: prod.id, vitrine: prod.vitrineNumber, produto: prod.title,
-      texto, midia, link, precoCents, deCents, conferidoEm: listing.priceCheckedAt.toISOString(),
+      texto, ...(titulo !== undefined ? { titulo } : {}), midia, link, precoCents, deCents, conferidoEm: listing.priceCheckedAt.toISOString(), categoria: prod.category,
     };
   }
 
@@ -428,10 +456,14 @@ export function createAgendaService(deps: AgendaDeps) {
       await encerrar(item.id, 'skipped', { reason: 'sem_midia_ou_legenda' });
       return 'skipped';
     }
+    payload.publicationId = publicationId;
     try {
       const r = await pub.publish(payload);
       await db.transaction(async (tx) => {
-        await tx.insert(publications).values({ id: publicationId, scheduleItemId: item.id, network: item.network, channel: c, dryRun: pub.dryRun, payload, externalId: r.externalId, publishedAt: now });
+        await tx.insert(publications).values({
+          id: publicationId, scheduleItemId: item.id, network: item.network, channel: c, dryRun: pub.dryRun, payload, externalId: r.externalId, publishedAt: now,
+          ...(r.manual && !pub.dryRun ? { manualStatus: 'enviado' as const } : {}),
+        });
         await tx.update(scheduleItems).set({ status: 'published', updatedAt: now }).where(eq(scheduleItems.id, item.id));
       });
       deps.log({ type: pub.dryRun ? 'agenda.dry_run' : 'agenda.publicado', itemId: item.id, canal: c, vitrine: payload.vitrine });
@@ -489,7 +521,7 @@ export function createAgendaService(deps: AgendaDeps) {
    * P14: o post do WhatsApp de um produto aprovado, para o envio de teste (fora da agenda). Confere o preço antes se
    * a última conferência passou de `recheckMaxMin` (o texto diz "Conferido hoje às HH:MM").
    */
-  async function payloadDeTeste(productId: string, canal: 'whatsapp' | 'instagram_reels' = 'whatsapp'): Promise<PublishPayload> {
+  async function payloadDeTeste(productId: string, canal: 'whatsapp' | 'instagram_reels' | 'youtube_shorts' = 'whatsapp'): Promise<PublishPayload> {
     const [pkg] = await db.select().from(approvalPackages).where(and(eq(approvalPackages.productId, productId), eq(approvalPackages.status, 'approved'))).orderBy(desc(approvalPackages.version)).limit(1);
     if (!pkg) throw new RuleError(404, 'sem_pacote_aprovado');
     const listingDe = async () => (await db.select().from(listings).where(eq(listings.productId, productId)).orderBy(asc(listings.platform)).limit(1))[0];
@@ -500,7 +532,7 @@ export function createAgendaService(deps: AgendaDeps) {
       await deps.recheck(productId);
       listing = (await listingDe())!;
     }
-    const p = await montarPayload({ channel: canal, network: canal === 'whatsapp' ? 'whatsapp' : 'instagram', id: null }, pkg, listing);
+    const p = await montarPayload({ channel: canal, network: canal === 'whatsapp' ? 'whatsapp' : canal === 'youtube_shorts' ? 'youtube' : 'instagram', id: null }, pkg, listing);
     if (!p) throw new RuleError(409, canal === 'whatsapp' ? 'sem_foto' : 'sem_video');
     return p;
   }

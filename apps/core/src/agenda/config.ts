@@ -23,6 +23,8 @@ const canal = z
     rede: z.enum(NETWORKS),
     /** P15b: os horários deste canal vêm de outro arquivo (os stories: config/stories.json). */
     slotsEm: z.string().optional(),
+    /** P24: os horários deste canal são os de outro canal da agenda (tiktok_manual = tiktok). */
+    slotsDe: z.enum(CHANNELS).optional(),
     slots: z.array(HHMM).min(1),
     tetoDiario: z.number().int().min(0),
     silencio: z.object({ inicio: HHMM, fim: HHMM }),
@@ -76,9 +78,15 @@ export function loadStoriesConfig(path: string = DEFAULT_STORIES_PATH): StoriesC
 
 /** Lê a agenda; os horários de `instagram_stories` vêm de config/stories.json (P15b). Valida tudo junto (ordem, silêncio). */
 export function loadAgendaConfig(path: string = DEFAULT_AGENDA_PATH, storiesPath: string = DEFAULT_STORIES_PATH): AgendaConfig {
-  const raw = JSON.parse(readFileSync(path, 'utf8')) as { canais?: Record<string, { slots?: unknown; slotsEm?: string }> };
+  const raw = JSON.parse(readFileSync(path, 'utf8')) as { canais?: Record<string, { slots?: unknown; slotsEm?: string; slotsDe?: string }> };
   const st = raw.canais?.instagram_stories;
   if (st && st.slots === undefined) st.slots = loadStoriesConfig(storiesPath).slots;
+  for (const [nome, c] of Object.entries(raw.canais ?? {})) {
+    if (c.slotsDe === undefined || c.slots !== undefined) continue;
+    const origem = raw.canais?.[c.slotsDe];
+    if (!origem || !Array.isArray(origem.slots)) throw new Error(`config/agenda.json inválido: canais.${nome}.slotsDe: canal "${c.slotsDe}" sem horários`);
+    c.slots = [...(origem.slots as string[])];
+  }
   const r = schema.safeParse(raw);
   if (!r.success) throw new Error(`config/agenda.json inválido: ${r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
   return r.data;

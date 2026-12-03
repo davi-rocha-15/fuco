@@ -49,7 +49,7 @@ function agenda(o: { cfg?: AgendaConfig; recheck?: (productId: string, f: Fake) 
     cfg: o.cfg ?? CFG,
     now: () => f.clock,
     recheck: async (pid) => { f.rechecks.push(pid); await recheck(pid, f); },
-    publishers: { whatsapp: spy, instagram_reels: spy, instagram_stories: spy, tiktok: spy, ...o.publishers },
+    publishers: { whatsapp: spy, instagram_reels: spy, instagram_stories: spy, tiktok: spy, youtube_shorts: spy, tiktok_manual: spy, ...o.publishers },
     notify: async (t) => void f.notes.push(t),
     ...(o.linkDaPublicacao ? { linkDaPublicacao: o.linkDaPublicacao } : {}),
     log: () => {},

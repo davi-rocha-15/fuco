@@ -73,6 +73,9 @@ export function registerBudgetRoutes(app: FastifyInstance, db: Db, budget: Budge
     // P15b: idem para o 1º story.
     if (key === 'instagram_1o_story' && b.enabled) throw new RuleError(403, 'so_pelo_telegram');
     if (key === 'canal_instagram_stories' && b.enabled && !(await getFlags(db)).instagram_1o_story) throw new RuleError(403, 'primeiro_story_pelo_telegram');
+    // P24: idem para o 1º Short.
+    if (key === 'youtube_1o_short' && b.enabled) throw new RuleError(403, 'so_pelo_telegram');
+    if (key === 'canal_youtube_shorts' && b.enabled && !(await getFlags(db)).youtube_1o_short) throw new RuleError(403, 'primeiro_short_pelo_telegram');
     const r = await setFlag(db, key, b.enabled);
     req.log.info({ flag: key, enabled: b.enabled }, 'flag alterada');
     return r;

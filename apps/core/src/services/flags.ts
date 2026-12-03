@@ -25,6 +25,10 @@ export const DEFAULT_FLAGS: Readonly<Flags> = Object.freeze({
   whatsapp_grupo_real: false,
   instagram_1o_reel: false,
   instagram_1o_story: false,
+  /** P24: YouTube Shorts e TikTok assistido começam desligados. */
+  canal_youtube_shorts: false,
+  canal_tiktok_manual: false,
+  youtube_1o_short: false,
 });
 
 export const isFlagKey = (k: string): k is FlagKey => (FLAG_KEYS as readonly string[]).includes(k);

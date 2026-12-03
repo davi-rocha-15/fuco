@@ -32,10 +32,15 @@ import { loadAgendaConfig, loadStoriesConfig, proximoDia, type AgendaConfig, typ
 import { createAgendaService, dryRunPublisher, type AgendaService, type Publisher } from './agenda/service.js';
 import type { EvolutionClient } from './channels/evolution.js';
 import { createWhatsappPublisher, loadWhatsappConfig, type WhatsappConfig, type WhatsappService } from './channels/whatsapp.js';
-import { canaisCallback, createInstagramPrimeiro, createStoryPrimeiro, registerCanaisRoutes, type InstagramPrimeiro, type StoryPrimeiro } from './routes/canais.js';
+import { canaisCallback, createInstagramPrimeiro, createStoryPrimeiro, createYoutubePrimeiro, registerCanaisRoutes, type InstagramPrimeiro, type StoryPrimeiro, type YoutubePrimeiro } from './routes/canais.js';
 import { enqueueStory } from './render/jobs.js';
 import type { MetaIgClient } from './channels/meta-ig.js';
 import { createInstagramPublisher, loadInstagramConfig, type InstagramConfig, type InstagramService } from './channels/instagram.js';
+import { createYoutubePublisher, loadYoutubeConfig, type YoutubeConfig, type YoutubeService } from './channels/youtube.js';
+import type { YoutubeClient } from './channels/youtube-api.js';
+import { createTiktokManualPublisher, loadTiktokManualConfig } from './channels/tiktok-manual.js';
+import { and, eq, gt, sql as dsql } from 'drizzle-orm';
+import { publications } from './db/schema.js';
 import { registerAgendaRoutes } from './routes/agenda.js';
 import { CHANNELS } from './db/schema.js';
 import { registerMetricasRoutes } from './routes/metricas.js';
@@ -57,6 +62,9 @@ declare module 'fastify' {
     instagramPrimeiro: InstagramPrimeiro;
     /** P15b: prévia e publicação do 1º story (aprovação no Telegram). */
     storyPrimeiro: StoryPrimeiro;
+    /** P24: publicador de Shorts e o 1º Short (aprovação no Telegram). */
+    youtube: YoutubeService;
+    youtubePrimeiro: YoutubePrimeiro;
   }
 }
 
@@ -111,6 +119,10 @@ export interface ServerDeps {
   linkDaPublicacao?: ((sourceUrl: string, publicationId: string) => Promise<string>) | undefined;
   /** P21: pasta dos docs/tendencias/AAAA-SS.md (montada só leitura no container). */
   tendenciasDir?: string | undefined;
+  /** P24: YouTube Shorts (cliente com o refresh token e o canal da Fuçô). Sem ele, o canal fica em dry-run. */
+  youtube?: { client: YoutubeClient; channelId?: string | undefined; cfg?: YoutubeConfig } | undefined;
+  /** P24: URL pública da vitrine (VITRINE_URL): o link da descrição do Short. */
+  vitrineUrl?: string | undefined;
   /** Vídeo para o chat do Davi (prévia do 1º Reel). */
   notifyVideo?: (() => ((path: string, caption: string) => Promise<void>) | undefined) | undefined;
 }
@@ -216,6 +228,30 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
       log: (o) => app.log.info({ instagram: o }, String(o.type)),
     });
     app.decorate('instagram', instagram);
+    // P24: Shorts pela YouTube Data API (cota em 24 h contada nas publicações reais do canal).
+    const youtube = createYoutubePublisher({
+      cfg: deps.youtube?.cfg ?? loadYoutubeConfig(),
+      client: deps.youtube?.client,
+      channelId: deps.youtube?.channelId,
+      vitrineUrl: deps.vitrineUrl,
+      uploadsUltimas24h: async () => {
+        const [r] = await db
+          .select({ n: dsql<number>`count(*)::int` })
+          .from(publications)
+          .where(and(eq(publications.channel, 'youtube_shorts'), eq(publications.dryRun, false), gt(publications.publishedAt, new Date(now().getTime() - 86_400_000))));
+        return r!.n;
+      },
+      mediaRoot: deps.media?.root ?? '/midia',
+      log: (o) => app.log.info({ youtube: o }, String(o.type)),
+    });
+    app.decorate('youtube', youtube);
+    // P24: TikTok assistido: vídeo + legenda no Telegram, com Postei / Pular. Sem Telegram, fica em dry-run.
+    const tiktokManual = createTiktokManualPublisher({
+      notifyVideo: () => deps.notifyVideo?.(),
+      notify: () => deps.agentesNotify?.(),
+      mediaRoot: deps.media?.root ?? '/midia',
+      log: (o) => app.log.info({ tiktok: o }, String(o.type)),
+    });
     const agenda = createAgendaService({
       db,
       cfg: agendaCfg,
@@ -225,6 +261,8 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
         ...(Object.fromEntries(CHANNELS.map((c) => [c, dryRunPublisher()])) as Record<Channel, Publisher>),
         ...(deps.evolution ? { whatsapp: whatsapp.publisher } : {}),
         ...(deps.instagram ? { instagram_reels: instagram.publisher, instagram_stories: instagram.storiesPublisher } : {}),
+        ...(deps.youtube ? { youtube_shorts: youtube.publisher } : {}),
+        ...(deps.notifyVideo ? { tiktok_manual: tiktokManual.publisher } : {}),
         ...deps.agendaPublishers,
       },
       // P15b: o story é renderizado perto do horário (config/stories.json), com o preço conferido há ≤ 60 min.
@@ -232,6 +270,8 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
       storyRenderAntecedenciaMin: (deps.storiesCfg ?? loadStoriesConfig()).renderAntecedenciaMin,
       notify: notifyTg,
       linkDaPublicacao: deps.linkDaPublicacao,
+      vitrineUrl: deps.vitrineUrl,
+      tiktokManual: loadTiktokManualConfig(),
       log: (o) => app.log.info({ agenda: o }, String(o.type)),
     });
     app.decorate('agenda', agenda);
@@ -249,6 +289,8 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
       grupoRealConfigurado: Boolean(whatsappGrupos.real),
       notify: async (t: string, b?: { text: string; data: string }[][]) => void (await notifyTg(t, b)),
       instagram,
+      youtube,
+      now,
       notifyVideo: async (path: string, caption: string) => {
         const f = deps.notifyVideo?.();
         if (!f) throw new RuleError(503, 'telegram_nao_configurado');
@@ -262,8 +304,10 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     const story = createStoryPrimeiro(canais);
     app.decorate('storyPrimeiro', story);
     storyPrevia = (jobId) => story.pronta(jobId);
-    app.decorate('canaisCallback', canaisCallback(canais, primeiro, story));
-    registerCanaisRoutes(app, canais, primeiro, story);
+    const ytPrimeiro = createYoutubePrimeiro(canais);
+    app.decorate('youtubePrimeiro', ytPrimeiro);
+    app.decorate('canaisCallback', canaisCallback(canais, primeiro, story, ytPrimeiro));
+    registerCanaisRoutes(app, canais, primeiro, story, ytPrimeiro);
     const approval = createApprovalService({
       db,
       rules: reviewRules,

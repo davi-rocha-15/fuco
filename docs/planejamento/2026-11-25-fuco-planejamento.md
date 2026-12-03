@@ -214,7 +214,8 @@ O controlador de orçamento faz o volume caber no teto. O teto do mês é a meno
 | Paperclip pausa agentes por custo desconhecido | Média | Esteira para | Orçamento simbólico em USD por agente; a P12 testa o comportamento antes de ligar |
 | Conta de afiliado do ML afetada pela automação | Baixa a média | Perde comissões do ML | Playwright com baixo volume e ritmo humano, sem contornar CAPTCHA, fallback manual automático. O Davi aceitou o risco |
 | App do TikTok não aprovado para `video.upload` | Média | TikTok semiautomático | Plano C: vídeo pelo Telegram e upload manual |
-| YouTube deixa vídeos privados | Baixa (a doc de 2026-12-01 diz que não) | Shorts semiautomático | 1 upload real na P24. Se sair privado, vira modo aviso |
+| YouTube deixa vídeos privados | Baixa (revision history de 2026-11-02 acabou com a trava) | Shorts semiautomático | 1º Short real pela prévia no Telegram (P24). Se sair privado, vira modo aviso |
+| Refresh token do YouTube expira | Média se o app ficar em Testing (7 dias) | Shorts param | App em Personal ou External publicado (P24); erro de token pausa o canal e avisa no Telegram |
 | App do TikTok recusado por ser "de uso pessoal" | Média | TikTok fica no plano C | A descrição do app apresenta a Fuçô como serviço, com a vitrine pública, `/privacidade` e `/termos`; demonstração no Sandbox (P28) |
 | Insights de story perdidos (só existem por 24 h) | Média | Story sem métrica | Polling com a última coleta antes de 23 h; falha vira alerta (P20) |
 | Agente propõe mudança ruim de config | Média | Queda de alcance | Agentes só recomendam; toda mudança passa pela aprovação no Telegram e fica registrada (P22, P23, P26) |
@@ -242,7 +243,12 @@ O controlador de orçamento faz o volume caber no teto. O teto do mês é a meno
 | **3** | P29 link do ML, P30 extrator do ML, P31 Atendente, P32 OpenSEO e telas extras do Painel | Produto com links Shopee e ML separados na vitrine; Atendente responde "link?" |
 | **4** | P33 esteira do TikTok Shop (flag), P34 escada de desbloqueio automática e domínio próprio | TikTok Shop liga sem mexer nas outras esteiras |
 
-**Escada de desbloqueio** (independe da fase): vídeo realista (P27) → vídeo explicativo com lemo-opuscar (P27, só com chave paga e licença confirmada) → OpenSEO → domínio próprio. Tráfego pago não é degrau automático: cada gasto precisa do OK do Davi, dentro do teto.
+**Estado em 2026-12-03 (P24):**
+- **P21 tendências: pausada até haver receita.** O timer semanal `fuco-tendencias.timer` foi desligado (`systemctl --user disable --now`). O código, o `/v1/tendencias` e a doc ficam; para voltar: `systemctl --user enable --now fuco-tendencias.timer`.
+- **P24 YouTube Shorts:** canal `youtube_shorts` (2/dia, FIFO, mesmos aprovados, mesmo MP4 dos Reels até 60 s). 1º Short só pelo botão no Telegram depois da prévia. Doc e passo a passo: `docs/integrations/youtube.md`.
+- **P24 TikTok assistido** (até o app do TikTok ser aprovado na P28): canal `tiktok_manual`, nos horários do TikTok (2/dia). Com recheck ≤ 60 min, o bot manda ao Telegram o MP4 e a legenda pronta (`config/tiktok-manual.json`), com os botões Postei / Pular; a publicação fica marcada `postado` ou `pulado` para métricas manuais.
+
+ (independe da fase): vídeo realista (P27) → vídeo explicativo com lemo-opuscar (P27, só com chave paga e licença confirmada) → OpenSEO → domínio próprio. Tráfego pago não é degrau automático: cada gasto precisa do OK do Davi, dentro do teto.
 
 ## 9. Pré-requisitos que só o Davi pode fazer
 
@@ -265,7 +271,7 @@ O controlador de orçamento faz o volume caber no teto. O teto do mês é a meno
 14. **Meta:** adicionar a permissão `instagram_manage_insights` ao caso de uso do app (com o Claude no navegador). Destrava a P20.
 15. **Meta (opcional):** pedir App Review do **Instagram Public Content Access** para a busca de hashtag (P23). Sem ele, as hashtags saem só dos nossos números.
 16. **last30days:** rodar a primeira configuração uma vez, de forma interativa, no servidor, recusando a leitura de cookies. Decidir se cadastra a chave da ScrapeCreators (10 mil chamadas grátis, depois paga). Confirmar se o seu plano do Claude permite a sessão headless semanal (P21).
-17. **YouTube:** criar o canal da Fuçô, o projeto no Google Cloud com a YouTube Data API, a tela de consentimento OAuth e fazer o login uma vez pelo túnel temporário (P24).
+17. **YouTube:** criar o canal da Fuçô, o projeto no Google Cloud com a YouTube Data API, a tela de consentimento OAuth (Personal ou External publicado, nunca Testing) e fazer o login uma vez com `scripts/youtube-auth.mjs` (loopback no servidor; sem túnel público). Passo a passo em `docs/integrations/youtube.md` (P24).
 18. **TikTok:** gravar o vídeo de demonstração no Sandbox, salvar o app e enviar para análise (P28).
 19. **Licença do lemo-opuscar:** mandar e-mail à LemoLab perguntando sobre o uso por agente (P27).
 20. **Aprovações no Telegram:** cada mudança de config sugerida por agente e cada gasto com tráfego pago.
