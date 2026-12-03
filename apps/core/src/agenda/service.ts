@@ -37,13 +37,20 @@ export interface PublishPayload {
   vitrine: number;
   produto: string;
   texto: string;
-  midia: { tipo: 'photo' | 'video'; caminho: string };
+  /** P24: título (Shorts). */
+  titulo?: string | undefined;
+  /** P24: `duracaoMs` do vídeo (Shorts: até 60 s). */
+  midia: { tipo: 'photo' | 'video'; caminho: string; duracaoMs?: number | undefined };
   link: string;
   precoCents: number;
   /** P14: preço DE (só quando existe e é maior que o POR). */
   deCents: number | null;
   /** P14: hora do último recheck (vai no texto: "Conferido hoje às HH:MM"). */
   conferidoEm: string;
+  /** P24: id da publicação que vai ser gravada (TikTok assistido: botões "Postei" / "Pular"). */
+  publicationId?: string | undefined;
+  /** P24: categoria do produto (hashtags do TikTok assistido). */
+  categoria?: string | undefined;
 }
 
 /** Interface única por canal. P14/P15 trocam o dry-run pelo publicador real. */
