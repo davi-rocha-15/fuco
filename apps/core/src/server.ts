@@ -38,7 +38,7 @@ import type { MetaIgClient } from './channels/meta-ig.js';
 import { createInstagramPublisher, loadInstagramConfig, type InstagramConfig, type InstagramService } from './channels/instagram.js';
 import { createYoutubePublisher, loadYoutubeConfig, type YoutubeConfig, type YoutubeService } from './channels/youtube.js';
 import type { YoutubeClient } from './channels/youtube-api.js';
-import { createTiktokManualPublisher, loadTiktokManualConfig } from './channels/tiktok-manual.js';
+import { createTiktokManualPublisher, loadTiktokManualConfig, type TiktokManualConfig } from './channels/tiktok-manual.js';
 import { and, eq, gt, sql as dsql } from 'drizzle-orm';
 import { publications } from './db/schema.js';
 import { registerAgendaRoutes } from './routes/agenda.js';
@@ -121,6 +121,9 @@ export interface ServerDeps {
   tendenciasDir?: string | undefined;
   /** P24: YouTube Shorts (cliente com o refresh token e o canal da Fuçô). Sem ele, o canal fica em dry-run. */
   youtube?: { client: YoutubeClient; channelId?: string | undefined; cfg?: YoutubeConfig } | undefined;
+  /** P24: config/youtube.json e config/tiktok-manual.json já lidos (o index lê pelos caminhos do ambiente). */
+  youtubeCfg?: YoutubeConfig | undefined;
+  tiktokManualCfg?: TiktokManualConfig | undefined;
   /** P24: URL pública da vitrine (VITRINE_URL): o link da descrição do Short. */
   vitrineUrl?: string | undefined;
   /** Vídeo para o chat do Davi (prévia do 1º Reel). */
@@ -230,7 +233,7 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     app.decorate('instagram', instagram);
     // P24: Shorts pela YouTube Data API (cota em 24 h contada nas publicações reais do canal).
     const youtube = createYoutubePublisher({
-      cfg: deps.youtube?.cfg ?? loadYoutubeConfig(),
+      cfg: deps.youtube?.cfg ?? deps.youtubeCfg ?? loadYoutubeConfig(),
       client: deps.youtube?.client,
       channelId: deps.youtube?.channelId,
       vitrineUrl: deps.vitrineUrl,
@@ -271,7 +274,7 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
       notify: notifyTg,
       linkDaPublicacao: deps.linkDaPublicacao,
       vitrineUrl: deps.vitrineUrl,
-      tiktokManual: loadTiktokManualConfig(),
+      tiktokManual: deps.tiktokManualCfg ?? loadTiktokManualConfig(),
       log: (o) => app.log.info({ agenda: o }, String(o.type)),
     });
     app.decorate('agenda', agenda);
