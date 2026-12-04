@@ -267,3 +267,14 @@ describe('pedido de novo criativo que falha na revisão', () => {
     expect(notes[0]).toContain((await ctx.db.select().from(products).where(eq(products.id, productId)))[0]!.title);
   });
 });
+
+describe('rotas P13c', () => {
+  test('POST /v1/agenda/planejar roda o planejador (admin)', async () => {
+    await ligar('whatsapp');
+    ctx.clock.set(B('2026-11-26', '09:00'));
+    await aprovado();
+    const r = await ctx.post('/v1/agenda/planejar', {});
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ enfileirados: 1, agendados: 1 });
+  });
+});

@@ -15,6 +15,7 @@ const completeBody = z.strictObject({ agent: agentName, prompt: z.string().min(1
  * Agentes (P12). Chave de admin ou da esteira da Shopee (é a que o agente do Paperclip recebe).
  * - GET  /v1/agentes/status                      → limites, candidatos de hoje, despertares
  * - POST /v1/agentes/buscar                      → busca determinística na Shopee; as escolhidas ficam `proposed`
+ * - POST /v1/agentes/busca-agendada            → P13c: a busca agendada agora (cota do Groq + busca + confirmação pelo Groq)
  * - GET  /v1/agentes/propostas                   → o que o agente vai confirmar
  * - POST /v1/agentes/selecionar {itemIds?}       → o agente confirma (sem itemIds = todas)
  * - POST /v1/agentes/despertar {agent}           → reserva a cota do Gemini; recusa acima de 2 por dia ou de 14 requisições
@@ -34,6 +35,7 @@ export function registerAgentesRoutes(app: FastifyInstance, svc: AgentesService,
 
   app.get('/v1/agentes/status', async () => svc.status());
   app.post('/v1/agentes/buscar', async () => svc.buscar());
+  app.post('/v1/agentes/busca-agendada', async () => svc.buscaAgendada());
   app.get('/v1/agentes/propostas', async () => ({
     propostas: (await svc.propostas()).map((c) => ({ itemId: c.itemId, title: c.title, aba: c.aba, shopId: c.shopId, priceCents: c.priceCents, sales: c.sales })),
   }));
