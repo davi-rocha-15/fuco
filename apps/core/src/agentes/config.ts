@@ -25,6 +25,17 @@ const schema = z.object({
   llmMaxRetries: z.number().int().min(0).max(2),
   /** Propostas sem confirmação do agente por mais que isso: o Core decide (gateway; Groq de reserva; senão a regra). */
   reservaAposMin: z.number().int().min(1),
+  /** P13c: um pedido de novo criativo que falha (revisão) tantas vezes vira `failed`, para e avisa 1 vez. */
+  maxTentativasPedido: z.number().int().min(1).default(3),
+  /** P13c: busca de produtos agendada pelo próprio Core (sem Paperclip), nos horários America/Bahia. */
+  buscaAgendada: z
+    .object({
+      ligada: z.boolean(),
+      horarios: z.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)).min(1),
+      /** Não busca se a cota do dia do modelo de reserva (Groq) tiver menos que isto sobrando. */
+      cotaMinimaGroq: z.number().int().min(0),
+    })
+    .default({ ligada: false, horarios: ['07:00'], cotaMinimaGroq: 20 }),
   /** De quantos em quantos minutos o Core avança o preparo e os pedidos. */
   tickMin: z.number().int().min(1),
   /** Hora (America/Bahia) do resumo diário dos aprovados automáticos. */

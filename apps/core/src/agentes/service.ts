@@ -136,6 +136,23 @@ export function createAgentesService(deps: AgentesDeps) {
     return { day, proposed: r.escolhidos.length, skipped: r.pulados.length, remaining: restante - r.escolhidos.length };
   }
 
+  /**
+   * P13c: a busca agendada pelo próprio Core (sem Paperclip): o mesmo fluxo de POST /v1/agentes/buscar, com todas as
+   * regras, e a confirmação pelo gateway (Groq). Só roda com folga na cota do dia do Groq (`cotaMinimaGroq`).
+   */
+  async function buscaAgendada() {
+    const q = (await deps.budget.llmQuota()).models.find((m) => m.model === cfg.reserva.modelo);
+    const sobra = q?.remaining ?? 0;
+    if (sobra < cfg.buscaAgendada.cotaMinimaGroq) {
+      deps.log({ type: 'agentes.busca_agendada_sem_cota', modelo: cfg.reserva.modelo, sobra, minimo: cfg.buscaAgendada.cotaMinimaGroq });
+      return { status: 'sem_cota' as const, sobra };
+    }
+    const busca = await buscar();
+    const confirmacao = await confirmarPelaReserva();
+    deps.log({ type: 'agentes.busca_agendada', propostos: busca.proposed, confirmados: confirmacao.selected, via: confirmacao.via });
+    return { status: 'ok' as const, busca, confirmacao };
+  }
+
   async function propostas(): Promise<CandidateRow[]> {
     return db.select().from(agentCandidates).where(eq(agentCandidates.status, 'proposed')).orderBy(asc(agentCandidates.createdAt), asc(agentCandidates.id));
   }
@@ -315,8 +332,37 @@ export function createAgentesService(deps: AgentesDeps) {
   }
 
   // ---------------------------------------------------------------- 3. "Pedir outro"
+  /**
+   * P13c: uma tentativa de embalar o pedido falhou (revisão, recheck). Conta; na `maxTentativasPedido`-ésima o pedido
+   * vira `failed`, para de tentar e sai 1 aviso no Telegram com o motivo. Devolve se o pedido parou agora.
+   */
+  async function pedidoFalhou(r: { id: string; productId: string }, e: unknown): Promise<boolean> {
+    const reason = e instanceof RuleError ? e.reason : 'erro';
+    const detalhe = e instanceof RuleError ? e.detail : e instanceof Error ? e.message : String(e);
+    const erro = (detalhe ? `${reason}: ${detalhe}` : reason).slice(0, 500);
+    const [row] = await db
+      .update(creativeRequests)
+      .set({ attempts: sql`${creativeRequests.attempts} + 1`, lastError: erro })
+      .where(and(eq(creativeRequests.id, r.id), eq(creativeRequests.status, 'open')))
+      .returning({ attempts: creativeRequests.attempts });
+    deps.log({ type: 'agentes.pedido_falhou', requestId: r.id, reason, attempts: row?.attempts ?? null });
+    if (!row || row.attempts < cfg.maxTentativasPedido) return false;
+    const parou = await db
+      .update(creativeRequests)
+      .set({ status: 'failed' })
+      .where(and(eq(creativeRequests.id, r.id), eq(creativeRequests.status, 'open')))
+      .returning({ id: creativeRequests.id });
+    if (parou.length === 0) return false;
+    deps.log({ type: 'agentes.pedido_parado', requestId: r.id, reason, attempts: row.attempts });
+    const [p] = await db.select({ n: products.vitrineNumber, t: products.title }).from(products).where(eq(products.id, r.productId));
+    await deps
+      .notify?.(`⛔ Pedido de novo criativo parou depois de ${row.attempts} falhas: #${p?.n} ${p?.t.slice(0, 70)}\nMotivo: ${erro}\nNão tento mais sozinho; o produto fica fora da agenda até um pacote novo ser aprovado.`)
+      .catch((err) => deps.log({ type: 'agentes.aviso_falhou', err: err instanceof Error ? err.message : String(err) }));
+    return true;
+  }
+
   async function processarPedidos() {
-    const out = { started: 0, packaged: 0 };
+    const out = { started: 0, packaged: 0, failed: 0 };
     for (const r of await deps.approval.listRequests('open')) {
       const [open] = await db.select({ n: count() }).from(renderJobs).where(and(eq(renderJobs.productId, r.productId), eq(renderJobs.kind, 'v2'), inArray(renderJobs.status, ['queued', 'running'])));
       if (Number(open!.n) > 0) continue; // já está renderizando o novo criativo
@@ -331,7 +377,7 @@ export function createAgentesService(deps: AgentesDeps) {
           await db.update(creativeRequests).set({ status: 'done' }).where(eq(creativeRequests.id, r.id));
           out.packaged++;
         } catch (e) {
-          deps.log({ type: 'agentes.pedido_falhou', requestId: r.id, reason: e instanceof RuleError ? e.reason : 'erro' });
+          if (await pedidoFalhou(r, e)) out.failed++;
         }
         continue;
       }
@@ -438,6 +484,6 @@ export function createAgentesService(deps: AgentesDeps) {
     };
   }
 
-  return { buscar, propostas, selecionarPropostas, despertar, encerrar, confirmarPelaReserva, confirmarSeParado, preparar, processarPedidos, resumoDiario, status };
+  return { buscar, buscaAgendada, propostas, selecionarPropostas, despertar, encerrar, confirmarPelaReserva, confirmarSeParado, preparar, processarPedidos, resumoDiario, status };
 }
 export type AgentesService = ReturnType<typeof createAgentesService>;
