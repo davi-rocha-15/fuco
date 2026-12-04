@@ -53,6 +53,8 @@ const schema = z.object({
   despachoMin: z.number().int().min(1),
   /** P13c: de quantos em quantos minutos o planejador completa a agenda de cada canal ligado. */
   planejadorMin: z.number().int().min(1).default(60),
+  /** P27d: item do slot falhou ou foi barrado → até N próximos da fila tentam o mesmo horário. */
+  retentativasSlot: z.number().int().min(0).max(5).default(3),
   /** P27b: hora (America/Bahia) do aviso diário de canal ligado com fila vazia para amanhã. */
   filaVaziaAviso: HHMM.default('19:00'),
   /**

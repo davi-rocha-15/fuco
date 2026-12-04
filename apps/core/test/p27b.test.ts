@@ -113,3 +113,46 @@ describe('aviso de fila vazia', () => {
     expect(await ctx.app.agenda.avisarFilaVazia()).toEqual(['tiktok_manual']);
   });
 });
+
+describe('P27d: slot que falha tenta o próximo da fila', () => {
+  test('preço mudou no 1º: o 2º da fila sai no MESMO horário; aviso com o motivo', async () => {
+    await setFlag(ctx.db, 'canal_instagram_reels', true);
+    ctx.clock.set(B('2026-12-04', '09:00'));
+    const a = await aprovado(B('2026-12-04', '11:40'), 'casa');
+    const b = await aprovado(B('2026-12-04', '11:40'), 'pets');
+    const c = await aprovado(B('2026-12-04', '11:40'), 'cozinha');
+    const d = await aprovado(B('2026-12-04', '11:40'), 'beleza');
+    await ctx.app.agenda.planejarCanais(); // 3 com horário, 1 na fila
+    const fila = (await ctx.db.select().from(scheduleItems).where(eq(scheduleItems.status, 'queued')));
+    expect(fila).toHaveLength(1);
+    const [primeiro] = (await ctx.db.select().from(scheduleItems).where(eq(scheduleItems.status, 'scheduled'))).sort((x, y) => x.scheduledAt.getTime() - y.scheduledAt.getTime());
+    // o preço do 1º mudou desde a aprovação
+    await ctx.db.update(listings).set({ priceCents: 4990 }).where(eq(listings.productId, primeiro!.productId!));
+    ctx.clock.set(primeiro!.scheduledAt);
+    const r = await ctx.app.agenda.despachar();
+    expect(r).toMatchObject({ changed: 1, published: 1 });
+    const [pub] = await ctx.db.select().from(publications);
+    const [saiu] = await ctx.db.select().from(scheduleItems).where(eq(scheduleItems.id, pub!.scheduleItemId));
+    expect(saiu!.id).toBe(fila[0]!.id);
+    expect(saiu!.scheduledAt.getTime()).toBe(primeiro!.scheduledAt.getTime());
+    expect(notes.some((n) => /Reels 12:00: .*não saiu \(preco_mudou\)\. Tentando o próximo da fila \(1\/3\)/.test(n.text))).toBe(true);
+    expect(notes.some((n) => /✅ Reels 12:00: saiu/.test(n.text))).toBe(true);
+    void [a, b, c, d];
+  });
+
+  test('3 tentativas falhando: slot perdido e aviso', async () => {
+    await setFlag(ctx.db, 'canal_instagram_reels', true);
+    ctx.clock.set(B('2026-12-04', '09:00'));
+    const ps = [];
+    for (let i = 0; i < 6; i++) ps.push(await aprovado(B('2026-12-04', '11:40'), ['casa', 'pets', 'cozinha', 'beleza', 'casa', 'pets'][i]));
+    await ctx.app.agenda.planejarCanais();
+    // todos com preço diferente do aprovado
+    for (const p of ps) await ctx.db.update(listings).set({ priceCents: 4990 }).where(eq(listings.productId, p.productId));
+    const [primeiro] = (await ctx.db.select().from(scheduleItems).where(eq(scheduleItems.status, 'scheduled'))).sort((x, y) => x.scheduledAt.getTime() - y.scheduledAt.getTime());
+    ctx.clock.set(primeiro!.scheduledAt);
+    const r = await ctx.app.agenda.despachar();
+    expect(r).toMatchObject({ published: 0, changed: 4 });
+    expect(notes.some((n) => /Tentei 3 da fila: slot perdido/.test(n.text))).toBe(true);
+    expect(await ctx.db.select().from(scheduleItems).where(eq(scheduleItems.status, 'queued'))).toHaveLength(0);
+  });
+});

@@ -911,14 +911,92 @@ export function createAgendaService(deps: AgendaDeps) {
         .where(and(eq(scheduleItems.id, it.id), eq(scheduleItems.status, 'scheduled')))
         .returning();
       if (!claimed) continue;
-      try {
-        out[await processar(claimed)]++;
-      } catch (e) {
-        await encerrar(claimed.id, 'failed', { error: e instanceof Error ? e.message : String(e) });
-        out.failed++;
-      }
+      const r = await tentar(claimed);
+      out[r]++;
+      // stories: o vídeo é renderizado para o item do horário; outro item não teria vídeo pronto
+      if (r !== 'published' && claimed.channel !== 'instagram_stories') await salvarSlot(claimed, out);
     }
     return out;
+  }
+
+  async function tentar(item: ItemRow): Promise<keyof DespachoResult> {
+    try {
+      return await processar(item);
+    } catch (e) {
+      await encerrar(item.id, 'failed', { error: e instanceof Error ? e.message : String(e) });
+      return 'failed';
+    }
+  }
+
+  /** Motivo gravado no item (reason ou erro), para o aviso. */
+  async function motivoDe(id: string): Promise<string> {
+    const [r] = await db.select({ reason: scheduleItems.reason, error: scheduleItems.error, status: scheduleItems.status }).from(scheduleItems).where(eq(scheduleItems.id, id));
+    return (r?.reason ?? r?.error ?? r?.status ?? '?').slice(0, 160);
+  }
+
+  /**
+   * Motivos que valem para o slot inteiro (outro item cairia igual): não adianta tentar o próximo. São regras de
+   * propósito (canal desligado, silêncio, intervalo mínimo), então não avisa; canal pausado já avisa ao pausar.
+   */
+  const MOTIVOS_DO_SLOT = new Set(['canal_desligado', 'atrasado', 'janela_silencio', 'intervalo_minimo']);
+
+  /**
+   * P27d: o item do slot falhou ou foi barrado → o próximo da fila do canal tenta o MESMO horário (até
+   * `retentativasSlot` vezes), em vez de perder o slot. Cada falha vai ao Telegram com o motivo.
+   */
+  async function salvarSlot(primeiro: ItemRow, out: DespachoResult): Promise<void> {
+    const c = primeiro.channel!;
+    const slot = primeiro.scheduledAt;
+    const hora = bahiaHHMM(slot);
+    const avisar = (t: string) => deps.notify?.(t).catch((e) => deps.log({ type: 'agenda.aviso_falhou', err: e instanceof Error ? e.message : String(e) }));
+    let motivo = await motivoDe(primeiro.id);
+    const nomeDe = async (productId: string | null) => {
+      const [p] = productId ? await db.select({ n: products.vitrineNumber, t: products.title }).from(products).where(eq(products.id, productId)) : [];
+      return p ? `#${p.n} ${p.t.slice(0, 40)}` : '?';
+    };
+    const max = cfg.retentativasSlot;
+    let falhou = { id: primeiro.id, productId: primeiro.productId };
+    for (let tentativa = 1; ; tentativa++) {
+      const doSlot = MOTIVOS_DO_SLOT.has(motivo) || motivo.startsWith('canal_pausado') || !(await getFlags(db))[`canal_${c}`];
+      if (doSlot) return;
+      if (tentativa > max) {
+        await avisar(`⚠️ ${CANAL_NOME[c]} ${hora}: ${await nomeDe(falhou.productId)} não saiu (${motivo}). Tentei ${max} da fila: slot perdido.`);
+        return;
+      }
+      // o próximo da fila (FIFO); V2 repetido no canal sai como sempre e não conta tentativa
+      let prox: ItemRow | undefined;
+      for (;;) {
+        [prox] = await db.select().from(scheduleItems).where(and(eq(scheduleItems.channel, c), eq(scheduleItems.status, 'queued'))).orderBy(asc(scheduleItems.scheduledAt), asc(scheduleItems.id)).limit(1);
+        if (!prox || prox.creativeId !== null || !(await repetido(c, prox.productId!, bahiaDay(slot)))) break;
+        await db.update(scheduleItems).set({ status: 'skipped', reason: `repeticao_${cfg.repeticaoDias}d`, updatedAt: deps.now() }).where(eq(scheduleItems.id, prox.id));
+      }
+      if (!prox) {
+        await avisar(`⚠️ ${CANAL_NOME[c]} ${hora}: ${await nomeDe(falhou.productId)} não saiu (${motivo}). Fila vazia: slot perdido.`);
+        return;
+      }
+      await avisar(`⚠️ ${CANAL_NOME[c]} ${hora}: ${await nomeDe(falhou.productId)} não saiu (${motivo}). Tentando o próximo da fila (${tentativa}/${max}): ${await nomeDe(prox.productId)}.`);
+      let claimed: ItemRow | undefined;
+      try {
+        [claimed] = await db
+          .update(scheduleItems)
+          .set({ status: 'publishing', scheduledAt: slot, day: bahiaDay(slot), updatedAt: deps.now() })
+          .where(and(eq(scheduleItems.id, prox.id), eq(scheduleItems.status, 'queued')))
+          .returning();
+      } catch (e) {
+        if (!isUnique(e)) throw e;
+        return; // outro despacho ocupou o horário
+      }
+      if (!claimed) continue;
+      deps.log({ type: 'agenda.slot_retentativa', canal: c, slot: slot.toISOString(), tentativa, itemId: claimed.id, anterior: falhou.id, motivo });
+      const r = await tentar(claimed);
+      out[r]++;
+      if (r === 'published') {
+        await avisar(`✅ ${CANAL_NOME[c]} ${hora}: saiu ${await nomeDe(claimed.productId)} no lugar (tentativa ${tentativa}/${max}).`);
+        return;
+      }
+      motivo = await motivoDe(claimed.id);
+      falhou = { id: claimed.id, productId: claimed.productId };
+    }
   }
 
   /**

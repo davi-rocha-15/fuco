@@ -365,16 +365,18 @@ describe('disparo: recheck de preço e publicador dry-run', () => {
     expect(f.published).toEqual([]);
     expect(await doCanal(p.packageId, 'whatsapp')).toMatchObject({ status: 'changed', reason: 'preco_mudou' });
     expect(await doCanal(p.packageId, 'instagram_reels')).toMatchObject({ status: 'changed', reason: 'preco_mudou' });
-    expect(f.notes).toHaveLength(1);
-    expect(f.notes[0]).toMatch(/preço mudou, reaprove/i);
-    expect(f.notes[0]).toContain('R$ 10,99');
-    expect(f.notes[0]).toContain('R$ 12,99');
+    // P27d: + 1 aviso do slot (fila vazia, slot perdido)
+    const reaprove = f.notes.filter((t) => /preço mudou, reaprove/i.test(t));
+    expect(reaprove).toHaveLength(1);
+    expect(reaprove[0]).toContain('R$ 10,99');
+    expect(reaprove[0]).toContain('R$ 12,99');
+    expect(f.notes.filter((t) => /Fila vazia: slot perdido/.test(t))).toHaveLength(1);
     expect(await ctx.db.select().from(creativeRequests).where(eq(creativeRequests.sourcePackageId, p.packageId))).toHaveLength(1);
     expect(await ctx.db.select().from(publications)).toHaveLength(0);
     // nada mais sai desse pacote
     f.clock = B('2026-11-27', '12:00');
     expect(await svc.despachar()).toMatchObject({ published: 0, changed: 0 });
-    expect(f.notes).toHaveLength(1);
+    expect(f.notes).toHaveLength(2);
   });
 
   test('falha no recheck → skipped com motivo; não publica', async () => {
