@@ -47,6 +47,8 @@ import { registerMetricasRoutes } from './routes/metricas.js';
 import { registerTendenciasRoutes } from './routes/tendencias.js';
 import { createAlert } from './alerts.js';
 import { linhaMetricas } from './metrics/report.js';
+import { createAnimadosService, type AnimadosService } from './animados/service.js';
+import { registerAnimadosRoutes } from './routes/animados.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -65,6 +67,8 @@ declare module 'fastify' {
     /** P24: publicador de Shorts e o 1º Short (aprovação no Telegram). */
     youtube: YoutubeService;
     youtubePrimeiro: YoutubePrimeiro;
+    /** P27a: vídeos animados (importar, lote no Telegram). */
+    animados: AnimadosService;
   }
 }
 
@@ -309,7 +313,21 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     storyPrevia = (jobId) => story.pronta(jobId);
     const ytPrimeiro = createYoutubePrimeiro(canais);
     app.decorate('youtubePrimeiro', ytPrimeiro);
-    app.decorate('canaisCallback', canaisCallback(canais, primeiro, story, ytPrimeiro));
+    // P27a: vídeos animados. Aprovar no Telegram roda o planejador por canal na hora.
+    const animados = createAnimadosService({
+      db,
+      rules: reviewRules,
+      now,
+      mediaRoot: deps.media?.root,
+      notify: () => deps.agentesNotify?.(),
+      notifyVideo: () => deps.notifyVideo?.(),
+      onAprovado: () => agenda.planejarCanais(),
+      log: (o) => app.log.info({ animados: o }, String(o.type)),
+    });
+    app.decorate('animados', animados);
+    registerAnimadosRoutes(app, animados);
+    const cbCanais = canaisCallback(canais, primeiro, story, ytPrimeiro);
+    app.decorate('canaisCallback', async (data: string) => (await animados.callback(data)) ?? cbCanais(data));
     registerCanaisRoutes(app, canais, primeiro, story, ytPrimeiro);
     const approval = createApprovalService({
       db,

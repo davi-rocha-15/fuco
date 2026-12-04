@@ -31,12 +31,17 @@ export const LINK_SOURCES = ['generated', 'manual'] as const;
 export const PRODUCT_STATUSES = ['researched', 'linked', 'extracted', 'creatives', 'approval', 'scheduled', 'published', 'archived'] as const;
 export const MEDIA_KINDS = ['photo', 'audio', 'video', 'thumbnail', 'preview'] as const;
 /** De onde veio o arquivo de mídia (P07). `shopee_api` = imageUrl devolvida pela API de afiliados. `tts` = narração (P08). `render` = vídeo do Remotion (P09). */
-export const MEDIA_ORIGINS = ['shopee_api', 'generated', 'tts', 'render'] as const;
+/** P27a: `animado` = vídeo animado importado do ~/fuco-videos (`fuco animados importar`). */
+export const MEDIA_ORIGINS = ['shopee_api', 'generated', 'tts', 'render', 'animado'] as const;
 /** Fila de render (P09). Um job `running` por vez (índice único parcial). */
 /** P15b: `story` = Story de oferta (StoryOferta, sem voz), renderizado perto do horário do story. */
 export const RENDER_JOB_KINDS = ['v2', 'story'] as const;
 export const RENDER_JOB_STATUSES = ['queued', 'running', 'done', 'failed'] as const;
-export const CREATIVE_KINDS = ['photo', 'v1', 'v2', 'v3', 'story'] as const;
+/** P27a: `animado` = vídeo animado (modelo A/B/C/D) de 1 ou mais produtos, sem preço no vídeo. */
+export const CREATIVE_KINDS = ['photo', 'v1', 'v2', 'v3', 'story', 'animado'] as const;
+export const ANIMADO_MODELOS = ['A', 'B', 'C', 'D'] as const;
+/** P27a: lote de vídeos animados no Telegram: pendente → enviado (o pacote saiu). */
+export const ANIMADO_LOTE_STATUSES = ['pending', 'sent'] as const;
 export const CREATIVE_STATUSES = ['pending', 'rendering', 'ready', 'failed', 'discarded'] as const;
 /** P11: pending → approved | rejected | expired | regenerate ("Pedir outro"). Estado final não muda mais. */
 export const APPROVAL_STATUSES = ['pending', 'approved', 'rejected', 'expired', 'regenerate'] as const;
@@ -204,7 +209,22 @@ export const media = pgTable(
     check('media_duration_ck', sql`${t.durationMs} is null or ${t.durationMs} > 0`),
     check('media_tts_ck', sql`${t.origin} is distinct from 'tts' or (${t.ttsEngine} is not null and ${t.ttsVoice} is not null and ${t.durationMs} is not null)`),
     check('media_render_ck', sql`${t.origin} is distinct from 'render' or (${t.kind} in ('video', 'preview') and ${t.durationMs} is not null)`),
+    check('media_animado_ck', sql`${t.origin} is distinct from 'animado' or (${t.kind} = 'video' and ${t.durationMs} is not null)`),
   ],
+);
+
+/** P27a: lote de vídeos animados importados juntos: UM pacote no Telegram ("Aprovar todos" / "Ver um a um"). */
+export const animadoLotes = pgTable(
+  'animado_lotes',
+  {
+    id: id(),
+    status: text('status', { enum: ANIMADO_LOTE_STATUSES }).notNull().default('pending'),
+    sentAt: ts('sent_at'),
+    sendAttempts: integer('send_attempts').notNull().default(0),
+    sendError: text('send_error'),
+    createdAt: createdAt(),
+  },
+  (t) => [check('animado_lotes_status_ck', oneOf(t.status, ANIMADO_LOTE_STATUSES))],
 );
 
 export const creatives = pgTable(
@@ -217,14 +237,44 @@ export const creatives = pgTable(
     platform: text('platform', { enum: PLATFORMS }),
     mediaId: uuid('media_id').references(() => media.id),
     priceSnapshotCents: cents('price_snapshot_cents'),
+    /**
+     * P27a (animado): pending = esperando aprovação no Telegram → ready (aprovado) | discarded (reprovado).
+     * Demais tipos: o ciclo do render.
+     */
     status: text('status', { enum: CREATIVE_STATUSES }).notNull().default('pending'),
+    /** P27a: modelo do vídeo animado (A/B/C/D), sha256 do MP4 (importar de novo não duplica) e legenda sugerida (já revisada). */
+    modelo: text('modelo', { enum: ANIMADO_MODELOS }),
+    sha256: text('sha256'),
+    legenda: text('legenda'),
+    loteId: uuid('lote_id').references(() => animadoLotes.id, { onDelete: 'set null' }),
+    decidedAt: ts('decided_at'),
     createdAt: createdAt(),
   },
   (t) => [
     index('creatives_product_idx').on(t.productId),
+    uniqueIndex('creatives_sha256_uq').on(t.sha256).where(sql`${t.sha256} is not null`),
+    index('creatives_lote_idx').on(t.loteId),
+    check('creatives_animado_ck', sql`${t.kind} <> 'animado' or (${t.modelo} is not null and ${t.sha256} is not null and ${t.mediaId} is not null and ${t.legenda} is not null)`),
+    check('creatives_modelo_ck', sql`${t.modelo} is null or ${oneOf(t.modelo, ANIMADO_MODELOS)}`),
     check('creatives_kind_ck', oneOf(t.kind, CREATIVE_KINDS)),
     check('creatives_status_ck', oneOf(t.status, CREATIVE_STATUSES)),
     check('creatives_platform_ck', sql`${t.platform} is null or (${t.kind} = 'v2' and ${oneOf(t.platform, PLATFORMS)})`),
+  ],
+);
+
+/** P27a: produtos de um criativo animado, em ordem. Posição 0 = o principal (o link do WhatsApp). */
+export const creativeProducts = pgTable(
+  'creative_products',
+  {
+    creativeId: uuid('creative_id').notNull().references(() => creatives.id, { onDelete: 'cascade' }),
+    productId: uuid('product_id').notNull().references(() => products.id, { onDelete: 'restrict' }),
+    position: integer('position').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.creativeId, t.productId] }),
+    uniqueIndex('creative_products_position_uq').on(t.creativeId, t.position),
+    index('creative_products_product_idx').on(t.productId),
+    check('creative_products_position_ck', sql`${t.position} >= 0`),
   ],
 );
 
@@ -418,6 +468,11 @@ export const scheduleItems = pgTable(
     /** P13: canal da agenda. null só em itens antigos. */
     channel: text('channel', { enum: CHANNELS }),
     platform: text('platform', { enum: PLATFORMS }),
+    /**
+     * P27a: vídeo animado deste item (null = o vídeo V2 / foto do pacote). Com ele, `packageId` e `productId` são do
+     * produto principal (o pacote aprovado e vigente na hora de entrar na fila).
+     */
+    creativeId: uuid('creative_id').references(() => creatives.id, { onDelete: 'restrict' }),
     /** Horário do item. Em `queued`: a hora em que entrou na fila (o horário de verdade sai ao preencher). */
     scheduledAt: ts('scheduled_at').notNull(),
     /** P13: dia da agenda em America/Bahia (YYYY-MM-DD). null enquanto `queued`. */
@@ -435,7 +490,11 @@ export const scheduleItems = pgTable(
     index('schedule_items_product_channel_idx').on(t.productId, t.channel, t.scheduledAt),
     index('schedule_items_day_idx').on(t.day, t.channel),
     /** Um item por canal por pacote: aprovar de novo (clique duplo, automático + manual) não duplica. */
-    uniqueIndex('schedule_items_package_channel_uq').on(t.packageId, t.channel).where(sql`${t.channel} is not null`),
+    uniqueIndex('schedule_items_package_channel_uq').on(t.packageId, t.channel).where(sql`${t.channel} is not null and ${t.creativeId} is null`),
+    /** P27a: o mesmo vídeo animado não repete no mesmo canal (pulado/cancelado pode voltar à fila depois). */
+    uniqueIndex('schedule_items_creative_channel_uq')
+      .on(t.creativeId, t.channel)
+      .where(sql`${t.creativeId} is not null and ${t.status} in ('queued', 'scheduled', 'paused', 'publishing', 'published')`),
     /** Um horário ocupado por canal: duas aprovações ao mesmo tempo não pegam o mesmo horário. */
     uniqueIndex('schedule_items_channel_slot_uq').on(t.channel, t.scheduledAt).where(sql`${t.channel} is not null and ${t.status} in ('scheduled', 'publishing', 'published')`),
     check('schedule_items_network_ck', oneOf(t.network, NETWORKS)),

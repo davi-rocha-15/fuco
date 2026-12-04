@@ -127,6 +127,13 @@
       "when": 1796408194225,
       "tag": "0017_p13c_pedido_falho",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796412123424,
+      "tag": "0018_p27a_animados",
+      "breakpoints": true
     }
   ]
 }

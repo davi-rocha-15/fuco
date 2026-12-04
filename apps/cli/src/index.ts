@@ -2,6 +2,8 @@
 // Lê FUCO_URL e FUCO_KEY do ambiente e imprime JSON.
 // Exit: 0 sucesso · 2 erro de regra (validação local ou 4xx da API) · 1 uso, ambiente, rede ou 5xx.
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
@@ -12,6 +14,7 @@ import {
   type LinkRules,
   type Platform,
 } from '@fuco/shared';
+import { ffprobe, importarAnimados, type Probe } from './animados.js';
 
 export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
@@ -21,6 +24,8 @@ export interface CliDeps {
   linkRules?: LinkRules;
   stdout: (s: string) => void;
   stderr: (s: string) => void;
+  /** P27a: ffprobe (testes trocam por um falso). */
+  probe?: Probe;
 }
 
 export const LINK_SOURCES = ['generated', 'manual'] as const;
@@ -44,6 +49,8 @@ const USAGE = `uso:
   fuco agenda [hoje|amanha|AAAA-MM-DD] | despachar      (agenda de publicações por canal, P13; despachar: só admin)
   fuco metricas [hoje|semana]       (P20: por publicação, conta por dia e comissões pendentes/confirmadas; padrão: semana)
   fuco pedidos [--status open|done|cancelled|all]     (pedidos de novo criativo, do "Pedir outro"; padrão: abertos)
+  fuco animados importar [--dir <pasta>] [--midia <MEDIA_ROOT>]
+                                    (P27a, só admin: MP4 + .txt ao lado; padrão ~/fuco-videos/saida e $MEDIA_ROOT)
   fuco midia limpar [--dry-run]     (só admin: fica o último render e prévia por produto; apaga órfãos)
   fuco llm cota | autorizar --agente <a> --modelo <m> | registrar --agente <a> --modelo <m> --qtd <n> [--status 503]
 ambiente: FUCO_URL, FUCO_KEY (opcional: FUCO_LINK_RULES)`;
@@ -352,7 +359,22 @@ async function agentes(api: Api, sub: string | undefined, args: string[]): Promi
   }
 }
 
-const COMMANDS = ['produto', 'link', 'preco', 'orcamento', 'flags', 'receita', 'estorno', 'llm', 'video', 'midia', 'pedidos', 'agentes', 'agenda', 'metricas'];
+/** fuco animados importar (P27a). */
+async function animados(api: Api, deps: CliDeps, sub: string | undefined, args: string[]): Promise<unknown> {
+  if (sub !== 'importar') throw usage(`subcomando desconhecido: animados ${sub ?? ''}`);
+  const { values } = parseArgs({ args, options: { dir: { type: 'string' }, midia: { type: 'string' } } });
+  const midia = values.midia ?? deps.env.MEDIA_ROOT;
+  if (!midia) throw usage('defina --midia ou MEDIA_ROOT (a pasta de mídia do Core)');
+  const dir = values.dir ?? join(deps.env.HOME ?? homedir(), 'fuco-videos', 'saida');
+  return importarAnimados(api, {
+    dir,
+    midia,
+    probe: deps.probe ?? ffprobe,
+    regra: (e) => (e instanceof Exit && e.code === 2 ? { reason: String(e.payload.reason ?? 'recusado'), ...(e.payload.message ? { message: String(e.payload.message) } : {}) } : null),
+  });
+}
+
+const COMMANDS = ['produto', 'link', 'preco', 'orcamento', 'flags', 'receita', 'estorno', 'llm', 'video', 'midia', 'pedidos', 'agentes', 'agenda', 'metricas', 'animados'];
 
 export async function run(argv: string[], deps: CliDeps): Promise<number> {
   const print = (o: unknown) => deps.stdout(`${JSON.stringify(o, null, 2)}\n`);
@@ -388,6 +410,8 @@ export async function run(argv: string[], deps: CliDeps): Promise<number> {
                       ? await agentes(api, sub, rest)
                     : cmd === 'agenda'
                       ? await agenda(api, sub)
+                    : cmd === 'animados'
+                      ? await animados(api, deps, sub, rest)
                     : cmd === 'metricas'
                       ? await metricas(api, sub)
                     : cmd === 'pedidos'
