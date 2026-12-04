@@ -14,7 +14,7 @@
 // Nesta task todo publicador é dry-run: grava o que seria publicado e não chama rede social nenhuma.
 import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
-import { MODELOS_COM_PRECO_NA_TELA } from '@fuco/shared';
+import { MODELOS_PALPITE } from '@fuco/shared';
 import type { Db } from '../db/client.js';
 import { agentCandidates, alerts, approvalPackages, captions, CHANNELS, creativeProducts, creativeRequests, creatives, listings, media, products, publications, renderJobs, scheduleItems } from '../db/schema.js';
 import { pacoteVigente, produtosDoAnimado } from '../animados/service.js';
@@ -131,7 +131,6 @@ export interface DespachoResult {
 const ATIVOS = ['scheduled', 'publishing', 'published'] as const;
 /** Ainda não saiu: fila, horário marcado ou canal pausado. */
 const PENDENTES = ['queued', 'scheduled', 'paused'] as const;
-const MODELOS_COM_PRECO = new Set<string>(MODELOS_COM_PRECO_NA_TELA);
 const DIA_MS = 86_400_000;
 const isUnique = (e: unknown): boolean => {
   const err = e as { code?: string; cause?: { code?: string } };
@@ -323,7 +322,7 @@ export function createAgendaService(deps: AgendaDeps) {
       .orderBy(asc(scheduleItems.scheduledAt));
     let n = 0;
     for (const { i, modelo, crStatus } of velhos) {
-      if (i.creativeId !== null && (crStatus !== 'ready' || (modelo !== null && MODELOS_COM_PRECO.has(modelo)))) continue;
+      if (i.creativeId !== null && (crStatus !== 'ready' || (modelo !== null && cfg.animados.precoNaTela.includes(modelo)))) continue;
       // só volta com um pacote aprovado DEPOIS do preço mudar (o vigente de antes ainda tem o preço velho)
       if (!pkg.decidedAt || pkg.decidedAt.getTime() < i.updatedAt.getTime()) continue;
       try {
@@ -743,7 +742,7 @@ export function createAgendaService(deps: AgendaDeps) {
         await precoMudou(pkg, snap?.priceCents ?? null, l.priceCents);
         await db.update(scheduleItems).set({ status: 'changed', reason: 'preco_mudou', updatedAt: now }).where(eq(scheduleItems.id, item.id));
         const p = prodDe.get(l.productId);
-        if (cr.modelo !== null && MODELOS_COM_PRECO.has(cr.modelo)) {
+        if (cr.modelo !== null && cfg.animados.precoNaTela.includes(cr.modelo)) {
           // P27e: preço velho NA TELA: o vídeo não serve mais em canal nenhum. A fábrica refaz (03h) se todos os
           // produtos seguirem aprovados; senão fica descartado.
           await db.update(creatives).set({ status: 'discarded', descarteMotivo: 'preco_mudou' }).where(eq(creatives.id, cr.id));
@@ -787,6 +786,7 @@ export function createAgendaService(deps: AgendaDeps) {
       produtos: ls.map((l) => ({ nome: prodDe.get(l.productId)!.title, porCents: l.priceCents!, deCents: deDe(l) })),
       conferidoEm,
       link,
+      palpite: cr.modelo !== null && MODELOS_PALPITE.includes(cr.modelo),
       ...(c === 'tiktok_manual' || c === 'tiktok' ? { hashtags: hashtagsDe(tk, principal.category) } : {}),
     });
     const payload: PublishPayload = {

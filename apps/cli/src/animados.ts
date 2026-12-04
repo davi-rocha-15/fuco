@@ -141,6 +141,7 @@ export async function exportarInsumos(api: Caller, o: { dest: string; midia: str
     await copyFile(origem, join(o.dest, 'fotos', `${p.id}.jpg`));
     ok.push(p);
   }
+  // P27f: nunca leva preço (o F não revela na tela; o preço conferido vai na legenda, na hora de publicar)
   const json = `[\n${ok.map((p) => `  ${JSON.stringify({ id: p.id, nome: p.nome, categoria: p.categoria, beneficio: p.beneficio })}`).join(',\n')}\n]\n`;
   await writeFile(join(o.dest, 'produtos.json.tmp'), json);
   await rename(join(o.dest, 'produtos.json.tmp'), join(o.dest, 'produtos.json'));
