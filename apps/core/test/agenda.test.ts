@@ -101,7 +101,7 @@ describe('gerar itens ao aprovar', () => {
       whatsapp: '2026-11-26 21:30 scheduled',
       instagram_stories: '2026-11-26 21:00 scheduled',
       tiktok: '2026-11-26 19:30 scheduled',
-      instagram_reels: '2026-11-27 12:00 scheduled', // 19:00 já chegou: o dia da agenda dos Reels é amanhã
+      instagram_reels: '2026-11-26 20:30 scheduled', // P13c: 3º horário dos Reels (20:30) ainda livre hoje
     });
     expect((await ctx.post(`/v1/packages/${p.id}/decision`, { version: 1, decision: 'approve' })).body.outcome).toBe('already');
     await ctx.app.agenda.planejar(p.id);
@@ -540,12 +540,13 @@ describe('visibilidade', () => {
     expect(hoje.status).toBe(200);
     expect(hoje.body).toMatchObject({ dia: '2026-11-26', canais: { whatsapp: true, instagram_reels: true, instagram_stories: false, tiktok: false } });
     expect(hoje.body.itens).toEqual([
+      expect.objectContaining({ canal: 'instagram_reels', hora: '20:30', status: 'scheduled' }),
       expect.objectContaining({ canal: 'whatsapp', hora: '21:30', status: 'scheduled', produto: 'Organizador de Gaveta', categoria: 'casa', vitrine: expect.any(Number) }),
     ]);
     const amanha = await ctx.get('/v1/agenda?dia=amanha');
     expect(amanha.body.dia).toBe('2026-11-27');
-    expect(amanha.body.itens.map((i: any) => `${i.canal} ${i.hora}`)).toEqual(['instagram_reels 12:00']);
-    expect((await ctx.get('/v1/agenda?dia=2026-11-27')).body.itens).toHaveLength(1);
+    expect(amanha.body.itens).toEqual([]);
+    expect((await ctx.get('/v1/agenda?dia=2026-11-26')).body.itens).toHaveLength(2);
     expect((await ctx.get('/v1/agenda')).body.dia).toBe('2026-11-26');
     expect((await ctx.get('/v1/agenda?dia=ontem')).status).toBe(400);
     expect((await ctx.get('/v1/agenda', ctx.KEY.shopee)).status).toBe(200);

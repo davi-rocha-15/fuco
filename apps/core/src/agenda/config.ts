@@ -51,6 +51,8 @@ const schema = z.object({
   toleranciaAtrasoMin: z.number().int().min(1),
   /** De quantos em quantos minutos o Core confere os itens vencidos. */
   despachoMin: z.number().int().min(1),
+  /** P13c: de quantos em quantos minutos o planejador completa a agenda de cada canal ligado. */
+  planejadorMin: z.number().int().min(1).default(60),
   canais: z.object(Object.fromEntries(CHANNELS.map((c) => [c, canal])) as Record<Channel, typeof canal>),
   tetosCompartilhados: z.array(z.object({ nome: z.string().min(1), canais: z.array(z.enum(CHANNELS)).min(2), tetoDiario: z.number().int().min(0), nota: z.string().optional() })),
 });

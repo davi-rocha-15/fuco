@@ -24,7 +24,7 @@ describe('config/agenda.json', () => {
     expect(cfg.canais.whatsapp.slots).toHaveLength(6);
     expect(cfg.canais.whatsapp.slots[0]).toBe('08:00');
     expect(cfg.canais.whatsapp.slots.at(-1)).toBe('21:30');
-    expect(cfg.canais.instagram_reels.tetoDiario).toBe(2);
+    expect(cfg.canais.instagram_reels).toMatchObject({ tetoDiario: 3, slots: ['12:00', '17:00', '20:30'] }); // P13c: 3 Reels por dia
     expect(cfg.canais.instagram_stories).toMatchObject({ tetoDiario: 4, slots: ['09:00', '12:30', '18:00', '21:00'] });
     expect(cfg.canais.tiktok.tetoDiario).toBe(2);
     expect(cfg.repeticaoDias).toBe(7);
@@ -72,8 +72,8 @@ describe('config/agenda.json', () => {
 describe('horários do dia', () => {
   test('slotsDoDia converte para UTC em America/Bahia (UTC-3, sem horário de verão)', () => {
     const s = slotsDoDia(cfg, 'instagram_reels', '2026-12-02');
-    expect(s.map((d) => d.toISOString())).toEqual(['2026-12-02T15:00:00.000Z', '2026-12-02T22:00:00.000Z']);
-    expect(s.map(hhmm)).toEqual(['12:00', '19:00']);
+    expect(s.map((d) => d.toISOString())).toEqual(['2026-12-02T15:00:00.000Z', '2026-12-02T20:00:00.000Z', '2026-12-02T23:30:00.000Z']);
+    expect(s.map(hhmm)).toEqual(['12:00', '17:00', '20:30']);
   });
 
   test('janela de silêncio que cruza a meia-noite: 22:00 até 08:00', () => {
