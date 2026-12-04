@@ -53,6 +53,8 @@ const schema = z.object({
   despachoMin: z.number().int().min(1),
   /** P13c: de quantos em quantos minutos o planejador completa a agenda de cada canal ligado. */
   planejadorMin: z.number().int().min(1).default(60),
+  /** P27b: hora (America/Bahia) do aviso diário de canal ligado com fila vazia para amanhã. */
+  filaVaziaAviso: HHMM.default('19:00'),
   /**
    * P27a: vídeos animados. `canais` = onde podem sair; `porDia[canal]` = quantos do dia são animados enquanto houver
    * animado na fila (o resto fica para o V2; quando um dos dois não tem nada na fila, o outro pega o horário).

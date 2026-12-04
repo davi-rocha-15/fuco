@@ -6,6 +6,8 @@ import { z } from 'zod';
 const schema = z.object({
   fonte: z.string().optional(),
   produtosNovosPorDia: z.number().int().min(1),
+  /** P27b: a meta do dia nunca fica abaixo disso por causa da capacidade dos canais. */
+  metaMinimaPorDia: z.number().int().min(0).default(0),
   /** P14: a meta do dia vira no máximo a capacidade somada dos canais ligados (config/agenda.json). Sem canal ligado vale a de cima. */
   metaPelaCapacidadeDosCanais: z.boolean().default(false),
   maxPorVendedorPorDia: z.number().int().min(1),

@@ -194,7 +194,7 @@ const despacho = startDespacho({ svc: app.agenda, everyMs: agendaCfg.despachoMin
 app.log.info({ everyMin: agendaCfg.despachoMin, whatsapp: evolution ? 'real' : 'dry-run' }, 'agenda ligada');
 // Planejador por canal (P13c): de hora em hora (e 1 min depois de subir), cada canal ligado completa a agenda com os aprovados vigentes.
 // P27a: o mesmo relógio reenvia o lote de vídeos animados que não saiu (Telegram fora na hora da importação).
-const planejador = startPlanejador({ svc: { planejarCanais: async () => { await app.animados.enviarPendentes().catch(() => 0); return app.agenda.planejarCanais(); } }, everyMs: agendaCfg.planejadorMin * 60_000, firstDelayMs: 60_000, log: (e) => app.log.info({ agenda: e }, String(e.type)), warn: (e) => app.log.warn({ agenda: e }, String(e.type)) });
+const planejador = startPlanejador({ svc: { planejarCanais: async () => { await app.animados.enviarPendentes().catch(() => 0); const r = await app.agenda.planejarCanais(); await app.agenda.avisarFilaVazia().catch(() => []); return r; } }, everyMs: agendaCfg.planejadorMin * 60_000, firstDelayMs: 60_000, log: (e) => app.log.info({ agenda: e }, String(e.type)), warn: (e) => app.log.warn({ agenda: e }, String(e.type)) });
 app.log.info({ everyMin: agendaCfg.planejadorMin }, 'planejador por canal ligado');
 
 // Métricas (P20): a cada cicloMin, os insights vencidos; 1 vez por dia, a conta de ontem e as conversões.

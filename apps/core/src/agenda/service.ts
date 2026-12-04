@@ -921,6 +921,69 @@ export function createAgendaService(deps: AgendaDeps) {
     return out;
   }
 
+  /**
+   * P27b: publica AGORA o próximo item do canal (o de horário mais cedo; sem horário marcado, o mais antigo da fila,
+   * se o dia ainda cabe no teto). Mesmo caminho do despacho: recheck ≤ 60 min, preço igual ao aprovado, silêncio.
+   */
+  async function publicarAgora(c: Channel): Promise<{ itemId: string | null; desfecho: keyof DespachoResult | 'nada' }> {
+    const now = deps.now();
+    if (!(await getFlags(db))[`canal_${c}`]) throw new RuleError(409, 'canal_desligado');
+    if (emSilencio(cfg, c, now)) throw new RuleError(409, 'janela_silencio');
+    const [marcado] = await db
+      .select()
+      .from(scheduleItems)
+      .where(and(eq(scheduleItems.channel, c), eq(scheduleItems.status, 'scheduled')))
+      .orderBy(asc(scheduleItems.scheduledAt))
+      .limit(1);
+    let alvo = marcado;
+    if (!alvo) {
+      const hoje = bahiaDay(now);
+      if ((await ocupacao(c, hoje)).cheio) throw new RuleError(409, 'teto_do_dia');
+      [alvo] = await db.select().from(scheduleItems).where(and(eq(scheduleItems.channel, c), eq(scheduleItems.status, 'queued'))).orderBy(asc(scheduleItems.scheduledAt), asc(scheduleItems.id)).limit(1);
+    }
+    if (!alvo) return { itemId: null, desfecho: 'nada' };
+    const [claimed] = await db
+      .update(scheduleItems)
+      .set({ status: 'publishing', scheduledAt: now, day: bahiaDay(now), updatedAt: now })
+      .where(and(eq(scheduleItems.id, alvo.id), eq(scheduleItems.status, alvo.status)))
+      .returning();
+    if (!claimed) return { itemId: alvo.id, desfecho: 'nada' };
+    deps.log({ type: 'agenda.publicar_agora', itemId: claimed.id, canal: c });
+    try {
+      return { itemId: claimed.id, desfecho: await processar(claimed) };
+    } catch (e) {
+      await encerrar(claimed.id, 'failed', { error: e instanceof Error ? e.message : String(e) });
+      return { itemId: claimed.id, desfecho: 'failed' };
+    }
+  }
+
+  /**
+   * P27b: canal ligado sem nada para amanhã (fila vazia e nenhum horário marcado) → 1 aviso por canal por dia no
+   * Telegram, a partir de `filaVaziaAviso`. Devolve os canais avisados agora.
+   */
+  async function avisarFilaVazia(): Promise<Channel[]> {
+    const now = deps.now();
+    if (!deps.notify || bahiaHHMM(now) < cfg.filaVaziaAviso) return [];
+    const hoje = bahiaDay(now);
+    const amanha = bahiaDay(new Date(now.getTime() + DIA_MS));
+    const flags = await getFlags(db);
+    const out: Channel[] = [];
+    for (const c of CHANNELS.filter((x) => flags[`canal_${x}`])) {
+      const [r] = await db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(scheduleItems)
+        .where(and(eq(scheduleItems.channel, c), sql`(${scheduleItems.status} = 'queued' or (${scheduleItems.status} = 'scheduled' and ${scheduleItems.day} = ${amanha}))`));
+      if (r!.n > 0) continue;
+      const msg = `📭 Fila do ${CANAL_NOME[c]} vazia amanhã: nada aprovado esperando horário nesse canal.`;
+      const novo = await db.insert(alerts).values({ dedupeKey: `fila_vazia:${c}:${hoje}`, kind: 'fila_vazia', message: msg }).onConflictDoNothing().returning({ k: alerts.dedupeKey });
+      if (novo.length === 0) continue;
+      out.push(c);
+      await deps.notify(msg).catch((e) => deps.log({ type: 'agenda.aviso_falhou', err: e instanceof Error ? e.message : String(e) }));
+    }
+    if (out.length > 0) deps.log({ type: 'agenda.fila_vazia', canais: out });
+    return out;
+  }
+
   async function agendaDoDia(day: string): Promise<{ dia: string; canais: Record<Channel, boolean>; fila: Record<Channel, number>; itens: AgendaItemView[] }> {
     const flags = await getFlags(db);
     const naFila = await db.select({ c: scheduleItems.channel, n: sql<number>`count(*)::int` }).from(scheduleItems).where(eq(scheduleItems.status, 'queued')).groupBy(scheduleItems.channel);
@@ -971,7 +1034,7 @@ export function createAgendaService(deps: AgendaDeps) {
     return ligados.length === 0 ? null : capacidadeDiaria(cfg, ligados);
   }
 
-  return { planejar, planejarCanais, preencher, prepararStories, capacidadeLigada, pausarCanal, retomarCanal, payloadDeTeste, payloadStoryDeTeste, previaStory, cancelarPacote, despachar, agendaDoDia, textoAgenda, hoje };
+  return { planejar, planejarCanais, publicarAgora, avisarFilaVazia, preencher, prepararStories, capacidadeLigada, pausarCanal, retomarCanal, payloadDeTeste, payloadStoryDeTeste, previaStory, cancelarPacote, despachar, agendaDoDia, textoAgenda, hoje };
 }
 
 export type AgendaService = ReturnType<typeof createAgendaService>;

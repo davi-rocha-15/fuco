@@ -130,7 +130,7 @@ describe('busca e seleção', () => {
       [CAT.pets]: [oferta('p1', 'c', 'Comedouro para gato')],
       [CAT.beleza]: [oferta('b1', 'd', 'Escova de cabelo')],
     });
-    const { svc } = servico({ cfg: { produtosNovosPorDia: 8, metaPelaCapacidadeDosCanais: true }, shopee: ofertas(), capacidadeCanais: async () => 2 });
+    const { svc } = servico({ cfg: { produtosNovosPorDia: 8, metaPelaCapacidadeDosCanais: true, metaMinimaPorDia: 0 }, shopee: ofertas(), capacidadeCanais: async () => 2 });
     expect((await svc.buscar()).proposed).toBe(2);
     expect((await svc.status()).limits).toMatchObject({ produtosNovosPorDia: 8, metaHoje: 2 });
     await ctx.reset();
@@ -139,6 +139,22 @@ describe('busca e seleção', () => {
     await ctx.reset();
     const desligada = servico({ cfg: { produtosNovosPorDia: 3, metaPelaCapacidadeDosCanais: false }, shopee: ofertas(), capacidadeCanais: async () => 1 });
     expect((await desligada.svc.buscar()).proposed).toBe(3);
+  });
+
+  test('P27b: a capacidade dos canais não baixa a meta abaixo de metaMinimaPorDia (6); a da config continua o teto', async () => {
+    const { svc } = servico({ cfg: { produtosNovosPorDia: 8, metaPelaCapacidadeDosCanais: true, metaMinimaPorDia: 6 }, shopee: shopeeCom({}), capacidadeCanais: async () => 2 });
+    expect((await svc.status()).limits).toMatchObject({ metaHoje: 6 });
+    const grande = servico({ cfg: { produtosNovosPorDia: 8, metaPelaCapacidadeDosCanais: true, metaMinimaPorDia: 6 }, shopee: shopeeCom({}), capacidadeCanais: async () => 21 });
+    expect((await grande.svc.status()).limits).toMatchObject({ metaHoje: 8 });
+    const baixa = servico({ cfg: { produtosNovosPorDia: 4, metaPelaCapacidadeDosCanais: true, metaMinimaPorDia: 6 }, shopee: shopeeCom({}), capacidadeCanais: async () => 2 });
+    expect((await baixa.svc.status()).limits).toMatchObject({ metaHoje: 4 });
+  });
+
+  test('P27b: config do repositório: busca 4x por dia (07, 10, 13, 16) e meta mínima 6', () => {
+    const c = loadAgentesConfig();
+    expect(c.buscaAgendada.horarios).toEqual(['07:00', '10:00', '13:00', '16:00']);
+    expect(c.metaMinimaPorDia).toBe(6);
+    expect(c.produtosNovosPorDia).toBeGreaterThanOrEqual(6);
   });
 
   test('uma aba que falha na Shopee não derruba a busca; todas falhando, sim', async () => {

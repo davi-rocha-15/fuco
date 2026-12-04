@@ -46,7 +46,7 @@ const USAGE = `uso:
   fuco video ver <jobId>
   fuco agentes status|propostas|buscar|selecionar [itemId...]|despertar <agente>|encerrar <wakeId> <n>|preparar|reserva [--max N]|resumo
                                                     (agentes do Paperclip, P12: busca e preparo de produtos)
-  fuco agenda [hoje|amanha|AAAA-MM-DD] | despachar      (agenda de publicações por canal, P13; despachar: só admin)
+  fuco agenda [hoje|amanha|AAAA-MM-DD] | despachar | agora <canal>   (agenda por canal, P13; despachar/agora: só admin)
   fuco metricas [hoje|semana]       (P20: por publicação, conta por dia e comissões pendentes/confirmadas; padrão: semana)
   fuco pedidos [--status open|done|cancelled|all]     (pedidos de novo criativo, do "Pedir outro"; padrão: abertos)
   fuco animados importar [--dir <pasta>] [--midia <MEDIA_ROOT>]
@@ -313,8 +313,12 @@ async function midia(api: Api, sub: string | undefined, args: string[]): Promise
 }
 
 /** fuco agenda [hoje|amanha|AAAA-MM-DD] | despachar (P13). */
-async function agenda(api: Api, sub: string | undefined): Promise<unknown> {
+async function agenda(api: Api, sub: string | undefined, canal?: string): Promise<unknown> {
   if (sub === 'despachar') return api.call('POST', '/v1/agenda/despachar', {});
+  if (sub === 'agora') {
+    if (!canal) throw usage('use: fuco agenda agora <canal> (ex.: tiktok_manual)');
+    return api.call('POST', '/v1/agenda/agora', { canal });
+  }
   const dia = sub === undefined ? 'hoje' : sub === 'amanhã' ? 'amanha' : sub;
   if (dia !== 'hoje' && dia !== 'amanha' && !/^\d{4}-\d{2}-\d{2}$/.test(dia)) throw usage('use: fuco agenda [hoje|amanha|AAAA-MM-DD]');
   return api.call('GET', `/v1/agenda?dia=${dia}`);
@@ -409,7 +413,7 @@ export async function run(argv: string[], deps: CliDeps): Promise<number> {
                     : cmd === 'agentes'
                       ? await agentes(api, sub, rest)
                     : cmd === 'agenda'
-                      ? await agenda(api, sub)
+                      ? await agenda(api, sub, rest[0])
                     : cmd === 'animados'
                       ? await animados(api, deps, sub, rest)
                     : cmd === 'metricas'
