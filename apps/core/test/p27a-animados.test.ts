@@ -2,11 +2,13 @@
 // vigentes, Revisor na legenda), aprovar em lote no Telegram, planejar por canal sem repetir o vídeo, mix 2 animados
 // + 1 V2 nos Reels e, na hora de publicar, recheck de TODOS os produtos e legenda com o preço de agora.
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { run } from '../../cli/src/index.js';
 import { loadMediaRules } from '../src/extract/media.js';
 import { approvalPackages, creativeProducts, creatives, listings, media, publications, renderJobs, scheduleItems } from '../src/db/schema.js';
 import { setFlag } from '../src/services/flags.js';
@@ -349,5 +351,61 @@ describe('agenda', () => {
     // nem volta pelo planejador
     await ctx.app.agenda.planejarCanais();
     expect((await itensAnimados()).filter((i) => i.status === 'queued' || i.status === 'scheduled')).toHaveLength(0);
+  });
+});
+
+describe('fuco animados importar (CLI contra a API real)', () => {
+  test('lê MP4 + .txt, copia para o MEDIA_ROOT, importa; rodar de novo não duplica; um lote só', async () => {
+    await ctx.app.listen({ port: 0, host: '127.0.0.1' }).catch(() => undefined);
+    const url = `http://127.0.0.1:${(ctx.app.server.address() as AddressInfo).port}`;
+    const a = await aprovado({ title: 'Borrifador de azeite' });
+    const b = await aprovado({ title: 'Hamburgueira de isopor' });
+    const dir = mkdtempSync(join(tmpdir(), 'fuco-saida-'));
+    writeFileSync(join(dir, 'v1.mp4'), randomBytes(50));
+    writeFileSync(join(dir, 'v1.txt'), `Modelo: achado-do-dia\nIDs: ${a.productId}\n\n${LEGENDA}\n`);
+    writeFileSync(join(dir, 'v2.mp4'), randomBytes(50));
+    writeFileSync(join(dir, 'v2.txt'), `Modelo: quati-fucou\nIDs: ${a.productId}, ${b.productId}\n\n${LEGENDA}\n`);
+    writeFileSync(join(dir, 'v3.mp4'), randomBytes(50)); // 16:9: recusado antes de copiar
+    writeFileSync(join(dir, 'v3.txt'), `Modelo: B\nIDs: ${a.productId}\n\n${LEGENDA}\n`);
+    writeFileSync(join(dir, 'v4.mp4'), randomBytes(50)); // sem .txt
+    // o Core confere o arquivo no MEDIA_ROOT dele: no teste, o mesmo ROOT
+    const cli = async () => {
+      let out = '';
+      const code = await run(['animados', 'importar', '--dir', dir, '--midia', ROOT], {
+        env: { FUCO_URL: url, FUCO_KEY: ctx.KEY.admin },
+        stdout: (s) => (out += s),
+        stderr: () => {},
+        probe: async (p) => (p.endsWith('v3.mp4') ? { ...PROBE, width: 1920, height: 1080 } : PROBE),
+      });
+      return { code, json: JSON.parse(out) };
+    };
+    const r1 = await cli();
+    expect(r1.code).toBe(0);
+    expect(r1.json).toMatchObject({ importados: 2, jaExistiam: 0, recusados: 2, lote: { total: 2, enviado: true } });
+    const motivos = Object.fromEntries(r1.json.arquivos.map((x: { arquivo: string; status: string; motivo?: string }) => [x.arquivo, x.motivo ?? x.status]));
+    expect(motivos).toEqual({ 'v1.mp4': 'importado', 'v2.mp4': 'importado', 'v3.mp4': 'video_invalido', 'v4.mp4': 'sem_txt' });
+    const v2 = r1.json.arquivos.find((x: { arquivo: string }) => x.arquivo === 'v2.mp4');
+    expect(v2).toMatchObject({ modelo: 'A', produtos: 2 });
+    expect(readdirSync(join(ROOT, 'produtos', a.productId, 'video'))).toHaveLength(2);
+    expect(existsSync(join(ROOT, 'produtos', b.productId))).toBe(false);
+    expect(notes.filter((n) => n.text.includes('Lote de 2 vídeos animados'))).toHaveLength(1);
+
+    const r2 = await cli();
+    expect(r2.json).toMatchObject({ importados: 0, jaExistiam: 2, lote: { total: 0 } });
+    expect(await ctx.db.select().from(creatives)).toHaveLength(2);
+    expect(notes.filter((n) => n.text.includes('Lote de'))).toHaveLength(1);
+  });
+
+  test('produto não vigente: recusado e a cópia sai do MEDIA_ROOT', async () => {
+    await ctx.app.listen({ port: 0, host: '127.0.0.1' }).catch(() => undefined);
+    const url = `http://127.0.0.1:${(ctx.app.server.address() as AddressInfo).port}`;
+    const p = await aprovado({ status: 'pending' });
+    const dir = mkdtempSync(join(tmpdir(), 'fuco-saida-'));
+    writeFileSync(join(dir, 'x.mp4'), randomBytes(50));
+    writeFileSync(join(dir, 'x.txt'), `Modelo: C\nIDs: ${p.productId}\n\n${LEGENDA}\n`);
+    let out = '';
+    await run(['animados', 'importar', '--dir', dir, '--midia', ROOT], { env: { FUCO_URL: url, FUCO_KEY: ctx.KEY.admin }, stdout: (s) => (out += s), stderr: () => {}, probe: async () => PROBE });
+    expect(JSON.parse(out)).toMatchObject({ recusados: 1, arquivos: [{ status: 'recusado', motivo: 'produto_nao_vigente' }] });
+    expect(existsSync(join(ROOT, 'produtos', p.productId, 'video')) ? readdirSync(join(ROOT, 'produtos', p.productId, 'video')) : []).toHaveLength(0);
   });
 });
