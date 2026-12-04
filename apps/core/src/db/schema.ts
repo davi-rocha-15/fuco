@@ -41,8 +41,8 @@ export const CREATIVE_STATUSES = ['pending', 'rendering', 'ready', 'failed', 'di
 /** P11: pending → approved | rejected | expired | regenerate ("Pedir outro"). Estado final não muda mais. */
 export const APPROVAL_STATUSES = ['pending', 'approved', 'rejected', 'expired', 'regenerate'] as const;
 export const SCHEDULE_MODES = ['auto', 'semi'] as const;
-/** P11b: pedido de novo criativo ("Pedir outro"). open → done | cancelled; quem consome (P12/P13) fecha. */
-export const CREATIVE_REQUEST_STATUSES = ['open', 'done', 'cancelled'] as const;
+/** P11b: pedido de novo criativo ("Pedir outro"). open → done | cancelled; quem consome (P12/P13) fecha. P13c: `failed` = falhou N vezes (revisão), parou. */
+export const CREATIVE_REQUEST_STATUSES = ['open', 'done', 'cancelled', 'failed'] as const;
 /** Candidato dos agentes (P12): proposed (regras escolheram) → selected (agente confirmou) → preparing → packaged; skipped/failed saem. */
 export const AGENT_CANDIDATE_STATUSES = ['proposed', 'selected', 'preparing', 'packaged', 'skipped', 'failed'] as const;
 /**
@@ -323,6 +323,9 @@ export const creativeRequests = pgTable(
     productId: uuid('product_id').notNull().references(() => products.id, { onDelete: 'restrict' }),
     sourcePackageId: uuid('source_package_id').notNull().references(() => approvalPackages.id, { onDelete: 'restrict' }),
     status: text('status', { enum: CREATIVE_REQUEST_STATUSES }).notNull().default('open'),
+    /** P13c: tentativas de embalar que falharam (revisão, recheck). No limite vira `failed` e sai 1 aviso. */
+    attempts: integer('attempts').notNull().default(0),
+    lastError: text('last_error'),
     createdAt: createdAt(),
   },
   (t) => [

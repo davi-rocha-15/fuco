@@ -10,6 +10,7 @@ const query = z.object({ dia: z.union([z.enum(['hoje', 'amanha']), z.string().re
  * Agenda de publicações (P13).
  * - GET  /v1/agenda?dia=hoje|amanha|AAAA-MM-DD → {dia, canais (ligados), itens} (qualquer chave lê)
  * - POST /v1/agenda/despachar                  → confere os itens vencidos agora (só admin; o Core já faz sozinho)
+ * - POST /v1/agenda/planejar                   → P13c: roda o planejador por canal agora (só admin; o Core faz de hora em hora)
  */
 export function registerAgendaRoutes(app: FastifyInstance, svc: AgendaService): void {
   app.get('/v1/agenda', async (req) => {
@@ -20,5 +21,9 @@ export function registerAgendaRoutes(app: FastifyInstance, svc: AgendaService): 
   app.post('/v1/agenda/despachar', async (req) => {
     if (req.principal.role !== 'admin') throw new RuleError(403, 'admin_only');
     return svc.despachar();
+  });
+  app.post('/v1/agenda/planejar', async (req) => {
+    if (req.principal.role !== 'admin') throw new RuleError(403, 'admin_only');
+    return svc.planejarCanais();
   });
 }

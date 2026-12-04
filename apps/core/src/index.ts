@@ -17,7 +17,7 @@ import { loadAberturas } from './agentes/aberturas.js';
 import { loadAgentesConfig } from './agentes/config.js';
 import { startAgentesTick } from './agentes/tick.js';
 import { loadAgendaConfig, loadStoriesConfig } from './agenda/config.js';
-import { startDespacho } from './agenda/tick.js';
+import { startDespacho, startPlanejador } from './agenda/tick.js';
 import { createD1Client } from './vitrine/d1.js';
 import { startVitrineSync } from './vitrine/schedule.js';
 import { runSync } from './vitrine/sync.js';
@@ -187,11 +187,14 @@ if (config.TELEGRAM_BOT_TOKEN && config.TELEGRAM_ADMIN_ID.length > 0) {
 
 // Agentes (P12): avança o preparo e os pedidos de "Pedir outro" e manda o resumo diário. Sem LLM, sem gasto.
 const agentesTick = startAgentesTick({ svc: app.agentes, cfg: agentesCfg, now: () => new Date(), log: (e) => app.log.info({ agentes: e }, String(e.type)), warn: (e) => app.log.warn({ agentes: e }, String(e.type)) });
-app.log.info({ everyMin: agentesCfg.tickMin }, 'agentes ligados (preparo e pedidos)');
+app.log.info({ everyMin: agentesCfg.tickMin, buscaAgendada: agentesCfg.buscaAgendada.ligada ? agentesCfg.buscaAgendada.horarios : 'desligada' }, 'agentes ligados (busca agendada, preparo e pedidos)');
 
 // Agenda (P13): confere os itens vencidos (recheck ≤ 60 min, publicador do canal). Nesta fase todo publicador é dry-run.
 const despacho = startDespacho({ svc: app.agenda, everyMs: agendaCfg.despachoMin * 60_000, log: (e) => app.log.info({ agenda: e }, String(e.type)), warn: (e) => app.log.warn({ agenda: e }, String(e.type)) });
 app.log.info({ everyMin: agendaCfg.despachoMin, whatsapp: evolution ? 'real' : 'dry-run' }, 'agenda ligada');
+// Planejador por canal (P13c): de hora em hora (e 1 min depois de subir), cada canal ligado completa a agenda com os aprovados vigentes.
+const planejador = startPlanejador({ svc: app.agenda, everyMs: agendaCfg.planejadorMin * 60_000, firstDelayMs: 60_000, log: (e) => app.log.info({ agenda: e }, String(e.type)), warn: (e) => app.log.warn({ agenda: e }, String(e.type)) });
+app.log.info({ everyMin: agendaCfg.planejadorMin }, 'planejador por canal ligado');
 
 // Métricas (P20): a cada cicloMin, os insights vencidos; 1 vez por dia, a conta de ontem e as conversões.
 const alert = createAlert(db, async (t) => notifyTelegram?.(t), (o) => app.log.warn({ alerta: o }, String(o.type)));
@@ -231,6 +234,7 @@ for (const sig of ['SIGTERM', 'SIGINT'] as const) {
     vitrineSync?.stop();
     agentesTick.stop();
     despacho.stop();
+    planejador.stop();
     metricasTick.stop();
     vigia?.stop();
     void (approvalBot?.stop() ?? Promise.resolve())

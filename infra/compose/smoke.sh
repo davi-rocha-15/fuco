@@ -34,14 +34,14 @@ LAN_IP="$(env_get LAN_IP)"
 CORE_PORT="$(env_get CORE_PORT)"; CORE_PORT="${CORE_PORT:-18080}"
 
 echo "== 1. docker compose config -q"
-dc config -q || fail "docker compose config -q"
+dc --profile "*" config -q || fail "docker compose config -q"
 
 echo "== 2. portas publicadas (estático)"
-dc config --format json | LAN_IP="$LAN_IP" python3 -I "$DIR/check-ports.py" config \
+dc --profile "*" config --format json | LAN_IP="$LAN_IP" python3 -I "$DIR/check-ports.py" config \
   || fail "porta publicada fora de 127.0.0.1"
 
 echo "== 2b. MEDIA_ROOT montado em /midia"
-dc config --format json | MEDIA_ROOT="$(env_get MEDIA_ROOT)" python3 -I "$DIR/check-media.py" \
+dc --profile "*" config --format json | MEDIA_ROOT="$(env_get MEDIA_ROOT)" python3 -I "$DIR/check-media.py" \
   || fail "MEDIA_ROOT não montado em /midia"
 
 if [ "${SMOKE_SKIP_UP:-}" = "1" ]; then echo ok; exit 0; fi
