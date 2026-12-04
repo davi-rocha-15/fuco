@@ -9,8 +9,8 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { MODELO_LETRAS, validarVideoAnimado, type ModeloAnimado, type ProbeAnimado } from '@fuco/shared';
+import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { MODELO_LETRAS, MODELOS_ANIMADO, MODELOS_COM_PRECO_NA_TELA, validarVideoAnimado, type ModeloAnimado, type ProbeAnimado } from '@fuco/shared';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { animadoLotes, approvalPackages, creativeProducts, creatives, listings, media, products } from '../db/schema.js';
@@ -226,7 +226,7 @@ export function createAnimadosService(deps: AnimadosDeps) {
       .innerJoin(products, eq(products.id, approvalPackages.productId))
       .where(and(eq(approvalPackages.status, 'approved'), sql`${products.status} <> 'archived'`, sql`${approvalPackages.version} = (select max(p2.version) from approval_packages p2 where p2.product_id = ${approvalPackages.productId})`))
       .orderBy(asc(products.vitrineNumber));
-    if (vig.length === 0) return { produtos: [] };
+    if (vig.length === 0) return { produtos: [], refazer: [] };
     const ids = vig.map((v) => v.id);
     const fotos = await db.select({ p: media.productId, path: media.path }).from(media).where(and(inArray(media.productId, ids), eq(media.kind, 'photo'), isNull(media.deletedAt), eq(media.mimeType, 'image/jpeg'))).orderBy(asc(media.createdAt));
     const fotoDe = new Map<string, string>();
@@ -239,7 +239,31 @@ export function createAnimadosService(deps: AnimadosDeps) {
       const x = (d ?? '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s/)[0] ?? '';
       return (x.length >= 15 ? x : t).slice(0, 160);
     };
+    // P27e: animados com preço na tela descartados porque o preço mudou → refazer, se todos os produtos seguem
+    // aprovados e vigentes (com foto) e ainda não saiu um vídeo novo do mesmo modelo para eles.
+    const descartados = await db
+      .select({ id: creatives.id, modelo: creatives.modelo, createdAt: creatives.createdAt })
+      .from(creatives)
+      .where(and(eq(creatives.status, 'discarded'), eq(creatives.descarteMotivo, 'preco_mudou'), inArray(creatives.modelo, [...MODELOS_COM_PRECO_NA_TELA])));
+    const refazer: { creativeId: string; modelo: ModeloAnimado; nome: string; productIds: string[] }[] = [];
+    const vistos = new Set<string>();
+    for (const d of descartados) {
+      const pids = (await db.select({ p: creativeProducts.productId }).from(creativeProducts).where(eq(creativeProducts.creativeId, d.id)).orderBy(asc(creativeProducts.position))).map((r) => r.p);
+      if (pids.length === 0 || !pids.every((p) => ids.includes(p) && fotoDe.has(p))) continue;
+      const chave = `${d.modelo}:${pids.join(',')}`;
+      if (vistos.has(chave)) continue;
+      const [novo] = await db
+        .select({ id: creatives.id })
+        .from(creatives)
+        .innerJoin(creativeProducts, and(eq(creativeProducts.creativeId, creatives.id), eq(creativeProducts.position, 0)))
+        .where(and(eq(creatives.modelo, d.modelo!), eq(creativeProducts.productId, pids[0]!), sql`${creatives.status} <> 'discarded'`, gt(creatives.createdAt, d.createdAt)))
+        .limit(1);
+      if (novo) continue;
+      vistos.add(chave);
+      refazer.push({ creativeId: d.id, modelo: d.modelo!, nome: MODELOS_ANIMADO[d.modelo!], productIds: pids });
+    }
     return {
+      refazer,
       produtos: vig
         .filter((v) => fotoDe.has(v.id))
         .map((v) => {

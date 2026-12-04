@@ -128,7 +128,7 @@ export interface ProdutoInsumo {
  * benefício) e `<dest>/fotos/<id>.jpg` copiada do MEDIA_ROOT. O resto da pasta (marca, ganchos, aberturas) fica.
  */
 export async function exportarInsumos(api: Caller, o: { dest: string; midia: string }) {
-  const { produtos } = (await api.call('GET', '/v1/animados/insumos')) as { produtos: ProdutoInsumo[] };
+  const { produtos, refazer = [] } = (await api.call('GET', '/v1/animados/insumos')) as { produtos: ProdutoInsumo[]; refazer?: Refazer[] };
   await mkdir(join(o.dest, 'fotos'), { recursive: true });
   const ok: ProdutoInsumo[] = [];
   const semFoto: string[] = [];
@@ -144,15 +144,25 @@ export async function exportarInsumos(api: Caller, o: { dest: string; midia: str
   const json = `[\n${ok.map((p) => `  ${JSON.stringify({ id: p.id, nome: p.nome, categoria: p.categoria, beneficio: p.beneficio })}`).join(',\n')}\n]\n`;
   await writeFile(join(o.dest, 'produtos.json.tmp'), json);
   await rename(join(o.dest, 'produtos.json.tmp'), join(o.dest, 'produtos.json'));
-  return { produtos: ok.length, novos: ok.filter((p) => p.novo).length, semFoto };
+  const exportados = new Set(ok.map((p) => p.id));
+  return { produtos: ok.length, novos: ok.filter((p) => p.novo).length, semFoto, refazer: refazer.filter((r) => r.productIds.every((id) => exportados.has(id))) };
+}
+
+/** P27e: animado com preço na tela descartado porque o preço mudou; a fábrica refaz com o modelo e o produto dele. */
+export interface Refazer {
+  creativeId: string;
+  modelo: string;
+  nome: string;
+  productIds: string[];
 }
 
 /** Roda o render da fábrica. Devolve o código de saída e a saída (stdout + stderr). */
-export type Render = (o: { cwd: string; max: number; env: Record<string, string | undefined> }) => Promise<{ code: number; out: string }>;
+export type Render = (o: { cwd: string; max: number; env: Record<string, string | undefined>; args?: string[] }) => Promise<{ code: number; out: string }>;
 
-export const renderReal: Render = ({ cwd, max, env }) =>
+/** Sem `args`: `node src/cli.js novos --max N`. Com `args` (P27e, refazer): `node src/cli.js <args>`. */
+export const renderReal: Render = ({ cwd, max, env, args }) =>
   new Promise((ok) => {
-    execFile('node', ['src/cli.js', 'novos', '--max', String(max)], { cwd, env: env as NodeJS.ProcessEnv, timeout: 2 * 3600_000, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
+    execFile('node', ['src/cli.js', ...(args ?? ['novos', '--max', String(max)])], { cwd, env: env as NodeJS.ProcessEnv, timeout: 2 * 3600_000, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0;
       ok({ code, out: `${stdout}${stderr}${err && code === 1 && !stdout ? err.message : ''}` });
     });
@@ -173,14 +183,24 @@ export async function fabrica(api: Caller, o: { videos: string; midia: string; m
   const insumos = await exportarInsumos(api, { dest: join(o.videos, 'insumos'), midia: o.midia });
   const env = { ...o.env };
   delete env.ANTHROPIC_API_KEY;
+  const alertas: string[] = [];
+  // P27e: antes dos novos, refaz os vídeos com preço na tela descartados (preço mudou), um por vez.
+  const refeitos: { creativeId: string; codigo: number }[] = [];
+  for (const rf of insumos.refazer) {
+    const x = await o.render({ cwd: o.videos, max: 1, env, args: rf.productIds.length > 1 ? [rf.modelo, '--ids', rf.productIds.join(',')] : [rf.modelo, '--id', rf.productIds[0]!] });
+    refeitos.push({ creativeId: rf.creativeId, codigo: x.code });
+    if (x.code !== 0) {
+      await api.call('POST', '/v1/animados/alerta', { motivo: 'render_falhou', detalhe: `refazer ${rf.nome} ${rf.productIds.map((p) => p.slice(0, 8)).join(',')}: saída ${x.code}\n${x.out.slice(-400)}` });
+      if (!alertas.includes('render_falhou')) alertas.push('render_falhou');
+    }
+  }
   const r = await o.render({ cwd: o.videos, max: o.max, env });
   const resumo = resumoRender(r.out);
-  const alertas: string[] = [];
   const cauda = r.out.split('\n').filter((l) => /ERRO|Error|novos:/.test(l)).slice(-6).join('\n') || r.out.slice(-400);
   if (r.code !== 0 || !resumo || resumo.falhas > 0) {
     await api.call('POST', '/v1/animados/alerta', { motivo: 'render_falhou', detalhe: `saída ${r.code}${resumo ? `, ${resumo.falhas} falha(s)` : ', sem resumo'}\n${cauda}` });
-    alertas.push('render_falhou');
-  } else if (resumo.gerados + resumo.compilados === 0 && insumos.novos > 0) {
+    if (!alertas.includes('render_falhou')) alertas.push('render_falhou');
+  } else if (resumo.gerados + resumo.compilados + refeitos.filter((x) => x.codigo === 0).length === 0 && insumos.novos > 0) {
     await api.call('POST', '/v1/animados/alerta', { motivo: 'zero_videos', detalhe: `${insumos.novos} produto(s) aprovado(s) sem vídeo animado e o render não gerou nada.\n${cauda}` });
     alertas.push('zero_videos');
   }
@@ -193,5 +213,5 @@ export async function fabrica(api: Caller, o: { videos: string; midia: string; m
     alertas.push('importar_falhou');
     importacao = { ok: false, erro };
   }
-  return { ok: alertas.length === 0, insumos, render: { codigo: r.code, ...(resumo ?? {}) }, importacao, alertas };
+  return { ok: alertas.length === 0, insumos, refeitos, render: { codigo: r.code, ...(resumo ?? {}) }, importacao, alertas };
 }

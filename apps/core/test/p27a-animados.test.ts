@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from '
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { run } from '../../cli/src/index.js';
 import { loadMediaRules } from '../src/extract/media.js';
@@ -332,6 +332,71 @@ describe('agenda', () => {
     const texto = (pub!.payload as { texto: string }).texto;
     expect(texto).toContain('R$ 19,90');
     expect(texto).not.toContain('R$ 24,90');
+  });
+
+  test('P27e: preço mudou em animado SEM preço na tela: volta à fila no MESMO item quando o pacote novo é aprovado', async () => {
+    await setFlag(ctx.db, 'canal_instagram_reels', true);
+    ctx.clock.set(B('2026-12-04', '09:00'));
+    const a = await aprovado({ checkedAt: B('2026-12-04', '09:00') });
+    await animadoAprovado([a.productId]);
+    await ctx.app.agenda.planejarCanais();
+    const [it] = await itensAnimados();
+    precoNovo.set(a.productId, 1990);
+    ctx.clock.set(it!.scheduledAt);
+    expect(await ctx.app.agenda.despachar()).toMatchObject({ changed: 1 });
+    // ainda sem pacote novo: o planejador não devolve
+    await ctx.app.agenda.planejarCanais();
+    expect((await ctx.db.select().from(scheduleItems).where(eq(scheduleItems.id, it!.id)))[0]).toMatchObject({ status: 'changed' });
+    const [l] = await ctx.db.select().from(listings).where(eq(listings.productId, a.productId));
+    await ctx.db.insert(approvalPackages).values({ productId: a.productId, version: 2, status: 'approved', decidedAt: ctx.clock.now(), snapshot: { listings: [{ id: l!.id, platform: 'shopee', priceCents: 1990, priceCheckedAt: null }] } });
+    await ctx.app.agenda.planejarCanais();
+    const todos = await itensAnimados();
+    expect(todos).toHaveLength(1);
+    expect(todos[0]!.id).toBe(it!.id);
+    expect(['queued', 'scheduled']).toContain(todos[0]!.status);
+  });
+
+  test('P27e: animado com preço na tela (F): preço mudou → descartado em todos os canais; a fábrica refaz se o produto seguir aprovado', async () => {
+    await setFlag(ctx.db, 'canal_instagram_reels', true);
+    await setFlag(ctx.db, 'canal_youtube_shorts', true);
+    ctx.clock.set(B('2026-12-04', '09:00'));
+    const a = await aprovado({ checkedAt: B('2026-12-04', '09:00') });
+    const b = await aprovado({ title: 'Hamburgueira de isopor', checkedAt: B('2026-12-04', '09:00') });
+    for (const p of [a, b]) {
+      const path = `produtos/${p.productId}/img/foto.jpg`;
+      mkdirSync(join(ROOT, 'produtos', p.productId, 'img'), { recursive: true });
+      writeFileSync(join(ROOT, path), Buffer.from([0xff, 0xd8, 0xff]));
+      await ctx.db.insert(media).values({ productId: p.productId, kind: 'photo', path, sha256: createHash('sha256').update(randomBytes(8)).digest('hex'), origin: 'shopee_api', mimeType: 'image/jpeg', sizeBytes: 3 });
+    }
+    const fa = (await importar([a.productId], { modelo: 'F' })).body.id as string;
+    const fb = (await importar([b.productId], { modelo: 'F' })).body.id as string;
+    await ctx.db.update(creatives).set({ status: 'ready', decidedAt: NOW }).where(inArray(creatives.id, [fa, fb]));
+    await ctx.app.agenda.planejarCanais();
+    const reels = (await itensAnimados()).filter((i) => i.creativeId === fa && i.channel === 'instagram_reels' && i.status === 'scheduled');
+    expect(reels).toHaveLength(1);
+    precoNovo.set(a.productId, 1990);
+    ctx.clock.set(reels[0]!.scheduledAt);
+    await ctx.app.agenda.despachar();
+    expect((await ctx.db.select().from(creatives).where(eq(creatives.id, fa)))[0]).toMatchObject({ status: 'discarded', descarteMotivo: 'preco_mudou' });
+    const doFa = (await itensAnimados()).filter((i) => i.creativeId === fa);
+    expect(doFa.filter((i) => ['queued', 'scheduled', 'paused'].includes(i.status))).toHaveLength(0);
+    expect(notes.some((n) => /preço na tela descartado/.test(n.text))).toBe(true);
+    // não volta pelo planejador, nem com pacote novo
+    const [l] = await ctx.db.select().from(listings).where(eq(listings.productId, a.productId));
+    await ctx.db.insert(approvalPackages).values({ productId: a.productId, version: 2, status: 'approved', decidedAt: ctx.clock.now(), snapshot: { listings: [{ id: l!.id, platform: 'shopee', priceCents: 1990, priceCheckedAt: null }] } });
+    await ctx.app.agenda.planejarCanais();
+    expect((await itensAnimados()).filter((i) => i.creativeId === fa && ['queued', 'scheduled'].includes(i.status))).toHaveLength(0);
+    // insumos: refazer F do produto (segue aprovado)
+    const ins = (await ctx.get('/v1/animados/insumos')).body;
+    expect(ins.refazer).toEqual([{ creativeId: fa, modelo: 'F', nome: 'adivinha-o-preco', productIds: [a.productId] }]);
+    // F do b também descartado, mas b deixou de ser aprovado: não refaz
+    await ctx.db.update(creatives).set({ status: 'discarded', descarteMotivo: 'preco_mudou' }).where(eq(creatives.id, fb));
+    await ctx.db.update(approvalPackages).set({ status: 'rejected' }).where(eq(approvalPackages.id, b.packageId));
+    expect((await ctx.get('/v1/animados/insumos')).body.refazer.map((r: { creativeId: string }) => r.creativeId)).toEqual([fa]);
+    // a fábrica refez: vídeo F novo do produto importado → sai da lista
+    ctx.clock.set(new Date(ctx.clock.now().getTime() + 60_000));
+    expect((await importar([a.productId], { modelo: 'F' })).status).toBe(201);
+    expect((await ctx.get('/v1/animados/insumos')).body.refazer).toEqual([]);
   });
 
   test('produto deixou de ser vigente: o vídeo não sai', async () => {

@@ -144,4 +144,28 @@ describe('fábrica', () => {
     expect(r.json.alertas).toEqual(['zero_videos']);
     expect(notes.some((n) => /0 vídeos novos/.test(n.text))).toBe(true);
   });
+
+  test('P27e: animado com preço na tela descartado (preço mudou) → a fábrica refaz `F --id` antes dos novos e importa', async () => {
+    const pid = await produto();
+    const d = videosDir();
+    const fComPreco: Render = async ({ cwd }) => {
+      writeFileSync(join(cwd, 'saida', `f-${pid.slice(0, 8)}.mp4`), randomBytes(40));
+      writeFileSync(join(cwd, 'saida', `f-${pid.slice(0, 8)}.txt`), `Modelo: adivinha-o-preco\nIDs: ${pid}\n\n${LEGENDA}\n`);
+      return { code: 0, out: 'novos: gerados 1, compilados 0, já existiam 0, falhas 0' };
+    };
+    await cli(['animados', 'fabrica', '--dir', d, '--midia', ROOT], fComPreco);
+    const [velho] = await ctx.db.select().from(creatives);
+    expect(velho).toMatchObject({ modelo: 'F' });
+    await ctx.db.update(creatives).set({ status: 'discarded', descarteMotivo: 'preco_mudou' }).where(eq(creatives.id, velho!.id));
+    ctx.clock.set(new Date(NOW.getTime() + 60_000));
+    const chamadas: (string[] | undefined)[] = [];
+    const r = await cli(['animados', 'fabrica', '--dir', d, '--midia', ROOT], async (o) => {
+      chamadas.push(o.args);
+      if (o.args) return fComPreco(o); // o F refeito (bytes novos, mesmo nome)
+      return { code: 0, out: 'novos: gerados 0, compilados 0, já existiam 1, falhas 0' };
+    });
+    expect(chamadas).toEqual([['F', '--id', pid], undefined]);
+    expect(r.json).toMatchObject({ ok: true, refeitos: [{ creativeId: velho!.id, codigo: 0 }], importacao: { importados: 1 } });
+    expect((await ctx.get('/v1/animados/insumos')).body.refazer).toEqual([]);
+  });
 });

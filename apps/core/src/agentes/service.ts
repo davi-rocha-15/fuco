@@ -16,6 +16,7 @@ import type { BudgetController } from '../budget/guard.js';
 import type { LlmGateway } from '../llm/gateway.js';
 import type { Categorias } from '../integrations/shopee/categorias.js';
 import type { Offer, ShopeeAdapter } from '../integrations/shopee/index.js';
+import { brl } from '../channels/texto.js';
 import { reviewPackage, saveCaption } from '../review/index.js';
 import type { ReviewRules } from '../review/rules.js';
 import { getFlags } from '../services/flags.js';
@@ -362,6 +363,33 @@ export function createAgentesService(deps: AgentesDeps) {
     return true;
   }
 
+  /**
+   * P27e: o vídeo refeito só pelo preço já passou no Revisor ao abrir; aprova sozinho (o conteúdo é o que eu aprovei)
+   * e a agenda devolve os itens à fila no mesmo lugar. Se a decisão não passar (Revisor, preço mudou de novo), o
+   * pacote fica pendente e vai ao Telegram como qualquer outro.
+   */
+  /** P27e: as legendas guardadas têm o preço velho; refeitas pelo modelo fixo (sem LLM) com o preço conferido agora. */
+  async function legendasDeAgora(productId: string) {
+    const [l] = await db.select({ price: listings.priceCents, url: listings.affiliateUrl }).from(listings).where(eq(listings.productId, productId)).orderBy(asc(listings.platform)).limit(1);
+    const [prod] = await db.select({ title: products.title }).from(products).where(eq(products.id, productId));
+    if (!l || l.price === null || !prod) return;
+    const lg = legendas({ produto: await nomeDoProduto(prod.title), priceCents: l.price, affiliateUrl: l.url });
+    const rd = { db, rules: deps.rules, now: deps.now };
+    await saveCaption(rd, { productId, network: 'instagram', text: lg.instagram }, 'all');
+    await saveCaption(rd, { productId, network: 'whatsapp', text: lg.whatsapp }, 'all');
+  }
+
+  async function reaprovarPorPreco(productId: string, packageId: string) {
+    const d = await deps.approval.decide(packageId, { decision: 'approve', via: 'auto' });
+    deps.log({ type: 'agentes.refeito_por_preco', productId, packageId, outcome: d.outcome });
+    if (d.outcome !== 'applied') return;
+    const [p] = await db.select({ n: products.vitrineNumber, t: products.title }).from(products).where(eq(products.id, productId));
+    const preco = await precoAtual(productId);
+    await deps
+      .notify?.(`♻️ Vídeo refeito com o preço novo (${brl(preco)}): #${p?.n} ${p?.t.slice(0, 70)}\nPassou no Revisor e voltou à fila no mesmo lugar.`)
+      .catch((err) => deps.log({ type: 'agentes.aviso_falhou', err: err instanceof Error ? err.message : String(err) }));
+  }
+
   async function processarPedidos() {
     const out = { started: 0, packaged: 0, failed: 0 };
     for (const r of await deps.approval.listRequests('open')) {
@@ -369,14 +397,19 @@ export function createAgentesService(deps: AgentesDeps) {
       if (Number(open!.n) > 0) continue; // já está renderizando o novo criativo
       const [latest] = await db.select().from(approvalPackages).where(eq(approvalPackages.productId, r.productId)).orderBy(sql`${approvalPackages.version} desc`).limit(1);
       const [lastJob] = await db.select({ status: renderJobs.status, finishedAt: renderJobs.finishedAt }).from(renderJobs).where(and(eq(renderJobs.productId, r.productId), eq(renderJobs.kind, 'v2'))).orderBy(sql`${renderJobs.createdAt} desc`).limit(1);
-      const [src] = await db.select({ at: approvalPackages.decidedAt }).from(approvalPackages).where(eq(approvalPackages.id, r.sourcePackageId));
+      const [src] = await db.select({ at: approvalPackages.decidedAt, status: approvalPackages.status }).from(approvalPackages).where(eq(approvalPackages.id, r.sourcePackageId));
+      // P27e: pedido nascido de "preço mudou" (o pacote de origem segue aprovado; "Pedir outro" o deixa `regenerate`).
+      // Só o preço muda: mesma abertura, sem LLM; passando no Revisor, aprova sozinho e volta à fila no mesmo lugar.
+      const porPreco = src?.status === 'approved';
       const novoRenderPronto = lastJob?.status === 'done' && lastJob.finishedAt !== null && src?.at != null && lastJob.finishedAt > src.at;
       if (novoRenderPronto && latest && latest.version === r.sourceVersion) {
         try {
           await deps.passos.recheck(r.productId);
-          await deps.approval.open(r.productId);
+          if (porPreco) await legendasDeAgora(r.productId);
+          const novo = await deps.approval.open(r.productId);
           await db.update(creativeRequests).set({ status: 'done' }).where(eq(creativeRequests.id, r.id));
           out.packaged++;
+          if (porPreco) await reaprovarPorPreco(r.productId, novo.id);
         } catch (e) {
           if (await pedidoFalhou(r, e)) out.failed++;
         }
@@ -386,10 +419,10 @@ export function createAgentesService(deps: AgentesDeps) {
       if ((await rendersEmAndamento()) >= cfg.maxRendersSimultaneos) continue;
       const [cand] = await db.select().from(agentCandidates).where(eq(agentCandidates.productId, r.productId)).limit(1);
       const [prod] = await db.select({ title: products.title, category: products.category }).from(products).where(eq(products.id, r.productId));
-      const antes = (await db.select({ t: agentOpenings.text }).from(agentOpenings).where(eq(agentOpenings.productId, r.productId))).map((x) => x.t);
+      const antes = (await db.select({ t: agentOpenings.text, at: agentOpenings.createdAt }).from(agentOpenings).where(eq(agentOpenings.productId, r.productId)).orderBy(asc(agentOpenings.createdAt))).map((x) => x.t);
       const preco = await precoAtual(r.productId);
       if (preco === null || !prod) continue;
-      const abertura = await novaAbertura(r.productId, cand?.aba ?? prod.category, antes);
+      const abertura = porPreco && antes.length > 0 ? antes.at(-1)! : await novaAbertura(r.productId, cand?.aba ?? prod.category, antes);
       await deps.passos.recheck(r.productId);
       await deps.passos.enfileirar(r.productId, { script: montarRoteiro({ abertura, produto: await nomeDoProduto(prod.title), priceCents: (await precoAtual(r.productId)) ?? preco }) });
       out.started++;

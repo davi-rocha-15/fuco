@@ -355,7 +355,7 @@ describe('disparo: recheck de preço e publicador dry-run', () => {
     expect(tr).not.toMatch(/https?:\/\//);
   });
 
-  test('preço mudou → não publica, marca changed (o pacote todo), pede novo criativo e avisa "preço mudou, reaprove" uma vez', async () => {
+  test('preço mudou → não publica, marca changed (o pacote todo), pede novo criativo e avisa "preço mudou, refaço o vídeo" uma vez', async () => {
     const { svc, f } = agenda({ recheck: async (pid, ff) => void (await ctx.db.update(listings).set({ priceCents: 1299, priceCheckedAt: ff.clock }).where(eq(listings.productId, pid))) });
     f.clock = B('2026-11-27', '07:30');
     const p = await agendado({ checkedAt: B('2026-11-27', '06:00') });
@@ -366,7 +366,7 @@ describe('disparo: recheck de preço e publicador dry-run', () => {
     expect(await doCanal(p.packageId, 'whatsapp')).toMatchObject({ status: 'changed', reason: 'preco_mudou' });
     expect(await doCanal(p.packageId, 'instagram_reels')).toMatchObject({ status: 'changed', reason: 'preco_mudou' });
     // P27d: + 1 aviso do slot (fila vazia, slot perdido)
-    const reaprove = f.notes.filter((t) => /preço mudou, reaprove/i.test(t));
+    const reaprove = f.notes.filter((t) => /preço mudou:.*refaço o vídeo com o preço novo/is.test(t));
     expect(reaprove).toHaveLength(1);
     expect(reaprove[0]).toContain('R$ 10,99');
     expect(reaprove[0]).toContain('R$ 12,99');
