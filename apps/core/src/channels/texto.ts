@@ -63,6 +63,8 @@ export interface TextoAnimado {
   link?: string | undefined;
   /** TikTok assistido: hashtags da categoria do principal. */
   hashtags?: string[] | undefined;
+  /** P27f: vídeo que pede o palpite (modelo F, não revela o preço): "Acertou?" depois do preço conferido. */
+  palpite?: boolean | undefined;
 }
 
 const ROTULO_IA = 'Feito com IA';
@@ -82,7 +84,7 @@ export function textoAnimado(p: TextoAnimado): { texto: string; titulo?: string 
     const preco = x.deCents !== null && x.deCents > x.porCents ? `De ${brl(x.deCents)} por ${brl(x.porCents)}` : `Por ${brl(x.porCents)}`;
     return `${i + 1}. ${nome}: ${preco}`;
   });
-  const corpo = [cab, '', ...linhas, '', conferidoHoje(p.conferidoEm)];
+  const corpo = [cab, '', ...linhas, '', conferidoHoje(p.conferidoEm), ...(p.palpite ? ['Acertou?'] : [])];
   if (p.canal === 'whatsapp') {
     if (!p.link || !/^https:\/\/\S+$/.test(p.link)) throw new RangeError('link de afiliado inválido');
     return { texto: [...corpo, p.link, '#publi', ROTULO_IA].join('\n') };

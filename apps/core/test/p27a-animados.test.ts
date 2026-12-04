@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { run } from '../../cli/src/index.js';
+import { loadAgendaConfig } from '../src/agenda/config.js';
 import { loadMediaRules } from '../src/extract/media.js';
 import { approvalPackages, creativeProducts, creatives, listings, media, publications, renderJobs, scheduleItems } from '../src/db/schema.js';
 import { setFlag } from '../src/services/flags.js';
@@ -29,6 +30,8 @@ beforeAll(async () => {
     agentesNotify: () => async (text, buttons) => void notes.push({ text, ...(buttons ? { buttons } : {}) }),
     notifyVideo: () => async (path, caption) => void videos.push({ path, caption }),
     media: { root: ROOT, rules: loadMediaRules() },
+    // P27f: o F não mostra preço; para testar a regra de "preço na tela", o J faz esse papel aqui
+    agendaCfg: (() => { const c = loadAgendaConfig(); c.animados.precoNaTela = ['J']; return c; })(),
     agentesPassos: {
       prepararProduto: async () => { throw new Error('não usado'); },
       enfileirar: async () => { throw new Error('não usado'); },
@@ -356,7 +359,7 @@ describe('agenda', () => {
     expect(['queued', 'scheduled']).toContain(todos[0]!.status);
   });
 
-  test('P27e: animado com preço na tela (F): preço mudou → descartado em todos os canais; a fábrica refaz se o produto seguir aprovado', async () => {
+  test('P27e: animado com preço na tela (config precoNaTela): preço mudou → descartado em todos os canais; a fábrica refaz se o produto seguir aprovado', async () => {
     await setFlag(ctx.db, 'canal_instagram_reels', true);
     await setFlag(ctx.db, 'canal_youtube_shorts', true);
     ctx.clock.set(B('2026-12-04', '09:00'));
@@ -368,8 +371,8 @@ describe('agenda', () => {
       writeFileSync(join(ROOT, path), Buffer.from([0xff, 0xd8, 0xff]));
       await ctx.db.insert(media).values({ productId: p.productId, kind: 'photo', path, sha256: createHash('sha256').update(randomBytes(8)).digest('hex'), origin: 'shopee_api', mimeType: 'image/jpeg', sizeBytes: 3 });
     }
-    const fa = (await importar([a.productId], { modelo: 'F' })).body.id as string;
-    const fb = (await importar([b.productId], { modelo: 'F' })).body.id as string;
+    const fa = (await importar([a.productId], { modelo: 'J' })).body.id as string;
+    const fb = (await importar([b.productId], { modelo: 'J' })).body.id as string;
     await ctx.db.update(creatives).set({ status: 'ready', decidedAt: NOW }).where(inArray(creatives.id, [fa, fb]));
     await ctx.app.agenda.planejarCanais();
     const reels = (await itensAnimados()).filter((i) => i.creativeId === fa && i.channel === 'instagram_reels' && i.status === 'scheduled');
@@ -388,15 +391,40 @@ describe('agenda', () => {
     expect((await itensAnimados()).filter((i) => i.creativeId === fa && ['queued', 'scheduled'].includes(i.status))).toHaveLength(0);
     // insumos: refazer F do produto (segue aprovado)
     const ins = (await ctx.get('/v1/animados/insumos')).body;
-    expect(ins.refazer).toEqual([{ creativeId: fa, modelo: 'F', nome: 'adivinha-o-preco', productIds: [a.productId] }]);
+    expect(ins.refazer).toEqual([{ creativeId: fa, modelo: 'J', nome: 'cinco-em-15s', productIds: [a.productId] }]);
     // F do b também descartado, mas b deixou de ser aprovado: não refaz
     await ctx.db.update(creatives).set({ status: 'discarded', descarteMotivo: 'preco_mudou' }).where(eq(creatives.id, fb));
     await ctx.db.update(approvalPackages).set({ status: 'rejected' }).where(eq(approvalPackages.id, b.packageId));
     expect((await ctx.get('/v1/animados/insumos')).body.refazer.map((r: { creativeId: string }) => r.creativeId)).toEqual([fa]);
     // a fábrica refez: vídeo F novo do produto importado → sai da lista
     ctx.clock.set(new Date(ctx.clock.now().getTime() + 60_000));
-    expect((await importar([a.productId], { modelo: 'F' })).status).toBe(201);
+    expect((await importar([a.productId], { modelo: 'J' })).status).toBe(201);
     expect((await ctx.get('/v1/animados/insumos')).body.refazer).toEqual([]);
+  });
+
+  test('P27f: F (adivinha o preço) não revela na tela: preço mudou → NÃO descarta, volta no mesmo item; legenda com conferido + "Acertou?"', async () => {
+    await setFlag(ctx.db, 'canal_instagram_reels', true);
+    ctx.clock.set(B('2026-12-04', '09:00'));
+    const a = await aprovado({ checkedAt: B('2026-12-04', '09:00') });
+    const f = (await importar([a.productId], { modelo: 'F' })).body.id as string;
+    await ctx.db.update(creatives).set({ status: 'ready', decidedAt: NOW }).where(eq(creatives.id, f));
+    await ctx.app.agenda.planejarCanais();
+    const [it] = await itensAnimados();
+    precoNovo.set(a.productId, 1990);
+    ctx.clock.set(it!.scheduledAt);
+    expect(await ctx.app.agenda.despachar()).toMatchObject({ changed: 1 });
+    expect((await ctx.db.select().from(creatives).where(eq(creatives.id, f)))[0]).toMatchObject({ status: 'ready', descarteMotivo: null });
+    const [l] = await ctx.db.select().from(listings).where(eq(listings.productId, a.productId));
+    await ctx.db.insert(approvalPackages).values({ productId: a.productId, version: 2, status: 'approved', decidedAt: ctx.clock.now(), snapshot: { listings: [{ id: l!.id, platform: 'shopee', priceCents: 1990, priceCheckedAt: null }] } });
+    ctx.clock.set(B('2026-12-05', '09:00'));
+    await ctx.app.agenda.planejarCanais();
+    const [volta] = await itensAnimados();
+    expect(volta!.id).toBe(it!.id);
+    expect(volta!.status).toBe('scheduled');
+    ctx.clock.set(volta!.scheduledAt);
+    expect(await ctx.app.agenda.despachar()).toMatchObject({ published: 1 });
+    const texto = ((await ctx.db.select().from(publications))[0]!.payload as { texto: string }).texto;
+    expect(texto).toMatch(/Por R\$ 19,90\n\nConferido hoje às \d\d:\d\d\. Preço pode mudar\.\nAcertou\?\n/);
   });
 
   test('produto deixou de ser vigente: o vídeo não sai', async () => {

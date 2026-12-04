@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { CHANNELS, NETWORKS } from '../db/schema.js';
+import { ANIMADO_MODELOS, CHANNELS, NETWORKS } from '../db/schema.js';
 import { bahiaDay } from '../time.js';
 
 export type Channel = (typeof CHANNELS)[number];
@@ -65,8 +65,10 @@ const schema = z.object({
     .object({
       canais: z.array(z.enum(CHANNELS)),
       porDia: z.partialRecord(z.enum(CHANNELS), z.number().int().min(0)),
+      /** P27e/P27f: modelos com preço NA TELA (preço mudou → descarta e a fábrica refaz). Hoje nenhum: o F não revela. */
+      precoNaTela: z.array(z.enum(ANIMADO_MODELOS)).default([]),
     })
-    .default({ canais: [], porDia: {} }),
+    .default({ canais: [], porDia: {}, precoNaTela: [] }),
   canais: z.object(Object.fromEntries(CHANNELS.map((c) => [c, canal])) as Record<Channel, typeof canal>),
   tetosCompartilhados: z.array(z.object({ nome: z.string().min(1), canais: z.array(z.enum(CHANNELS)).min(2), tetoDiario: z.number().int().min(0), nota: z.string().optional() })),
 }).superRefine((c, ctx) => {

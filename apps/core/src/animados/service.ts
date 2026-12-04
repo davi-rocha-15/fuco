@@ -10,7 +10,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
-import { MODELO_LETRAS, MODELOS_ANIMADO, MODELOS_COM_PRECO_NA_TELA, validarVideoAnimado, type ModeloAnimado, type ProbeAnimado } from '@fuco/shared';
+import { MODELO_LETRAS, MODELOS_ANIMADO, validarVideoAnimado, type ModeloAnimado, type ProbeAnimado } from '@fuco/shared';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { animadoLotes, approvalPackages, creativeProducts, creatives, listings, media, products } from '../db/schema.js';
@@ -244,7 +244,7 @@ export function createAnimadosService(deps: AnimadosDeps) {
     const descartados = await db
       .select({ id: creatives.id, modelo: creatives.modelo, createdAt: creatives.createdAt })
       .from(creatives)
-      .where(and(eq(creatives.status, 'discarded'), eq(creatives.descarteMotivo, 'preco_mudou'), inArray(creatives.modelo, [...MODELOS_COM_PRECO_NA_TELA])));
+      .where(and(eq(creatives.status, 'discarded'), eq(creatives.descarteMotivo, 'preco_mudou')));
     const refazer: { creativeId: string; modelo: ModeloAnimado; nome: string; productIds: string[] }[] = [];
     const vistos = new Set<string>();
     for (const d of descartados) {
