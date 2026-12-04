@@ -39,7 +39,7 @@ export const RENDER_JOB_KINDS = ['v2', 'story'] as const;
 export const RENDER_JOB_STATUSES = ['queued', 'running', 'done', 'failed'] as const;
 /** P27a: `animado` = vídeo animado (modelo A/B/C/D) de 1 ou mais produtos, sem preço no vídeo. */
 export const CREATIVE_KINDS = ['photo', 'v1', 'v2', 'v3', 'story', 'animado'] as const;
-export const ANIMADO_MODELOS = ['A', 'B', 'C', 'D'] as const;
+export const ANIMADO_MODELOS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'] as const;
 /** P27a: lote de vídeos animados no Telegram: pendente → enviado (o pacote saiu). */
 export const ANIMADO_LOTE_STATUSES = ['pending', 'sent'] as const;
 export const CREATIVE_STATUSES = ['pending', 'rendering', 'ready', 'failed', 'discarded'] as const;

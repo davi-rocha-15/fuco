@@ -134,6 +134,13 @@
       "when": 1796412123424,
       "tag": "0018_p27a_animados",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796415249979,
+      "tag": "0019_p27d_modelos_animados",
+      "breakpoints": true
     }
   ]
 }

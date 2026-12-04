@@ -1,7 +1,10 @@
 // Vídeos animados (Task P27a): o .txt que sai ao lado de cada MP4 do ~/fuco-videos e as regras do vídeo.
 
-/** Os 4 modelos do ~/fuco-videos (src/cli.js): letra ↔ nome do arquivo. */
-export const MODELOS_ANIMADO = { A: 'quati-fucou', B: 'problema-solucao', C: 'achado-do-dia', D: 'achados-da-semana' } as const;
+/** Os modelos do ~/fuco-videos (src/cli.js): letra ↔ nome do arquivo. */
+export const MODELOS_ANIMADO = {
+  A: 'quati-fucou', B: 'problema-solucao', C: 'achado-do-dia', D: 'achados-da-semana',
+  E: 'top-3', F: 'adivinha-o-preco', G: 'pov', H: 'sem-vs-com', I: 'loop', J: 'cinco-em-15s',
+} as const;
 export type ModeloAnimado = keyof typeof MODELOS_ANIMADO;
 export const MODELO_LETRAS = Object.keys(MODELOS_ANIMADO) as ModeloAnimado[];
 
@@ -35,7 +38,7 @@ export function parseSidecarAnimado(txt: string): SidecarAnimado {
     if (m[1]!.toLowerCase() === 'modelo') modelo = modeloAnimado(m[2]!);
     else ids = m[2]!.split(/[\s,]+/).filter(Boolean).map((s) => s.toLowerCase());
   }
-  if (!modelo) throw new Error('modelo ausente ou desconhecido (A, B, C, D)');
+  if (!modelo) throw new Error('modelo ausente ou desconhecido (A–J)');
   if (!ids || ids.length === 0) throw new Error('sem id de produto');
   for (const id of ids) if (!UUID.test(id)) throw new Error(`id inválido: ${id.slice(0, 40)}`);
   if (new Set(ids).size !== ids.length) throw new Error('id repetido');

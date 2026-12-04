@@ -1,0 +1,2 @@
+ALTER TABLE "creatives" DROP CONSTRAINT "creatives_modelo_ck";--> statement-breakpoint
+ALTER TABLE "creatives" ADD CONSTRAINT "creatives_modelo_ck" CHECK ("creatives"."modelo" is null or "creatives"."modelo" in ('A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'));

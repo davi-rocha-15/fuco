@@ -44,3 +44,8 @@ test('vídeo ruim: cada regra diz o motivo', () => {
   expect(validarVideoAnimado({ ...ok, audioCodec: null })).toEqual(['audio_nao_aac']);
   expect(validarVideoAnimado({ ...ok, durationMs: 0 })).toEqual(['sem_duracao']);
 });
+
+test('P27d: modelos novos do ~/fuco-videos (E–J) pelo nome', () => {
+  expect(['top-3', 'adivinha-o-preco', 'pov', 'sem-vs-com', 'loop', 'cinco-em-15s'].map(modeloAnimado)).toEqual(['E', 'F', 'G', 'H', 'I', 'J']);
+  expect(modeloAnimado('nao-existe')).toBeNull();
+});
