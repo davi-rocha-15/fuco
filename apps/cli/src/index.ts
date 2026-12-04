@@ -55,6 +55,9 @@ const USAGE = `uso:
   fuco animados insumos [--dir <pasta>] [--midia <MEDIA_ROOT>]   (P27c: produtos aprovados e vigentes → ~/fuco-videos/insumos)
   fuco animados fabrica [--dir ~/fuco-videos] [--max 20] [--midia <MEDIA_ROOT>]   (P27c: insumos → render → importar)
                                     (P27a, só admin: MP4 + .txt ao lado; padrão ~/fuco-videos/saida e $MEDIA_ROOT)
+  fuco ml pedir <productId> <url do produto no ML> | links [--status manual_pending] | processar
+  fuco ml link <id ou 8 primeiros> <https://meli.la/...>    (P29: link feito à mão no Gerador de link)
+  fuco ml login [--fim]             (P29: abre o navegador do portal por VNC, só na LAN; --fim fecha e confere a sessão)
   fuco midia limpar [--dry-run]     (só admin: fica o último render e prévia por produto; apaga órfãos)
   fuco llm cota | autorizar --agente <a> --modelo <m> | registrar --agente <a> --modelo <m> --qtd <n> [--status 503]
 ambiente: FUCO_URL, FUCO_KEY (opcional: FUCO_LINK_RULES)`;
@@ -316,6 +319,31 @@ async function midia(api: Api, sub: string | undefined, args: string[]): Promise
   return api.call('POST', '/v1/media/cleanup', { dryRun: values['dry-run'] === true });
 }
 
+/** fuco ml … (P29): link de afiliado do ML pelo portal (ml-linker) com fallback manual. */
+async function ml(api: Api, sub: string | undefined, args: string[]): Promise<unknown> {
+  if (sub === 'pedir') {
+    const [productId, sourceUrl] = args;
+    if (!productId || !sourceUrl) throw usage('use: fuco ml pedir <productId> <url do produto no ML>');
+    return api.call('POST', '/v1/ml/links', { productId, sourceUrl });
+  }
+  if (sub === 'links') {
+    const { values } = parseArgs({ args, options: { status: { type: 'string' } } });
+    return api.call('GET', `/v1/ml/links${values.status ? `?status=${encodeURIComponent(values.status)}` : ''}`);
+  }
+  if (sub === 'processar') return api.call('POST', '/v1/ml/links/processar', {});
+  if (sub === 'link') {
+    const [id, url] = args;
+    if (!id || !url) throw usage('use: fuco ml link <id ou 8 primeiros> <https://meli.la/...>');
+    return api.call('POST', `/v1/ml/links/${encodeURIComponent(id)}/manual`, { url });
+  }
+  if (sub === 'login') {
+    if (args.includes('--fim')) return api.call('POST', '/v1/ml/login/fim', {});
+    const r = (await api.call('POST', '/v1/ml/login/iniciar', {})) as { vncPorta?: number; senha?: string; jaAberto?: boolean };
+    return { ...r, passo: `Conecte um cliente VNC (só na LAN) em <IP da LAN do servidor>:${r.vncPorta ?? 5900}${r.senha ? ` com a senha ${r.senha}` : ''}, entre no Mercado Livre e rode \`fuco ml login --fim\`.` };
+  }
+  throw usage(`subcomando desconhecido: ml ${sub ?? ''}`);
+}
+
 /** fuco agenda [hoje|amanha|AAAA-MM-DD] | despachar (P13). */
 async function agenda(api: Api, sub: string | undefined, canal?: string): Promise<unknown> {
   if (sub === 'despachar') return api.call('POST', '/v1/agenda/despachar', {});
@@ -384,7 +412,7 @@ async function animados(api: Api, deps: CliDeps, sub: string | undefined, args: 
   return importarAnimados(api, { dir: values.dir ?? join(videos, 'saida'), midia, probe: deps.probe ?? ffprobe, regra });
 }
 
-const COMMANDS = ['produto', 'link', 'preco', 'orcamento', 'flags', 'receita', 'estorno', 'llm', 'video', 'midia', 'pedidos', 'agentes', 'agenda', 'metricas', 'animados'];
+const COMMANDS = ['produto', 'link', 'preco', 'orcamento', 'flags', 'receita', 'estorno', 'llm', 'video', 'midia', 'pedidos', 'agentes', 'agenda', 'metricas', 'animados', 'ml'];
 
 export async function run(argv: string[], deps: CliDeps): Promise<number> {
   const print = (o: unknown) => deps.stdout(`${JSON.stringify(o, null, 2)}\n`);
@@ -422,6 +450,8 @@ export async function run(argv: string[], deps: CliDeps): Promise<number> {
                       ? await agenda(api, sub, rest[0])
                     : cmd === 'animados'
                       ? await animados(api, deps, sub, rest)
+                    : cmd === 'ml'
+                      ? await ml(api, sub, rest)
                     : cmd === 'metricas'
                       ? await metricas(api, sub)
                     : cmd === 'pedidos'

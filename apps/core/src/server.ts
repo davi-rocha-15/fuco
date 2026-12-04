@@ -49,6 +49,9 @@ import { createAlert } from './alerts.js';
 import { linhaMetricas } from './metrics/report.js';
 import { createAnimadosService, type AnimadosService } from './animados/service.js';
 import { registerAnimadosRoutes } from './routes/animados.js';
+import { createMlLinks, type MlLinksService } from './integrations/ml/fallback.js';
+import type { MlLinker } from './integrations/ml/linker.js';
+import { registerMlRoutes } from './routes/ml.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -59,6 +62,8 @@ declare module 'fastify' {
     whatsapp: WhatsappService;
     /** Botões dos canais no Telegram (P14): devolve a resposta, ou null se o dado não é daqui. */
     canaisCallback: (data: string) => Promise<string | null>;
+    /** P29: pedidos de link do ML (portal via ml-linker, fallback manual). */
+    mlLinks: MlLinksService;
     instagram: InstagramService;
     /** P15: prévia e publicação do 1º Reel (aprovação no Telegram). */
     instagramPrimeiro: InstagramPrimeiro;
@@ -78,6 +83,8 @@ export interface ServerDeps {
   /** RENDER_WORKER_KEY (P10b): só as rotas do render-worker. */
   renderWorkerKey?: string | undefined;
   linkRules?: LinkRules;
+  /** P29: cliente do ml-linker. null/ausente = sem portal: todo pedido fica pendente até `fuco ml link`. */
+  mlLinker?: MlLinker | null | undefined;
   logger?: FastifyServerOptions['logger'];
   llmModels?: LlmModels;
   /** LLM_DAILY_REQUESTS (padrão 20, medido na P01). */
@@ -326,6 +333,16 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     });
     app.decorate('animados', animados);
     registerAnimadosRoutes(app, animados);
+    const mlLinks = createMlLinks({
+      db,
+      rules: deps.linkRules,
+      linker: deps.mlLinker ?? null,
+      now,
+      notify: (t) => deps.agentesNotify?.()?.(t) ?? Promise.resolve(),
+      log: (o) => app.log.info({ ml: o }, String(o.type)),
+    });
+    app.decorate('mlLinks', mlLinks);
+    registerMlRoutes(app, mlLinks, deps.mlLinker ?? null);
     const cbCanais = canaisCallback(canais, primeiro, story, ytPrimeiro);
     app.decorate('canaisCallback', async (data: string) => (await animados.callback(data)) ?? cbCanais(data));
     registerCanaisRoutes(app, canais, primeiro, story, ytPrimeiro);

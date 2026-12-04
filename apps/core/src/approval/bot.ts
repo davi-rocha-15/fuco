@@ -9,7 +9,7 @@ import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { and, asc, desc, eq, isNull, lte } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { approvalPackages, captions, listings, media, products } from '../db/schema.js';
+import { approvalPackages, captions, listings, media, mlLinks, products } from '../db/schema.js';
 import { reviewPackage } from '../review/index.js';
 import type { ReviewRules } from '../review/rules.js';
 import { brl } from '../review/rules.js';
@@ -98,6 +98,7 @@ export function createApprovalBot(deps: BotDeps): ApprovalBot {
       listings: ls.map((l) => ({ platform: l.platform, priceCents: l.priceCents, priceCheckedAt: l.priceCheckedAt, affiliateUrl: l.affiliateUrl })),
       captions: latest.map((c) => ({ network: c.network, text: c.text })),
       review: { ok: review.ok, problems: review.problems },
+      mlPendente: (await db.select({ id: mlLinks.id, reason: mlLinks.reason }).from(mlLinks).where(and(eq(mlLinks.productId, pkg.productId), eq(mlLinks.status, 'manual_pending'))))[0] ?? null,
     };
   }
 

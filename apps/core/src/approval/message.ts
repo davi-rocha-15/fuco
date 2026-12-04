@@ -9,6 +9,8 @@ export interface PackageView {
   listings: { platform: string; priceCents: number | null; priceCheckedAt: Date | null; affiliateUrl: string }[];
   captions: { network: string; text: string }[];
   review: { ok: boolean; problems: Problem[] };
+  /** P29: link do ML que o portal não gerou: o Davi faz à mão. */
+  mlPendente?: { id: string; reason: string | null } | null | undefined;
 }
 
 const PLATFORM: Record<string, string> = { shopee: 'Shopee', ml: 'Mercado Livre', tiktok: 'TikTok Shop' };
@@ -34,6 +36,10 @@ export function controlText(v: PackageView, now: Date, banner?: string): string 
     const preco = l.priceCents === null ? 'sem preço' : brl(l.priceCents);
     const recheck = l.priceCheckedAt ? `recheck ${when(l.priceCheckedAt)} (há ${Math.max(0, Math.round((now.getTime() - l.priceCheckedAt.getTime()) / 60_000))} min)` : 'sem recheck';
     lines.push(`${PLATFORM[l.platform] ?? l.platform}: ${preco} · ${recheck}`, `🔗 ${l.affiliateUrl} (validado)`);
+  }
+  if (v.mlPendente) {
+    const motivo = { session_expired: 'sessão do portal expirada', captcha: 'o portal pediu CAPTCHA', layout_changed: 'a página do portal mudou', timeout: 'o portal não respondeu' }[v.mlPendente.reason ?? ''] ?? 'ainda não gerado';
+    lines.push(`Mercado Livre: 🔗 link pendente (${motivo}). Faça no Gerador de link e mande:`, `fuco ml link ${v.mlPendente.id.slice(0, 8)} https://meli.la/...`);
   }
   lines.push(
     v.review.ok

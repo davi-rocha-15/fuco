@@ -63,6 +63,9 @@ services:
       ADMIN_KEY: ${ADMIN_KEY:-}
       # Chave do render-worker (P10b): só a fila de render e o TTS. Vazia = o worker não entra.
       RENDER_WORKER_KEY: ${RENDER_WORKER_KEY:-}
+      # P29: ml-linker (perfil `ml`). Vazias = sem portal: pedidos de link do ML esperam `fuco ml link`.
+      ML_LINKER_URL: ${ML_LINKER_URL:-}
+      ML_LINKER_KEY: ${ML_LINKER_KEY:-}
       # Cota do plano gratuito do Gemini por modelo e dia do Pacífico (P01/P05). Bloqueia em 90%.
       LLM_DAILY_REQUESTS: ${LLM_DAILY_REQUESTS:-20}
       # Shopee Affiliate Open API (P06). Só no .env do servidor; vazias = adaptador desligado.
@@ -308,11 +311,38 @@ services:
     mem_limit: 2g
     memswap_limit: 2g
 
+  # P29: link do ML pelo portal (Playwright). Perfil `ml`: só sobe com `--profile ml` e ML_LINKER_KEY no .env.
+  # Sessão do Davi no volume ml-sessao. VNC (login) publicado só no IP da LAN: ML_VNC_BIND=<IP da LAN>.
+  ml-linker:
+    <<: *base
+    profiles: [ml]
+    build:
+      context: ../..
+      dockerfile: apps/ml-linker/Dockerfile
+    image: fuco/ml-linker:dev
+    environment:
+      TZ: America/Bahia
+      ML_LINKER_KEY: ${ML_LINKER_KEY:-}
+    volumes:
+      - ml-sessao:/sessao
+    ports:
+      - "${ML_VNC_BIND:-127.0.0.1}:5900:5900"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8100/saude').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    shm_size: 512m
+    mem_limit: 1g
+    memswap_limit: 1g
+
 networks:
   fuco:
     name: fuco
 
 volumes:
+  ml-sessao:
   pgdata:
   n8n-data:
   paperclip-data:

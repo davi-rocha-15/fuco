@@ -44,6 +44,9 @@ const env = z.object({
   /** Shopee Affiliate Open API (P05b/P06). Vazias = adaptador desligado (rotas /v1/shopee → 503). */
   SHOPEE_APP_ID: optionalSecret,
   SHOPEE_SECRET: optionalSecret,
+  /** P29: ml-linker (Playwright, rede interna). Qualquer um vazio = sem portal: pedidos esperam `fuco ml link`. */
+  ML_LINKER_URL: z.string().optional().transform((v) => (v ? v : undefined)),
+  ML_LINKER_KEY: optionalSecret,
   /**
    * Sincronização Core → vitrine (P16b), pela API HTTP do D1. Qualquer uma das três vazia = sincronização desligada.
    * Token só com D1 Edit na conta (não o do deploy do Worker, que fica fora do container).
