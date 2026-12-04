@@ -1,0 +1,10 @@
+{
+  "fonte": "Task P24 (2026-12-03). Publicador de Shorts pela YouTube Data API v3 (videos.insert, upload resumível). Doc: docs/integrations/youtube.md. Cota padrão da doc: 100 videos.insert por dia por projeto (balde próprio, 1 unidade cada), zera à meia-noite do Pacífico. Short = vídeo vertical ou quadrado de até 3 min (YouTube Help 15424877); aqui o teto é 60 s por decisão do Davi. Editável sem código; o Core relê no boot.",
+  "categoryId": "22",
+  "privacyStatus": "public",
+  "madeForKids": false,
+  "containsSyntheticMedia": true,
+  "paidProductPlacement": true,
+  "cotaUploadsDia": 100,
+  "duracaoMaxSeg": 60
+}

@@ -1,0 +1,21 @@
+{
+  "fonte": "Task P10. Regras do roteiro falado (apps/core/src/tts/roteiro.ts), aplicadas antes da normalização do TTS. Editável sem código; o Core relê no boot.",
+  "maxPalavrasPorFrase": 15,
+  "quebrarAntes": ["então", "mas", "porém", "só que"],
+  "virgulaAntes": ["então", "mas", "porém"],
+  "precoNoFim": { "maxPalavrasDepois": 4 },
+  "unidades": {
+    "ml": ["mililitro", "mililitros"],
+    "l": ["litro", "litros"],
+    "g": ["grama", "gramas"],
+    "kg": ["quilo", "quilos"],
+    "mm": ["milímetro", "milímetros"],
+    "cm": ["centímetro", "centímetros"],
+    "m": ["metro", "metros"],
+    "w": ["watt", "watts"],
+    "mah": ["miliampère-hora", "miliampères-hora"],
+    "gb": ["gigabyte", "gigabytes"],
+    "°": ["grau", "graus"]
+  },
+  "siglasConhecidas": ["ML", "USB", "LED", "PIX"]
+}

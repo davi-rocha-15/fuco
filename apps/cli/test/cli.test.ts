@@ -131,3 +131,233 @@ describe('uso e ambiente', () => {
     expect(f.calls[0]!.body).toEqual({ title: 'Fone', category: 'som', researchReason: 'alta' });
   });
 });
+
+describe('P05: orçamento, flags, receita e LLM', () => {
+  test('orcamento ver → GET /v1/budget/today', async () => {
+    const f = fakeFetch({ 'GET /v1/budget/today': { status: 200, body: { capCents: 0 } } });
+    const r = await cli(['orcamento', 'ver'], f.fetch);
+    expect(r.code).toBe(0);
+    expect(r.json).toEqual({ capCents: 0 });
+  });
+
+  test('flags ver / ligar / desligar', async () => {
+    const f = fakeFetch({
+      'GET /v1/flags': { status: 200, body: { flags: { zero_mode: true } } },
+      'PUT /v1/flags/v3': { status: 200, body: { key: 'v3', enabled: true } },
+    });
+    expect((await cli(['flags', 'ver'], f.fetch)).code).toBe(0);
+    expect((await cli(['flags', 'ligar', 'v3'], f.fetch)).code).toBe(0);
+    expect((await cli(['flags', 'desligar', 'v3'], f.fetch)).code).toBe(0);
+    expect(f.calls.slice(1).map((c) => [c.method, c.url, c.body])).toEqual([
+      ['PUT', '/v1/flags/v3', { enabled: true }],
+      ['PUT', '/v1/flags/v3', { enabled: false }],
+    ]);
+  });
+
+  test('flags ligar sem chave → uso (exit 1)', async () => {
+    expect((await cli(['flags', 'ligar'], fakeFetch({}).fetch)).code).toBe(1);
+  });
+
+  test('receita lancar: valor em formato brasileiro vira centavos', async () => {
+    const f = fakeFetch({ 'POST /v1/revenue': { status: 201, body: { id: 'r1' } } });
+    const r = await cli(['receita', 'lancar', '--plataforma', 'shopee', '--mes', '2026-10', '--valor', 'R$ 1.299,90', '--status', 'confirmed', '--id-externo', 'c-1'], f.fetch);
+    expect(r.code).toBe(0);
+    expect(f.calls[0]!.body).toEqual({ platform: 'shopee', month: '2026-10', amountCents: 129_990, status: 'confirmed', source: 'manual', externalId: 'c-1' });
+  });
+
+  test('receita lancar: status só pending|confirmed (estorno tem comando próprio)', async () => {
+    const r = await cli(['receita', 'lancar', '--plataforma', 'shopee', '--mes', '2026-10', '--valor', '10', '--status', 'reversed'], fakeFetch({}).fetch);
+    expect(r.code).toBe(2);
+    expect(r.json.reason).toBe('invalid_status');
+  });
+
+  test('estorno lancar → status reversed', async () => {
+    const f = fakeFetch({ 'POST /v1/revenue': { status: 201, body: { id: 'r2' } } });
+    const r = await cli(['estorno', 'lancar', '--plataforma', 'ml', '--mes', '2026-10', '--valor', 'R$ 30,00'], f.fetch);
+    expect(r.code).toBe(0);
+    expect(f.calls[0]!.body).toEqual({ platform: 'ml', month: '2026-10', amountCents: 3_000, status: 'reversed', source: 'manual', externalId: null });
+  });
+
+  test('valor inválido ou grátis → exit 2 sem chamar a API', async () => {
+    for (const valor of ['abc', 'grátis', 'R$ 0,00']) {
+      const f = fakeFetch({});
+      const r = await cli(['estorno', 'lancar', '--plataforma', 'ml', '--mes', '2026-10', '--valor', valor], f.fetch);
+      expect(r.code).toBe(2);
+      expect(f.calls).toEqual([]);
+    }
+  });
+
+  test('chave de esteira lançando receita: 403 da API → exit 2', async () => {
+    const f = fakeFetch({ 'POST /v1/revenue': { status: 403, body: { reason: 'admin_only' } } });
+    const r = await cli(['receita', 'lancar', '--plataforma', 'shopee', '--mes', '2026-10', '--valor', '10', '--status', 'pending'], f.fetch);
+    expect(r.code).toBe(2);
+    expect(r.json.reason).toBe('admin_only');
+  });
+
+  test('llm cota / autorizar / registrar', async () => {
+    const f = fakeFetch({
+      'GET /v1/llm/quota': { status: 200, body: { models: [] } },
+      'POST /v1/llm/authorize': { status: 200, body: { allowed: true } },
+      'POST /v1/llm/requests': { status: 201, body: { used: 2 } },
+    });
+    expect((await cli(['llm', 'cota'], f.fetch)).code).toBe(0);
+    expect((await cli(['llm', 'autorizar', '--agente', 'criativos', '--modelo', 'gemini-3.8-flash'], f.fetch)).code).toBe(0);
+    expect((await cli(['llm', 'registrar', '--agente', 'criativos', '--modelo', 'gemini-3.8-flash', '--qtd', '2', '--status', '503'], f.fetch)).code).toBe(0);
+    expect(f.calls[1]!.body).toEqual({ agent: 'criativos', model: 'gemini-3.8-flash' });
+    expect(f.calls[2]!.body).toEqual({ agent: 'criativos', model: 'gemini-3.8-flash', count: 2, status: 503 });
+  });
+
+  test('llm autorizar negado → exit 2', async () => {
+    const f = fakeFetch({ 'POST /v1/llm/authorize': { status: 200, body: { allowed: false, reason: 'daily_requests' } } });
+    const r = await cli(['llm', 'autorizar', '--agente', 'a', '--modelo', 'gemini-3.8-flash'], f.fetch);
+    expect(r.code).toBe(2);
+    expect(r.json).toEqual({ ok: false, allowed: false, reason: 'daily_requests' });
+  });
+
+  test('llm registrar: --qtd precisa ser inteiro ≥ 1', async () => {
+    for (const q of ['0', '1.5', 'x']) {
+      expect((await cli(['llm', 'registrar', '--agente', 'a', '--modelo', 'm', '--qtd', q], fakeFetch({}).fetch)).code).toBe(1);
+    }
+  });
+});
+
+describe('fuco video (P09)', () => {
+  test('fuco video <produtoId> enfileira o V2 (roteiro padrão do Core)', async () => {
+    const f = fakeFetch({ 'POST /v1/render-jobs': { status: 201, body: { jobs: [{ id: 'j1', platform: null, status: 'queued', reused: false }] } } });
+    const r = await cli(['video', ID], f.fetch);
+    expect(r.code).toBe(0);
+    expect(f.calls[0]).toMatchObject({ method: 'POST', url: '/v1/render-jobs', body: { productId: ID } });
+    expect(r.json.jobs[0].id).toBe('j1');
+  });
+
+  test('roteiro, gancho e até 3 benefícios', async () => {
+    const f = fakeFetch({ 'POST /v1/render-jobs': { status: 201, body: { jobs: [] } } });
+    const r = await cli(['video', 'criar', ID, '--roteiro', 'Fucei e achei.', '--gancho', 'TÁ BARATO', '--beneficio', 'USB', '--beneficio', '3 lâminas'], f.fetch);
+    expect(r.code).toBe(0);
+    expect(f.calls[0]!.body).toEqual({ productId: ID, script: 'Fucei e achei.', hook: 'TÁ BARATO', benefits: ['USB', '3 lâminas'] });
+  });
+
+  test('4 benefícios → exit 2 sem chamar a API', async () => {
+    const f = fakeFetch({});
+    const r = await cli(['video', ID, '--beneficio', 'a', '--beneficio', 'b', '--beneficio', 'c', '--beneficio', 'd'], f.fetch);
+    expect(r.code).toBe(2);
+    expect(r.json.reason).toBe('too_many_benefits');
+    expect(f.calls).toHaveLength(0);
+  });
+
+  test('imagem de host não permitido: 422 do Core → exit 2', async () => {
+    const f = fakeFetch({ 'POST /v1/render-jobs': { status: 422, body: { reason: 'image_host_not_allowed' } } });
+    const r = await cli(['video', ID], f.fetch);
+    expect(r.code).toBe(2);
+    expect(r.json.reason).toBe('image_host_not_allowed');
+  });
+
+  test('fuco video ver <jobId>', async () => {
+    const f = fakeFetch({ [`GET /v1/render-jobs/${ID}`]: { status: 200, body: { id: ID, status: 'done' } } });
+    const r = await cli(['video', 'ver', ID], f.fetch);
+    expect(r.code).toBe(0);
+    expect(r.json.status).toBe('done');
+  });
+});
+
+describe('P10b: fuco midia limpar', () => {
+  test('--dry-run manda dryRun:true; sem a flag apaga de verdade (dryRun:false)', async () => {
+    const f = fakeFetch({ 'POST /v1/media/cleanup': { status: 200, body: { dryRun: true, rows: [], files: [], bytes: 0, skippedProducts: [] } } });
+    expect((await cli(['midia', 'limpar', '--dry-run'], f.fetch)).code).toBe(0);
+    expect((await cli(['midia', 'limpar'], f.fetch)).code).toBe(0);
+    expect(f.calls.map((c) => c.body)).toEqual([{ dryRun: true }, { dryRun: false }]);
+  });
+
+  test('subcomando errado → uso; esteira → 403 da API → exit 2', async () => {
+    expect((await cli(['midia', 'voar'], fakeFetch({}).fetch)).code).toBe(1);
+    const f = fakeFetch({ 'POST /v1/media/cleanup': { status: 403, body: { reason: 'admin_only' } } });
+    expect((await cli(['midia', 'limpar'], f.fetch)).code).toBe(2);
+  });
+});
+
+describe('fuco pedidos', () => {
+  test('lista os pedidos de novo criativo ("Pedir outro"); padrão só abertos', async () => {
+    const body = { requests: [{ id: ID, productId: ID, productTitle: 'Spray', sourcePackageId: ID, sourceVersion: 2, status: 'open', createdAt: '2026-11-27T15:00:00.000Z' }] };
+    const f = fakeFetch({ 'GET /v1/creative-requests': { status: 200, body } });
+    const r = await cli(['pedidos'], f.fetch);
+    expect(r.code).toBe(0);
+    expect(r.json).toEqual(body);
+    expect(f.calls[0]!.url).toBe('/v1/creative-requests');
+  });
+
+  test('--status all repassa o filtro', async () => {
+    const f = fakeFetch({ 'GET /v1/creative-requests': { status: 200, body: { requests: [] } } });
+    await cli(['pedidos', '--status', 'all'], f.fetch);
+    expect(f.calls[0]!.url).toBe('/v1/creative-requests?status=all');
+  });
+});
+
+describe('fuco agentes', () => {
+  test('status e propostas são GET', async () => {
+    const f = fakeFetch({ 'GET /v1/agentes/status': { status: 200, body: { day: 'd' } }, 'GET /v1/agentes/propostas': { status: 200, body: { propostas: [] } } });
+    expect((await cli(['agentes', 'status'], f.fetch)).json).toEqual({ day: 'd' });
+    await cli(['agentes', 'propostas'], f.fetch);
+    expect(f.calls.map((c) => c.url)).toEqual(['/v1/agentes/status', '/v1/agentes/propostas']);
+  });
+
+  test('selecionar manda os itemIds; sem ids confirma todas', async () => {
+    const f = fakeFetch({ 'POST /v1/agentes/selecionar': { status: 200, body: { selected: 1, dismissed: 0 } } });
+    await cli(['agentes', 'selecionar', '111', '222'], f.fetch);
+    await cli(['agentes', 'selecionar'], f.fetch);
+    expect(f.calls.map((c) => c.body)).toEqual([{ itemIds: ['111', '222'] }, {}]);
+  });
+
+  test('despertar e encerrar', async () => {
+    const f = fakeFetch({ 'POST /v1/agentes/despertar': { status: 200, body: { allowed: true } }, 'POST /v1/agentes/encerrar': { status: 200, body: { wakeId: ID } } });
+    await cli(['agentes', 'despertar', 'pesquisador'], f.fetch);
+    await cli(['agentes', 'encerrar', ID, '5'], f.fetch);
+    expect(f.calls.map((c) => c.body)).toEqual([{ agent: 'pesquisador' }, { wakeId: ID, requests: 5 }]);
+    expect((await cli(['agentes', 'encerrar', ID, 'x'], f.fetch)).code).toBe(1);
+  });
+});
+
+describe('fuco agenda (P13)', () => {
+  const body = { dia: '2026-12-02', canais: { whatsapp: true }, itens: [] };
+  test('sem argumento ou "hoje" → GET /v1/agenda?dia=hoje', async () => {
+    const f = fakeFetch({ 'GET /v1/agenda': { status: 200, body } });
+    expect((await cli(['agenda'], f.fetch)).json).toEqual(body);
+    await cli(['agenda', 'hoje'], f.fetch);
+    expect(f.calls.map((c) => c.url)).toEqual(['/v1/agenda?dia=hoje', '/v1/agenda?dia=hoje']);
+  });
+
+  test('"amanha" (e "amanhã") e data AAAA-MM-DD', async () => {
+    const f = fakeFetch({ 'GET /v1/agenda': { status: 200, body } });
+    await cli(['agenda', 'amanha'], f.fetch);
+    await cli(['agenda', 'amanhã'], f.fetch);
+    await cli(['agenda', '2026-12-05'], f.fetch);
+    expect(f.calls.map((c) => c.url)).toEqual(['/v1/agenda?dia=amanha', '/v1/agenda?dia=amanha', '/v1/agenda?dia=2026-12-05']);
+  });
+
+  test('dia inválido → uso (exit 1), sem chamar o Core', async () => {
+    const f = fakeFetch({});
+    const r = await cli(['agenda', 'ontem'], f.fetch);
+    expect(r.code).toBe(1);
+    expect(f.calls).toHaveLength(0);
+  });
+
+  test('despachar → POST /v1/agenda/despachar', async () => {
+    const f = fakeFetch({ 'POST /v1/agenda/despachar': { status: 200, body: { published: 1 } } });
+    expect((await cli(['agenda', 'despachar'], f.fetch)).json).toEqual({ published: 1 });
+  });
+});
+
+describe('fuco metricas (P20)', () => {
+  const body = { periodo: 'semana', desde: '2026-11-27', publicacoes: [], conta: [], comissoes: { pendenteCents: 0, confirmadaCents: 0, canceladas: 0, estornoCents: 0 } };
+  test('sem argumento ou "semana" → GET /v1/metricas?periodo=semana; "hoje" → periodo=hoje', async () => {
+    const f = fakeFetch({ 'GET /v1/metricas': { status: 200, body } });
+    expect((await cli(['metricas'], f.fetch)).json).toEqual(body);
+    await cli(['metricas', 'semana'], f.fetch);
+    await cli(['metricas', 'hoje'], f.fetch);
+    expect(f.calls.map((c) => c.url)).toEqual(['/v1/metricas?periodo=semana', '/v1/metricas?periodo=semana', '/v1/metricas?periodo=hoje']);
+  });
+  test('período desconhecido → uso (exit 1), sem chamada', async () => {
+    const f = fakeFetch({});
+    expect((await cli(['metricas', 'mes'], f.fetch)).code).toBe(1);
+    expect(f.calls).toHaveLength(0);
+  });
+});

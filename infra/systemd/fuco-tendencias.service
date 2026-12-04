@@ -1,0 +1,20 @@
+# Tendências semanais (P21). Unit do USUÁRIO davi (systemctl --user), não do sistema.
+# Roda num clone só do job (~/.local/share/fuco-tendencias), sempre igual ao origin/main,
+# para nunca commitar no branch em que o Davi estiver trabalhando em ~/fuco.
+# Instalação: docs/tendencias/README.md.
+[Unit]
+Description=Fuçô: tendências semanais (last30days, P21)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/fuco/tendencias.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+WorkingDirectory=%h/.local/share/fuco-tendencias
+ExecStartPre=/usr/bin/git -C %h/.local/share/fuco-tendencias fetch -q origin main
+ExecStartPre=/usr/bin/git -C %h/.local/share/fuco-tendencias reset -q --hard origin/main
+ExecStart=/usr/bin/bash %h/.local/share/fuco-tendencias/scripts/tendencias/run.sh
+# O run.sh corta o claude em timeoutMin (config/tendencias.json, 60 min); isto é a trava de fora.
+TimeoutStartSec=90min
+Nice=10

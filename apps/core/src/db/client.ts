@@ -8,3 +8,7 @@ export function createDb(url: string): { db: Db; sql: postgres.Sql } {
   const sql = postgres(url, { max: 10, onnotice: () => {}, connection: { TimeZone: 'America/Bahia' } });
   return { db: drizzle(sql, { schema }), sql };
 }
+
+export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+/** Banco ou transação aberta. */
+export type Exec = Db | Tx;

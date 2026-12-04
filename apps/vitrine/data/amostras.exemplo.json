@@ -1,0 +1,158 @@
+{
+  "_aviso": "EXEMPLO para desenvolvimento local. Os dois primeiros produtos vêm das amostras de vídeo (preços fictícios); os demais usam título, imagem e preço das fixtures da Shopee (P05b). Os códigos de afiliado são mascarados (EXEMPLO…); os dados reais vêm do Core, nunca deste arquivo.",
+  "categories": [
+    {
+      "slug": "casa",
+      "name": "Casa e cozinha",
+      "position": 1
+    },
+    {
+      "slug": "tech",
+      "name": "Tech e utilidades",
+      "position": 2
+    },
+    {
+      "slug": "beleza",
+      "name": "Beleza",
+      "position": 3
+    },
+    {
+      "slug": "papelaria",
+      "name": "Papelaria",
+      "position": 4
+    }
+  ],
+  "products": [
+    {
+      "slug": "borrifador-de-azeite",
+      "number": 12,
+      "title": "Borrifador de azeite e vinagre 200 ml",
+      "category": "casa",
+      "image": null,
+      "blurb": "Dá para usar azeite sem pesar a mão: dois jatinhos e pronto. Serve para airfryer também.",
+      "blurbAi": true,
+      "publishedMinutesAgo": 20,
+      "offers": [
+        {
+          "platform": "shopee",
+          "priceCents": 1990,
+          "originalPriceCents": 3290,
+          "checkedMinutesAgo": 8,
+          "affiliateUrl": "https://s.shopee.com.br/EXEMPLO01"
+        },
+        {
+          "platform": "ml",
+          "priceCents": 2190,
+          "originalPriceCents": null,
+          "checkedMinutesAgo": 15,
+          "affiliateUrl": "https://meli.la/EXEMPLO01"
+        }
+      ]
+    },
+    {
+      "slug": "acendedor-usb-recarregavel",
+      "number": 13,
+      "title": "Acendedor elétrico USB recarregável à prova de vento",
+      "category": "tech",
+      "image": null,
+      "blurb": "Sem gás e sem fósforo: carrega no cabo do celular.",
+      "blurbAi": true,
+      "publishedMinutesAgo": 45,
+      "offers": [
+        {
+          "platform": "shopee",
+          "priceCents": 2790,
+          "originalPriceCents": null,
+          "checkedMinutesAgo": 12,
+          "affiliateUrl": "https://s.shopee.com.br/EXEMPLO02"
+        }
+      ]
+    },
+    {
+      "slug": "kit-palheta-limpador-uno",
+      "number": 14,
+      "title": "Kit palheta limpador dianteiro e traseiro Fiat Uno 1984 a 2013",
+      "category": "tech",
+      "image": {
+        "url": "https://cf.shopee.com.br/file/9c06782aa21d40eef3864dea8f8da1f9",
+        "width": 800,
+        "height": 800
+      },
+      "publishedMinutesAgo": 90,
+      "offers": [
+        {
+          "platform": "shopee",
+          "priceCents": 1639,
+          "originalPriceCents": 2820,
+          "checkedMinutesAgo": 95,
+          "affiliateUrl": "https://s.shopee.com.br/EXEMPLO03"
+        }
+      ]
+    },
+    {
+      "slug": "serum-vitamina-c-17ml",
+      "number": 15,
+      "title": "Sérum facial vitamina C 17 ml",
+      "category": "beleza",
+      "image": {
+        "url": "https://cf.shopee.com.br/file/sg-11134201-7rdyj-m0e3ql9av3ic15",
+        "width": 800,
+        "height": 800
+      },
+      "blurb": "Sérum de rosto com vitamina C e ácido hialurônico.",
+      "blurbAi": true,
+      "publishedMinutesAgo": 130,
+      "offers": [
+        {
+          "platform": "shopee",
+          "priceCents": 2799,
+          "originalPriceCents": 4200,
+          "checkedMinutesAgo": 30,
+          "affiliateUrl": "https://s.shopee.com.br/EXEMPLO04"
+        }
+      ]
+    },
+    {
+      "slug": "bloco-criativo-lumi-a4",
+      "number": 16,
+      "title": "Bloco criativo Lumi A4 80g com 5 cores, 50 folhas",
+      "category": "papelaria",
+      "image": {
+        "url": "https://cf.shopee.com.br/file/sg-11134201-7rbmf-lmhwy6vvcc49d9",
+        "width": 800,
+        "height": 800
+      },
+      "publishedMinutesAgo": 200,
+      "offers": [
+        {
+          "platform": "shopee",
+          "priceCents": 3453,
+          "originalPriceCents": null,
+          "checkedMinutesAgo": 20,
+          "affiliateUrl": "https://s.shopee.com.br/EXEMPLO05"
+        }
+      ]
+    },
+    {
+      "slug": "forma-chocolate-cha-revelacao",
+      "number": 17,
+      "title": "Forma de placa para chocolate, aplique chá revelação",
+      "category": "casa",
+      "image": {
+        "url": "https://cf.shopee.com.br/file/br-11134207-820m2-mmvprmgl91c101",
+        "width": 800,
+        "height": 800
+      },
+      "publishedMinutesAgo": 260,
+      "offers": [
+        {
+          "platform": "shopee",
+          "priceCents": 1685,
+          "originalPriceCents": null,
+          "checkedMinutesAgo": 40,
+          "affiliateUrl": "https://s.shopee.com.br/EXEMPLO06"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "fonte": "Task P14 (2026-12-01). Travas da conta do WhatsApp (a Evolution usa API não oficial: risco de bloqueio). Valem para todo envio real, inclusive o de teste, e independem da agenda. Editável sem código; o Core relê no boot.",
+  "intervaloMinMin": 30,
+  "maxPorDia": 6,
+  "silencio": { "inicio": "22:00", "fim": "08:00" },
+  "verificaConexaoMin": 5
+}

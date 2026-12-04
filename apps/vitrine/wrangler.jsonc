@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "fuco-vitrine",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-27",
+  "assets": {
+    "directory": "./dist/public",
+    "binding": "ASSETS",
+    // O Worker renderiza as páginas; /a/* (CSS, fontes, SVG com hash) sai direto dos arquivos estáticos,
+    // sem invocar o Worker (grátis e sem limite).
+    "run_worker_first": ["/*", "!/a/*"]
+  },
+  // Links públicos (não são segredo). Sem link válido, o botão/ícone some. O botão do grupo também exige a flag
+  // vitrine_grupo_whatsapp ligada ("true"). `wrangler deploy` sobrescreve o que estiver no painel da Cloudflare.
+  "vars": {
+    "VITRINE_GRUPO_WHATSAPP": "true",
+    "GRUPO_WHATSAPP_URL": "https://chat.whatsapp.com/KepJNHhJ5NZKSkagFkLSaa",
+    "INSTAGRAM_URL": "https://www.instagram.com/fuco_01/",
+    "TIKTOK_URL": "https://www.tiktok.com/@fuco_01"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "fuco-vitrine",
+      "database_id": "52dbe4c2-48fb-44c6-b21a-750f4919ac50",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

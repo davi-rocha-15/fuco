@@ -1,0 +1,607 @@
+# Shopee Affiliate Open API (BR): schema real por introspecção em 2026-11-26 (P05b).
+# Endpoint: POST https://open-api.affiliate.shopee.com.br/graphql. Gerado por spikes/shopee-schema/to-sdl.mjs.
+
+schema { query: Query, mutation: Mutation }
+
+type Query {
+  brandOffer(name: String, commissionRateLower: String, commissionRateUpper: String, periodStartTime: Int, periodEndTime: Int, offerStatus: [OfferStatus!], orderBy: BrandOfferOrder = NEWEST, page: Int = 1, limit: Int = 20): BrandOfferConnection! @deprecated(reason: "offerV1 API has already deprecated, please use offerV2 API")
+  shopOfferV2(keyword: String, shopType: [Int!], sortType: Int = 1, sellerCommCoveRatio: String, page: Int = 1, limit: Int = 20, shopId: Int64, isKeySeller: Boolean): ShopOfferConnectionV2!
+  shopeeOffer(name: String, type: ShopeeOfferType = ALL, offerStatus: [OfferStatus!], commissionRateLower: String, commissionRateUpper: String, periodStartTime: Int, periodEndTime: Int, orderBy: ShopeeOfferOrder = NEWEST, page: Int = 1, limit: Int = 20): ShopeeOfferConnection! @deprecated(reason: "offerV1 API has already deprecated, please use offerV2 API")
+  shopeeOfferV2(keyword: String, sortType: Int = 1, page: Int = 1, limit: Int = 20): ShopeeOfferConnectionV2!
+  productOffer(categoryLv1Id: Int64, categoryLv2Id: Int64, categoryLv3Id: Int64, productName: String, productId: Int64, offerStatus: [OfferStatus!], shopName: String, priceLower: String, priceUpper: String, commissionRateLower: String, commissionRateUpper: String, orderBy: ProductOfferOrder = HIGEST_COMMISSION_RATE, page: Int = 1, limit: Int = 20): ProductOfferConnection! @deprecated(reason: "offerV1 API has already deprecated, please use offerV2 API")
+  productOfferV2(listType: Int = 0, matchId: Int64, keyword: String, sortType: Int, page: Int = 1, limit: Int = 20, itemId: Int64, shopId: Int64, productCatId: Int, isAMSOffer: Boolean, isKeySeller: Boolean): ProductOfferConnectionV2!
+  conversionReport(purchaseTimeStart: Int64, purchaseTimeEnd: Int64, completeTimeStart: Int64, completeTimeEnd: Int64, shopName: String, shopId: Int64, shopType: [ShopType!], conversionId: Int64, conversionStatus: ConversionStatus = ALL, checkoutId: Int64, orderId: String, productName: String, productId: Int64, categoryLv1Id: Int64, categoryLv2Id: Int64, categoryLv3Id: Int64, categoryType: CategoryType = ALL, orderStatus: DisplayOrderStatus = ALL, buyerType: BuyerType = ALL, productType: ProductType = ALL, fraudStatus: FraudStatus = ALL, device: DeviceType = ALL, attributionType: AttributionType = All, campaignPartnerName: String, campaignType: CampaignType = All, limit: Int = 20, scrollId: String = ""): ConversionReportConnection!
+  validatedReport(validationId: Int64!, limit: Int = 20, scrollId: String = ""): ValidatedReportConnection!
+  checkAffiliateId(affiliateId: Int64!, source: String!): Result! @deprecated(reason: "tiktok API has already deprecated")
+  partnerOrderReport(purchaseTimeStart: Int64, purchaseTimeEnd: Int64, completeTimeStart: Int64, completeTimeEnd: Int64, limit: Int = 500, searchNextToken: String = ""): PartnerOrderReportConnection!
+  listItemFeeds(feedMode: FeedMode): ItemFeedListConnection!
+  getItemFeedData(datafeedId: String!, offset: Int = 0, limit: Int = 500): ItemFeedDataConnection!
+}
+
+type Mutation {
+  generateShortLink(input: ShortLinkInput!): ShortLinkResult
+  generateBatchShortLink(input: BatchShortLinkInput!): BatchShortLinkResult
+  syncAffiliateStatus(affiliateId: Int64!, action: String!, source: String!): Result! @deprecated(reason: "tiktok API has already deprecated")
+}
+
+enum AttributionType {
+  ORDERED_IN_SAME_SHOP
+  ORDERED_IN_DIFFERENT_SHOP
+}
+
+type Banner {
+  fileName: String!
+  imageHeight: Int!
+  imageWidth: Int!
+  imageSize: Int!
+  imageUrl: String!
+}
+
+type BannerInfo {
+  count: Int!
+  banners: [Banner]!
+}
+
+input BatchShortLinkInput {
+  links: [ShortLinkInput!]!
+}
+
+type BatchShortLinkItem {
+  originUrl: String!
+  shortLink: String!
+  longLink: String!
+  success: Boolean!
+  errorMessage: String
+}
+
+type BatchShortLinkResult {
+  links: [BatchShortLinkItem!]!
+  total: Int!
+  successCount: Int!
+}
+
+type BrandOffer {
+  commissionRate: String!
+  appExistRate: String!
+  appNewRate: String!
+  webExistRate: String!
+  webNewRate: String!
+  offerDetails: [Detail]
+  imageUrl: String!
+  offerStatus: String!
+  offerLink: String!
+  offerName: String!
+  periodEndTime: Int64!
+  periodStartTime: Int64!
+  shopId: Int64!
+  offerUpdates: [OfferUpdate]
+  bannerInfo: BannerInfo
+}
+
+type BrandOfferConnection {
+  nodes: [BrandOffer]!
+  pageInfo: PageInfo!
+}
+
+enum BrandOfferOrder {
+  NEWEST
+  HIGEST_COMMISSION_RATE
+  ENDING_SOON
+}
+
+enum BuyerType {
+  ALL
+  NEW
+  EXISTING
+}
+
+enum CampaignType {
+  ALL
+  SELLER_OPEN_CAMPAIGN
+  SELLER_TARGET_CAMPAIGN
+  MCN_CAMPAIGN
+  NON_SELLER_CAMPAIGN
+}
+
+enum CategoryType {
+  ALL
+  MP
+  DP
+}
+
+type ConversionReport {
+  clickTime: Int64!
+  purchaseTime: Int64!
+  """checkoutId deprecated"""
+  checkoutId: Int64!
+  conversionId: Int64!
+  """conversionStatus deprecated"""
+  conversionStatus: String!
+  """grossCommission deprecated"""
+  grossCommission: String!
+  """cappedCommission deprecated"""
+  cappedCommission: String!
+  """totalBrandCommission deprecated"""
+  totalBrandCommission: String!
+  """estimatedTotalCommission deprecated"""
+  estimatedTotalCommission: String!
+  shopeeCommissionCapped: String!
+  sellerCommission: String!
+  totalCommission: String!
+  netCommission: String!
+  mcnManagementFeeRate: String!
+  mcnManagementFee: String!
+  mcnContractId: Int64!
+  linkedMcnName: String!
+  buyerType: BuyerType!
+  utmContent: String!
+  device: DeviceType!
+  productType: ProductType!
+  referrer: String!
+  orders: [ConversionReportOrder]!
+}
+
+type ConversionReportConnection {
+  nodes: [ConversionReport]!
+  pageInfo: PageInfo!
+}
+
+type ConversionReportOrder {
+  orderId: String!
+  shopType: ShopType
+  orderStatus: DisplayOrderStatus
+  items: [ConversionReportOrderItem]!
+}
+
+type ConversionReportOrderItem {
+  shopId: Int64!
+  shopName: String!
+  completeTime: Int64!
+  promotionId: String!
+  modelId: Int64!
+  itemId: Int64!
+  itemName: String!
+  itemPrice: String!
+  displayItemStatus: String!
+  actualAmount: String!
+  refundAmount: String!
+  qty: Int!
+  imageUrl: String!
+  """itemCommission deprecated"""
+  itemCommission: String!
+  """grossBrandCommission deprecated"""
+  grossBrandCommission: String!
+  itemTotalCommission: String!
+  itemSellerCommission: String!
+  itemSellerCommissionRate: String!
+  itemShopeeCommissionCapped: String!
+  itemShopeeCommissionRate: String!
+  itemNotes: String!
+  """categoryLv1Name deprecated"""
+  categoryLv1Name: String
+  """categoryLv2Name deprecated"""
+  categoryLv2Name: String
+  """categoryLv3Name deprecated"""
+  categoryLv3Name: String
+  globalCategoryLv1Name: String
+  globalCategoryLv2Name: String
+  globalCategoryLv3Name: String
+  fraudStatus: String!
+  fraudReason: String!
+  attributionType: String!
+  channelType: String!
+  campaignPartnerName: String!
+  campaignType: String!
+}
+
+enum ConversionStatus {
+  ALL
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+enum DeltaDataUpdateType {
+  UNKNOWN
+  NEW
+  UPDATE
+  DELETE
+}
+
+type Detail {
+  catName: String
+  commissionRate: String
+  appExistRate: String
+  appNewRate: String
+  webExistRate: String
+  webNewRate: String
+}
+
+enum DeviceType {
+  ALL
+  APP
+  WEB
+}
+
+enum DisplayItemStatus {
+  ALL
+  TO_BE_COMPLETED
+  COMPLETED
+  CANCEL
+  COMPLETED_PARTIAL_REFUNDED
+}
+
+enum DisplayOrderStatus {
+  ALL
+  UNPAID
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+type ExtInfo {
+  clickId: String
+  videoId: String
+  userType: String
+}
+
+enum FeedMode {
+  FULL
+  DELTA
+}
+
+enum FraudStatus {
+  ALL
+  UNVERIFIED
+  VERIFIED
+  FRAUD
+}
+
+scalar Int64
+
+type ItemFeed {
+  datafeedId: String!
+  referenceId: String!
+  datafeedName: String!
+  description: String!
+  totalCount: Int64!
+  date: String!
+  feedMode: FeedMode!
+}
+
+type ItemFeedDataConnection {
+  rows: [ItemFeedDataRow!]!
+  pageInfo: ItemFeedPageInfo!
+}
+
+type ItemFeedDataRow {
+  columns: String!
+  updateType: DeltaDataUpdateType
+}
+
+type ItemFeedListConnection {
+  feeds: [ItemFeed!]!
+}
+
+type ItemFeedPageInfo {
+  offset: Int64!
+  limit: Int64!
+  totalCount: Int64!
+  hasMore: Boolean!
+}
+
+interface Offer {
+  commissionRate: String!
+  appExistRate: String!
+  appNewRate: String!
+  webExistRate: String!
+  webNewRate: String!
+  imageUrl: String
+}
+
+enum OfferStatus {
+  ONGOING
+  UPCOMING
+  ENDED
+  TERMINATED
+  PAUSED
+}
+
+enum OfferType {
+  SHOPEE
+  PRODUCT
+  BRAND
+}
+
+type OfferUpdate {
+  originalOfferStatus: String!
+  updateOfferStatus: String!
+  updateTime: Int64!
+}
+
+type PageInfo {
+  page: Int
+  limit: Int!
+  hasNextPage: Boolean!
+  scrollId: String
+}
+
+type PartnerOrder {
+  orderId: Int64!
+  purchaseTime: Int64!
+  completeTime: Int64!
+  orderStatus: DisplayOrderStatus!
+  buyerType: BuyerType!
+  shopId: Int64!
+  shopName: String!
+  productType: ProductType!
+  items: [PartnerReportOrderItem!]!
+  extInfo: ExtInfo
+}
+
+type PartnerOrderReportConnection {
+  nodes: [PartnerOrder!]!
+  searchNextPageInfo: SearchNextPageInfo!
+}
+
+type PartnerReportOrderItem {
+  itemId: Int64!
+  itemName: String!
+  categoryLv1Name: String
+  categoryLv2Name: String
+  categoryLv3Name: String
+  itemPrice: String!
+  qty: Int!
+  actualAmount: String!
+  refundAmount: String!
+}
+
+type ProductOffer {
+  commissionRate: String!
+  appExistRate: String!
+  appNewRate: String!
+  webExistRate: String!
+  webNewRate: String!
+  commission: String!
+  price: String!
+  sales: Int64!
+  imageUrl: String!
+  productName: String!
+  offerStatus: String!
+  shopName: String!
+  shopId: Int64!
+  itemLink: String!
+  shopLink: String!
+  isBrandProduct: Boolean!
+  periodEndTime: Int64!
+  periodStartTime: Int64!
+  offerUpdates: [OfferUpdate]
+}
+
+type ProductOfferConnection {
+  nodes: [ProductOffer]!
+  pageInfo: PageInfo!
+}
+
+type ProductOfferConnectionV2 {
+  nodes: [ProductOfferV2]!
+  pageInfo: PageInfo!
+}
+
+enum ProductOfferOrder {
+  HIGHEST_COMMISSION_RATE
+}
+
+type ProductOfferV2 {
+  itemId: Int64!
+  commissionRate: String!
+  appExistRate: String!
+  appNewRate: String!
+  webExistRate: String!
+  webNewRate: String!
+  commission: String!
+  price: String!
+  sales: Int64!
+  imageUrl: String!
+  productName: String!
+  shopName: String!
+  productLink: String!
+  offerLink: String!
+  periodEndTime: Int64!
+  periodStartTime: Int64!
+  priceMin: String!
+  priceMax: String!
+  productCatIds: [Int!]
+  ratingStar: String!
+  priceDiscountRate: Int!
+  shopId: Int64!
+  shopType: [Int!]
+  sellerCommissionRate: String!
+  shopeeCommissionRate: String!
+}
+
+enum ProductType {
+  ALL
+  MP
+  DP
+}
+
+enum RateUnit {
+  PERCENT
+  DECIMAL
+}
+
+type Result {
+  result: Boolean!
+}
+
+type SearchNextPageInfo {
+  size: Int!
+  limit: Int!
+  searchNextToken: String!
+  debugId: String
+}
+
+type ShopeeOffer {
+  commissionRate: String!
+  appExistRate: String!
+  appNewRate: String!
+  webExistRate: String!
+  webNewRate: String!
+  offerDetails: [Detail]
+  imageUrl: String!
+  offerLink: String!
+  offerName: String!
+  offerStatus: String!
+  offerType: ShopeeOfferType!
+  periodEndTime: Int64!
+  periodStartTime: Int64!
+  shopId: Int64
+  catId: Int64
+  collectionLabelId: Int64
+  productLabelId: Int64
+  productScope: String!
+  offerUpdates: [OfferUpdate]
+}
+
+type ShopeeOfferConnection {
+  nodes: [ShopeeOffer]!
+  pageInfo: PageInfo!
+}
+
+type ShopeeOfferConnectionV2 {
+  nodes: [ShopeeOfferV2]!
+  pageInfo: PageInfo!
+}
+
+enum ShopeeOfferOrder {
+  NEWEST
+  HIGEST_COMMISSION_RATE
+  ENDING_SOON
+}
+
+enum ShopeeOfferType {
+  ALL
+  HOMEPAGE
+  CAMPAIGN
+  SHOP
+  CATEGORY
+}
+
+type ShopeeOfferV2 {
+  commissionRate: String!
+  imageUrl: String!
+  offerLink: String!
+  originalLink: String!
+  offerName: String!
+  offerType: Int!
+  categoryId: Int64
+  collectionId: Int64
+  periodStartTime: Int64!
+  periodEndTime: Int64!
+}
+
+type ShopOfferConnectionV2 {
+  nodes: [ShopOfferV2]!
+  pageInfo: PageInfo!
+}
+
+type ShopOfferV2 {
+  commissionRate: String!
+  imageUrl: String!
+  offerLink: String!
+  originalLink: String!
+  shopId: Int64!
+  shopName: String!
+  periodStartTime: Int64!
+  periodEndTime: Int64!
+  bannerInfo: BannerInfo
+  ratingStar: String!
+  shopType: [Int!]
+  remainingBudget: Int!
+  sellerCommCoveRatio: String!
+}
+
+enum ShopType {
+  None
+  ALL
+  SHOPEE_MALL_CB
+  SHOPEE_MALL_NON_CB
+  C2C_CB
+  C2C_NON_CB
+  PREFERRED_CB
+  PREFERRED_NON_CB
+}
+
+input ShortLinkInput {
+  originUrl: String!
+  subIds: [String!]
+}
+
+type ShortLinkResult {
+  shortLink: String!
+  longLink: String!
+}
+
+type ValidatedReport {
+  clickTime: Int64!
+  purchaseTime: Int64!
+  conversionId: Int64!
+  shopeeCommissionCapped: String!
+  sellerCommission: String!
+  totalCommission: String!
+  buyerType: BuyerType!
+  utmContent: String!
+  device: DeviceType!
+  productType: ProductType!
+  referrer: String!
+  netCommission: String!
+  mcnManagementFeeRate: String!
+  mcnManagementFee: String!
+  mcnContractId: Int64!
+  linkedMcnName: String!
+  orders: [ValidatedReportOrder]!
+}
+
+type ValidatedReportConnection {
+  nodes: [ValidatedReport]!
+  pageInfo: PageInfo!
+}
+
+type ValidatedReportOrder {
+  orderId: String!
+  shopType: ShopType
+  orderStatus: DisplayOrderStatus
+  items: [ValidatedReportOrderItem]!
+}
+
+type ValidatedReportOrderItem {
+  shopId: Int64!
+  shopName: String!
+  completeTime: Int64!
+  promotionId: String!
+  modelId: Int64!
+  itemId: Int64!
+  itemName: String!
+  itemPrice: String!
+  displayItemStatus: String!
+  actualAmount: String!
+  refundAmount: String!
+  qty: Int!
+  imageUrl: String!
+  itemTotalCommission: String!
+  itemSellerCommission: String!
+  itemSellerCommissionRate: String!
+  itemShopeeCommissionCapped: String!
+  itemShopeeCommissionRate: String!
+  itemNotes: String!
+  globalCategoryLv1Name: String
+  globalCategoryLv2Name: String
+  globalCategoryLv3Name: String
+  fraudStatus: String!
+  fraudReason: String!
+  attributionType: String!
+  channelType: String!
+  campaignPartnerName: String!
+  campaignType: String!
+}

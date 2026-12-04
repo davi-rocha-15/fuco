@@ -5,6 +5,8 @@
 > Este documento registra o que foi decidido no brainstorming. Itens marcados **[decisão do Davi]** foram escolhidos por ele; itens **[proposta]** são escolhas do Claude que o Davi pode corrigir; itens **[a confirmar]** precisam de verificação na documentação oficial ou num teste antes de construir.
 >
 > **Atualizado em 2026-11-26** com as decisões do Davi depois da verificação das integrações (Task P00, `docs/integrations/README.md`). Também foi atualizado com as decisões depois das medições (Task P01, `docs/integrations/medicoes-p01.md`). O resumo das duas rodadas está na §5.12.
+>
+> **Atualizado em 2026-12-01 (Task D2)** com as decisões do Davi para a Fase 2 (métricas, tendências, agentes que só recomendam, YouTube, carrosséis, tráfego pago e vídeo realista). Estão na §5.13, e a verificação das APIs está em `docs/integrations/fase2-verificacao.md`.
 
 ---
 
@@ -26,7 +28,7 @@
 **Não-metas (agora)**
 - Canal do WhatsApp (só grupo).
 - Pinterest e Facebook (estavam no sistema antigo; não estão neste escopo).
-- Tráfego pago.
+- Tráfego pago **sem o OK do Davi** (a P26 só recomenda; ver §5.13).
 - Nicho específico.
 
 **Anti-metas (seria fracasso mesmo funcionando)**
@@ -60,10 +62,10 @@
 | WhatsApp Groups API oficial: máx. 8 participantes, só Official Business Account; Canais e Comunidades não têm API | Grupo de promoções só via **Evolution API (não oficial)** num **chip dedicado** [decisão do Davi]. **O Davi já tem 1 chip para isso**; o chip reserva vem depois da primeira receita. Risco de banimento aceito |
 | Mercado Livre não tem API para gerar link de afiliado; o link sai do portal (Ferramentas > Gerador de link) e não pode ser alterado | **Híbrido [decisão do Davi]:** Playwright no portal com sessão logada; se falhar (sessão, CAPTCHA, erro), cai para semiautomático no pacote de aprovação (Davi cola o link). Risco à conta ML aceito |
 | TikTok Content Posting API: apps não auditados só postam em privado (Direct Post) | **Rascunho na caixa de entrada [decisão do Davi]** (escopo `video.upload`, Davi toca em publicar). Pedir auditoria em paralelo. **[a confirmar]** aprovação do escopo para app de uso pessoal; plano C: vídeo vai pelo Telegram e Davi sobe na mão |
-| YouTube: documentação contraditória sobre vídeos de projetos não verificados ficarem privados | **[a confirmar] por teste** no início. Se privado, YouTube segue a lógica semiautomática do TikTok |
+| YouTube: a doc atual (lida em 2026-12-01) diz que vídeos de projetos não verificados **não** ficam privados; a auditoria só é exigida para pedir mais cota. Cota padrão: 100 `videos.insert` por dia | **[a confirmar] por 1 upload real** na P24. Se sair privado, YouTube segue a lógica semiautomática do TikTok |
 | Links clicáveis: Shorts perdeu link em comentário (31/08/2026); Instagram não tem link na legenda; TikTok exige requisitos para link na bio | **Funil pela bio** (ver §5.4) |
 | Instagram: publicação na conta profissional própria pela API oficial. Com login do Instagram, o vídeo precisa estar numa URL pública (sem upload direto); o upload direto (resumable) só existe com login do Facebook. Limite conservador de 50 posts/dia. Existe o campo `is_ai_generated` | Instagram Reels **automático**. A P15 confirma primeiro se o login do Facebook (com uma Página do Facebook grátis) permite upload direto; senão, o vídeo fica numa URL temporária só durante a publicação e é apagado depois [decisão do Davi] |
-| Paperclip tem adaptador `gemini_local` (Gemini CLI, com injeção de skills) | Agentes rodam no Gemini com chave de API. O agente do vídeo 1 (skill lemo-opuscar) só com chave paga (P22). As skills globais do Gemini `complain`, `suggestion-box` e `paperclip` são desligadas por projeto (P02/P12), sem mexer na configuração global |
+| Paperclip tem adaptador `gemini_local` (Gemini CLI, com injeção de skills) | Agentes rodam no Gemini com chave de API. O agente do vídeo 1 (skill lemo-opuscar) só com chave paga (P27). As skills globais do Gemini `complain`, `suggestion-box` e `paperclip` são desligadas por projeto (P02/P12), sem mexer na configuração global |
 | Gemini: nenhum modelo topo tem plano gratuito. **Medido na P01: 20 requisições/dia por modelo Flash** (não 250), e 503 também consome cota | **Modo zero só com modelos Flash** [decisão do Davi]. O "modelo melhor" só entra pela escada de desbloqueio. A P12 mede o gasto real de 1 ciclo; se passar de 70% da cota, lista alternativas de LLM verificadas e o Davi escolhe |
 | Shopee Affiliate: a documentação técnica só abre com login | Schema real lido com as chaves do Davi na Task P05b, antes de construir a P06 [decisão do Davi] |
 
@@ -89,10 +91,10 @@
 | **Evolution API** | Grupo do WhatsApp (chip dedicado) e privado do chip. **Presa na versão 2.3.8** [decisão do Davi] (a 2.4+ exige ativação de licença). A licença exige um aviso visível de uso da Evolution API, que fica no rodapé do Painel | Sim |
 | **TTS: Kokoro-82M + Piper** | Narração PT-BR local. **Principal: Kokoro-82M, voz `pf_dora`** (Apache-2.0 no código e nos pesos). **Reserva: Piper `pt_BR-cadu-medium`** (código GPLv3, voz com dados CC0). **Escolha final pendente da audição do Davi** [decisão do Davi]: se o Kokoro levar nota < 3/5, as duas trocam de papel. O espeak-ng (fonemas) é GPLv3: uso interno, sem distribuição. O VoiceStudio/OmniVoice saiu porque os pesos são de uso não comercial | Sim. Medido na P01: Kokoro ~14 s por voz (~23 s de áudio), 1,6 GB de pico; Piper ~2 s, 0,25 GB |
 | **Remotion** | Molde do vídeo 2 | Sim. **Licença confirmada na P00:** a licença grátis cobre empresa de 1 pessoa (o MEI do Davi), inclusive automação |
-| **lemo-opuscar** | Vídeo 1, filme feito em código. **Adiado [decisão do Davi]:** degrau da escada de desbloqueio (P22), só com chave paga. **Licença [a confirmar]:** filmes comerciais ok; docs CC BY-NC 4.0; a permissão extra parece cobrir um agente fazendo os filmes da Fuçô, mas sem confirmação | Sim (agente + render no navegador). Render por software, sem GPU: lento. Não cabe na cota grátis (P01) |
+| **lemo-opuscar** | Vídeo 1, filme feito em código. **Adiado [decisão do Davi]:** degrau da escada de desbloqueio (P27), só com chave paga. **Licença [a confirmar]:** filmes comerciais ok; docs CC BY-NC 4.0; a licença comercial cobre pôr os docs "into a product or service run for commercial advantage", o que pode incluir um agente da Fuçô: perguntar à LemoLab (§5.13) | Sim (agente + render no navegador). Render por software, sem GPU: lento. Não cabe na cota grátis (P01) |
 | **fal (ou similar)** | Vídeo 3: imagens e clipe curto | API paga, desligada no modo zero |
 | **OpenSEO** | Palavras-chave para legendas e títulos; usa DataForSEO pago | Desligado no modo zero |
-| **last30days** | Tendências (Reddit, X, YouTube, TikTok, HN, Polymarket, GitHub, web) | Sim. No modo zero, só as fontes gratuitas. **[a confirmar]** quais fontes exigem chave paga. Não cobre Shopee nem ML |
+| **last30days** | Tendências semanais (§5.13). Roda numa sessão headless do Claude Code no servidor, agendada por systemd timer | Sim. Sem chave: HN, Polymarket, YouTube (yt-dlp) e Reddit. TikTok e Instagram exigem a chave da ScrapeCreators (10 mil chamadas grátis, depois paga), e o X também exige chave: ficam desligados no modo zero. Não cobre Shopee nem ML |
 | **Vitrine** | Site estático no **Cloudflare Workers com arquivos estáticos + D1** (`*.workers.dev`) [decisão do Davi; a Cloudflare recomenda Workers no lugar do Pages para projetos novos] | Grátis |
 | **Bot do Telegram** | Aprovações, alertas, `/receita`, escalonamentos. Lido por **long polling** (`getUpdates`) num único workflow de entrada do n8n | Grátis |
 | **Raspberry Pi** | Vigia, backup, Wake-on-LAN | Sim |
@@ -118,13 +120,13 @@
 ### 5.3 Criativos (3 vídeos 9:16 por produto, narração PT-BR, legenda embutida, CTA)
 | Vídeo | Como | Custo | Modo zero |
 |---|---|---|---|
-| **1 — Problema → solução** | **Filme sob medida por produto [decisão do Davi]**: um agente com a skill lemo-opuscar escreve e programa o filme do zero | Estimativa: R$ 2,50–8 em IA por filme, mais 30–60 min de render no Athlon (**não medido**: na P01 a cota grátis acabou na leitura da skill; mede no Step 0 da P22, com chave paga) | **Desligado.** Só com chave paga, pela escada [decisão do Davi] |
+| **1 — Problema → solução** | **Filme sob medida por produto [decisão do Davi]**: um agente com a skill lemo-opuscar escreve e programa o filme do zero | Estimativa: R$ 2,50–8 em IA por filme, mais 30–60 min de render no Athlon (**não medido**: na P01 a cota grátis acabou na leitura da skill; mede no Step 0 da P27, com chave paga) | **Desligado.** Só com chave paga, pela escada [decisão do Davi] |
 | **2 — Direto ao produto** | Molde Remotion com as fotos reais, benefícios, preço "de/por", CTA | ~R$ 0 (local) | **Ligado** |
-| **3 — Realista barato [decisão do Davi]** | 2–3 imagens geradas do personagem com a **foto real do produto como referência**, mais um clipe de ~5 s em 480p e movimento de câmera | ~R$ 2–3 por vídeo | Desligado |
+| **3 — Realista barato [decisão do Davi]** | A IA cria a cena (personagem e ambiente), mais um clipe de ~5 s em 480p e movimento de câmera. **O produto aparece sempre pela foto real do anúncio**, nunca redesenhado pela IA, com rótulo de IA (§5.13) | ~R$ 2–3 por vídeo (preços de tabela de 2026-12-01: US$ 0,025 a 0,15 por segundo de clipe; `docs/integrations/fase2-verificacao.md` §9) | Desligado |
 
 - **Modo zero [decisão do Davi + proposta]:** fotos do anúncio e vídeo 2 (que é grátis). Davi disse "rodamos somente fotos dos anúncios até entrar receita"; a proposta de incluir o vídeo 2, por ser local e grátis, foi feita e não contestada.
 - **Escada de desbloqueio [proposta]:** com a receita entrando, libera nesta ordem: vídeo 3 → vídeo 1 com Gemini pago → OpenSEO → domínio próprio.
-- **Teste descartável [proposta, feito na P01]:** TTS e render do vídeo 2 medidos (render ~37 s por 30 s de vídeo; TTS ~14 s por voz). O filme do vídeo 1 não coube na cota grátis e passou para o Step 0 da P22.
+- **Teste descartável [proposta, feito na P01]:** TTS e render do vídeo 2 medidos (render ~37 s por 30 s de vídeo; TTS ~14 s por voz). O filme do vídeo 1 não coube na cota grátis e passou para o Step 0 da P27 (antes P22).
 - **Identidade visual [proposta]:** amarelo-etiqueta + preto + laranja de destaque, tipografia condensada e grossa, etiqueta "DE/POR" entrando carimbada, quati no canto, fecho "Fuçô? Link na bio." O logo, o mascote e as telas são desenhados numa fase de design visual, para Davi reagir.
 - Legendas e hashtags por rede, com `#publi` e o rótulo de conteúdo gerado por IA quando a rede exigir.
 
@@ -163,6 +165,7 @@ O Agendador dispara cada item no horário; nos semiautomáticos, avisa o Davi na
 ### 5.8 Receita e métricas
 - Receita da Shopee pelo relatório de conversões da API **[a confirmar]**; ML lançado pelo Davi com `/receita` no Telegram.
 - Métricas: visualizações e cliques por post, produto, vídeo, rede e plataforma (os cliques vêm da vitrine). Alimentam o Agendador e o Pesquisador.
+- **Fase 2 (P20):** insights do Instagram (Reels e stories; stories por polling antes de 24 h), conversões da Shopee e uma tabela de métricas por publicação. Os agentes (P22, P23, P26) leem essa tabela.
 
 ### 5.9 Operação
 - Logs, retries e alertas de falha no Telegram.
@@ -218,12 +221,32 @@ Um painel web local para o Davi **colar links manualmente**, **gerenciar**, **vi
 | Tema | Decisão |
 |---|---|
 | Cota do Gemini | **20 req/dia por modelo Flash** (não 250). `LLM_DAILY_REQUESTS=20` por modelo, bloqueio em 18, contagem separada por modelo. Tentativas com 503 também consomem cota |
-| Vídeo 1 | Adiado. Degrau da escada (P22), só com chave paga. Nenhuma dependência na Fase 1. Licença do lemo-opuscar **a confirmar** |
+| Vídeo 1 | Adiado. Degrau da escada (P27; era P22), só com chave paga. Nenhuma dependência na Fase 1. Licença do lemo-opuscar **a confirmar** |
 | P12 | Step 0 obrigatório: medir as requisições de 1 ciclo de produto (legenda, revisão, atendente). Acima de 70% da cota → listar alternativas de LLM verificadas na doc oficial e parar para o Davi escolher |
 | Gemini CLI | Skills globais `complain`, `suggestion-box` e `paperclip` desligadas por projeto (P02/P12), sem tocar em `~/.gemini/` |
 | Servidor | 13 GiB de RAM visíveis + 3 GiB de swap |
 | TTS | Principal Kokoro `pf_dora`, reserva Piper `cadu`. Escolha final pendente da audição do Davi |
 | Fila | Dimensionada pelos tempos medidos: render V2 ~37 s por 30 s de vídeo; TTS ~14 s por voz |
+
+### 5.13 Decisões da Fase 2 (2026-12-01) [decisão do Davi]
+Verificação das APIs: `docs/integrations/fase2-verificacao.md`. Plano: `docs/superpowers/plans/2026-11-25-fuco-fases-2-4.md` (P20–P34).
+
+**Regras novas**
+| Tema | Regra |
+|---|---|
+| Vídeo realista com IA | A IA cria a cena, mas **o produto aparece sempre pela foto real do anúncio** (composta sobre a cena, nunca gerada nem redesenhada pela IA), com rótulo de IA (`is_ai_generated` e "Feito com IA"). **Nunca mostrar uma função que o anúncio não comprova** (CDC art. 37, publicidade enganosa). O Revisor compara o roteiro com os dados extraídos e bloqueia ação sem prova |
+| Tendências | Pesquisa **semanal** com a skill last30days numa **sessão headless do Claude Code no servidor** (`claude -p`), agendada por **systemd timer** (não cron do Claude), sobre os nichos de `config/categorias.json`. Saída em `docs/tendencias/AAAA-SS.md` (ano e semana ISO). Os agentes leem esse arquivo; o dia a dia vem dos **nossos números** (métricas, cliques, comissão) |
+| Agentes só recomendam | Toda mudança de config sugerida por agente vai ao **Telegram para o Davi aprovar** (botões Aprovar/Recusar). Nenhum agente grava config. **Gasto com tráfego pago só com o OK do Davi** e dentro do teto mensal: `max(0, min(comissão confirmada do mês anterior, R$ 1.000) − estornos)`, o mesmo teto do §5.10 |
+| LLM dos agentes | **Groq principal** (`openai/gpt-oss-120b`), contado pelo **mesmo contador do Core** (`llm_usage`/`llm_requests`, `config/llm-models.json`). **Gemini desligado** para os agentes novos |
+| Música | Só trilha **livre de direitos com licença registrada** (arquivo e licença guardados). A API do Instagram não permite som da plataforma: o `audio_name` só renomeia o áudio original |
+
+**Achados da verificação que mudam o desenho**
+- **Insights de stories só existem por 24 h** e o webhook `story_insights` exige entrada pública: a coleta é por **polling antes de 24 h**. Valor abaixo de 5 espectadores volta como erro `10` e é gravado como vazio. Métricas podem atrasar até 48 h.
+- **Busca de hashtag exige App Review** (Instagram Public Content Access), com limite de 30 hashtags únicas em 7 dias. Até a aprovação, as hashtags saem só dos nossos números e das tendências.
+- **Carrossel:** só JPEG, URL pública, até 20 itens, 8 MB, proporção de 4:5 a 1,91:1. Conta como 1 post. Por isso as imagens são servidas por **URL temporária e assinada na vitrine** (expira em minutos).
+- **YouTube:** a doc atual diz que projeto não verificado **não** fica privado, e a auditoria só serve para mais cota (a confirmar por teste).
+- **TikTok:** a análise exige vídeo de demonstração no Sandbox e site com política de privacidade e termos, e recusa app "for private or personal use" (risco registrado).
+- **lemo-opuscar:** a licença comercial cobre pôr os docs "into a product or service run for commercial advantage". Usar num agente da Fuçô **a confirmar** com a LemoLab.
 
 ## 6. Pré-requisitos que só o Davi pode fazer
 - Confirmar se o @**fuco** (ou variação) está livre nas 4 redes e criar as contas novas: Instagram profissional, TikTok, YouTube.
@@ -233,6 +256,7 @@ Um painel web local para o Davi **colar links manualmente**, **gerenciar**, **vi
 - Conta Cloudflare (Workers e D1, grátis).
 - Cadastro no TikTok Shop afiliados (passos e requisitos a pesquisar no plano).
 - Conferir com um contador se o CNAE do MEI cobre receita de afiliado.
+- **Fase 2 (2026-12-01):** adicionar `instagram_manage_insights` ao caso de uso do app da Meta (P20); pedir App Review do Instagram Public Content Access, se quiser a busca de hashtag (P23); OAuth do YouTube na conta da Fuçô e o projeto no Google Cloud (P24); gravar o vídeo de demonstração do TikTok no Sandbox, salvar o app e enviar para análise (P28); aprovar no Telegram cada mudança de config e cada gasto pago; perguntar à LemoLab sobre a licença comercial (P27); escolher a trilha livre de direitos.
 
 ## 7. Deixado para quem constrói (no plano)
 - Modelo de dados detalhado. Mínimo: produtos, anúncios por plataforma (link, preço, preço cheio, verificado em), mídia, criativos, legendas, pacotes de aprovação, itens de agenda, publicações, cliques, métricas, receitas, livro de gastos, conversas do Atendente.
@@ -241,5 +265,5 @@ Um painel web local para o Davi **colar links manualmente**, **gerenciar**, **vi
 - Como registrar cliques da vitrine sem custo (ex.: função gratuita do Cloudflare ou redirecionamento pelo servidor).
 - Política de limpeza de mídia (apaga só o arquivo, nunca o post publicado; manter metadados e miniatura).
 - Estimativas finais de CPU, RAM, disco e custo para 1, 3 e 5 produtos por dia, com base no teste descartável.
-- Roadmap em fases [decisão do Davi, ajustada]: **Fase 1** MVP com Shopee, vídeo 2, grupo do WhatsApp **e Instagram Reels** (trazido da Fase 3 para a conta Fuçô crescer desde o início), além da vitrine e da aprovação pelo Telegram. **Fase 2** ML (o vídeo 1 saiu da Fase 2 e virou degrau da escada, só com chave paga). **Fase 3** vídeo 3, YouTube Shorts, TikTok e o Atendente nas redes. **Fase 4** TikTok Shop e otimização por métricas. Os recursos pagos entram pela escada de desbloqueio, não pela fase.
+- Roadmap em fases [decisão do Davi, ajustada]: **Fase 1** MVP com Shopee, vídeo 2, grupo do WhatsApp **e Instagram Reels** (trazido da Fase 3 para a conta Fuçô crescer desde o início), além da vitrine e da aprovação pelo Telegram. **Fase 2 [decisão do Davi, 2026-12-01]** métricas, tendências semanais, agentes de análise, orgânico e tráfego pago (só recomendam), YouTube Shorts, carrosséis e TikTok (rascunho e análise do app); vídeo explicativo e realista ficam bloqueados pela escada. **Fase 3** ML, Atendente nas redes e OpenSEO. **Fase 4** TikTok Shop e a escada de desbloqueio automática. (O ML saiu da Fase 2 para dar lugar a essas tasks.) Os recursos pagos entram pela escada de desbloqueio, não pela fase.
 - Entregáveis finais pedidos pelo Davi: documento de planejamento (Mermaid, Paperclip × n8n, fluxo, modelo de dados, custos, riscos, roadmap) e uma sequência de prompts para o Claude Code, um por módulo, com TDD.

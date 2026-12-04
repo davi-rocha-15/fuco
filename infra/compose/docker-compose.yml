@@ -14,6 +14,9 @@ name: fuco
 
 x-base: &base
   restart: unless-stopped
+  # P13a: tini como PID 1 recolhe processos órfãos. Sem ele, o node do render-worker (PID 1)
+  # acumulava zumbis de chrome-headless do Remotion (36 em 2 dias).
+  init: true
   networks: [fuco]
   logging:
     driver: json-file
@@ -58,8 +61,55 @@ services:
       MEDIA_ROOT: /midia
       # Chave do Painel e do n8n (P04). Vazia = nenhum acesso de admin. As migrações rodam no boot.
       ADMIN_KEY: ${ADMIN_KEY:-}
+      # Chave do render-worker (P10b): só a fila de render e o TTS. Vazia = o worker não entra.
+      RENDER_WORKER_KEY: ${RENDER_WORKER_KEY:-}
+      # Cota do plano gratuito do Gemini por modelo e dia do Pacífico (P01/P05). Bloqueia em 90%.
+      LLM_DAILY_REQUESTS: ${LLM_DAILY_REQUESTS:-20}
+      # Shopee Affiliate Open API (P06). Só no .env do servidor; vazias = adaptador desligado.
+      SHOPEE_APP_ID: ${SHOPEE_APP_ID:-}
+      SHOPEE_SECRET: ${SHOPEE_SECRET:-}
+      # Sincronização com a vitrine (P16b), pela API HTTP do D1. Qualquer uma das três vazia = desligada.
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+      VITRINE_D1_DATABASE_ID: ${VITRINE_D1_DATABASE_ID:-}
+      VITRINE_D1_API_TOKEN: ${VITRINE_D1_API_TOKEN:-}
+      VITRINE_SYNC_MAX: ${VITRINE_SYNC_MAX:-50}
+      # Agentes (P12): LLM direto pelo contador do Core (Gemini principal, Groq de reserva). Só no .env.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      # Aprovação pelo Telegram (P11): long polling, só saída (nenhuma porta nova, nenhum webhook). Só no .env.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ADMIN_ID: ${TELEGRAM_ADMIN_ID:-}
+      APPROVAL_TTL_HOURS: ${APPROVAL_TTL_HOURS:-24}
+      # Narração (P08): o Core chama o `tts` pela rede interna. Principal e reserva = "engine:voz".
+      # Trocar os papéis (se o Kokoro levar < 3/5 na audição) é só inverter no .env.
+      TTS_URL: http://tts:8000
+      TTS_PRIMARY: ${TTS_PRIMARY:-kokoro:pf_dora}
+      TTS_FALLBACK: ${TTS_FALLBACK-piper:pt_BR-cadu-medium}
+      TTS_TIMEOUT_MS: ${TTS_TIMEOUT_MS:-60000}
+      TTS_SPEED: ${TTS_SPEED:-1}
+      # WhatsApp (P14): Evolution pela rede interna. Só envia ao grupo de teste até o Davi aprovar no Telegram.
+      # Sem chave ou sem grupo, o canal não envia nada (pausa e avisa).
+      EVOLUTION_URL: http://evolution:8080
+      EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
+      EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-fuco}
+      WHATSAPP_GRUPO_ID: ${WHATSAPP_GRUPO_ID:-}
+      WHATSAPP_GRUPO_TESTE_ID: ${WHATSAPP_GRUPO_TESTE_ID:-}
+      # Instagram Reels (P15): login unificado (graph.facebook.com + upload resumível no rupload.facebook.com).
+      # Token de usuário do sistema; sem token ou conta, o canal fica em dry-run. O 1º Reel só sai pelo botão no Telegram.
+      META_IG_TOKEN: ${META_IG_TOKEN:-}
+      META_IG_USER_ID: ${META_IG_USER_ID:-}
+      META_APP_ID: ${META_APP_ID:-}
+      # YouTube Shorts (P24): refresh token só no .env. Sem as três chaves, Shorts em dry-run. 1º Short só pelo Telegram.
+      YOUTUBE_CLIENT_ID: ${YOUTUBE_CLIENT_ID:-}
+      YOUTUBE_CLIENT_SECRET: ${YOUTUBE_CLIENT_SECRET:-}
+      YOUTUBE_REFRESH_TOKEN: ${YOUTUBE_REFRESH_TOKEN:-}
+      YOUTUBE_CHANNEL_ID: ${YOUTUBE_CHANNEL_ID:-}
+      VITRINE_URL: ${VITRINE_URL:-}
+      # Tendências semanais (P21): o job do host grava docs/tendencias/AAAA-SS.md; o core só lê.
+      TENDENCIAS_DIR: /app/tendencias
     volumes:
       - ${MEDIA_ROOT:?defina MEDIA_ROOT}:/midia
+      - ${TENDENCIAS_HOST_DIR:-../../docs/tendencias}:/app/tendencias:ro
     ports:
       - "127.0.0.1:${CORE_PORT:-18080}:8080"
     depends_on:
@@ -70,8 +120,8 @@ services:
       timeout: 3s
       retries: 6
       start_period: 10s
-    mem_limit: 512m
-    memswap_limit: 512m
+    mem_limit: 384m
+    memswap_limit: 384m
 
   n8n:
     <<: *base
@@ -113,6 +163,9 @@ services:
   paperclip:
     <<: *base
     image: ghcr.io/paperclipai/paperclip:2026.1117.0
+    # P13c: opcional e desligado. A busca de produtos é agendada pelo próprio Core (config/agentes.json,
+    # buscaAgendada). Para subir: `--profile paperclip up -d paperclip`.
+    profiles: ["paperclip"]
     environment:
       DATABASE_URL: postgres://paperclip:${PAPERCLIP_DB_PASSWORD}@postgres:5432/paperclip
       PORT: "3100"
@@ -120,6 +173,11 @@ services:
       PAPERCLIP_DEPLOYMENT_MODE: authenticated
       PAPERCLIP_DEPLOYMENT_EXPOSURE: private
       PAPERCLIP_PUBLIC_URL: http://localhost:${PAPERCLIP_PORT:-13100}
+      # Origem aceita pelo Better Auth (acesso via tunel SSH em localhost:13100).
+      PAPERCLIP_AUTH_PUBLIC_BASE_URL: http://localhost:${PAPERCLIP_PORT:-13100}
+      BETTER_AUTH_URL: http://localhost:${PAPERCLIP_PORT:-13100}
+      PAPERCLIP_ALLOWED_HOSTNAMES: localhost,127.0.0.1
+      BETTER_AUTH_TRUSTED_ORIGINS: http://localhost:${PAPERCLIP_PORT:-13100},http://127.0.0.1:${PAPERCLIP_PORT:-13100}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?defina BETTER_AUTH_SECRET}
       PAPERCLIP_TOOL_ACTION_SIGNING_SECRET: ${PAPERCLIP_TOOL_ACTION_SIGNING_SECRET:?defina PAPERCLIP_TOOL_ACTION_SIGNING_SECRET}
       PAPERCLIP_TELEMETRY_DISABLED: "1"
@@ -188,8 +246,8 @@ services:
       timeout: 5s
       retries: 10
       start_period: 40s
-    mem_limit: 768m
-    memswap_limit: 768m
+    mem_limit: 512m
+    memswap_limit: 512m
 
   tts:
     <<: *base
@@ -198,33 +256,42 @@ services:
     image: fuco/tts:dev
     environment:
       TTS_PRIMARY: ${TTS_PRIMARY:-kokoro:pf_dora}
-      TTS_FALLBACK: ${TTS_FALLBACK:-piper:pt_BR-cadu-medium}
+      TTS_FALLBACK: ${TTS_FALLBACK-piper:pt_BR-cadu-medium}
+      TTS_NICE: "10"
       HF_HOME: /models/hf
       PIPER_VOICES_DIR: /models/piper
       TZ: America/Bahia
     volumes:
       - tts-models:/models
       - ${MEDIA_ROOT}:/midia
-    # Sem porta publicada: só o Core chama (rede interna).
+    # Sem porta publicada: só o Core chama (rede interna). Os modelos baixam no boot para o volume
+    # tts-models (só na primeira vez); enquanto isso /synthesize responde 503 models_not_ready.
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3).status==200 else 1)"]
       interval: 15s
       timeout: 5s
       retries: 6
       start_period: 15s
-    # Kokoro mediu 1,6 GB de pico na P01.
+    # Kokoro mediu 1,6 GB de pico na P01. Uma síntese por vez e uma engine carregada por vez (P08).
     mem_limit: 2g
     memswap_limit: 2g
 
   render-worker:
     <<: *base
     build:
-      context: ../render-worker
+      context: ../..
+      dockerfile: apps/render-worker/Dockerfile
     image: fuco/render-worker:dev
     environment:
       TZ: America/Bahia
       MEDIA_ROOT: /midia
       FUCO_CORE_URL: http://core:8080
+      # Vídeo 2 (P09): o worker pede jobs ao Core pela rede interna, sem porta. Chave própria (P10b),
+      # que só alcança a fila de render e o TTS (antes era a ADMIN_KEY).
+      FUCO_KEY: ${RENDER_WORKER_KEY:-}
+      RENDER_CONCURRENCY: ${RENDER_CONCURRENCY:-3}
+      # Render + Kokoro carregado passa de 2 GiB (medido na P09): solta o TTS antes de renderizar.
+      RENDER_UNLOAD_TTS: ${RENDER_UNLOAD_TTS:-true}
     volumes:
       - ${MEDIA_ROOT}:/midia
     # Sem porta publicada.
@@ -234,9 +301,12 @@ services:
       timeout: 5s
       retries: 6
       start_period: 10s
-    # Remotion "hello world" mediu 1,4 GB na P01; um V2 real pesa mais.
-    mem_limit: 3g
-    memswap_limit: 3g
+    # Remotion "hello world" mediu 1,4 GB na P01; o V2 real: 0,93 GiB (P09) e pico de 1,12 GiB em 2 dias
+    # de rodada real com 3 renders em paralelo (P13a). 2g = ~1,8x o pico.
+    depends_on:
+      core: { condition: service_healthy }
+    mem_limit: 2g
+    memswap_limit: 2g
 
 networks:
   fuco:

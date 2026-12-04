@@ -1,0 +1,13 @@
+{
+  "data": {
+    "conversionReport": {
+      "nodes": [],
+      "pageInfo": {
+        "page": null,
+        "limit": 5,
+        "hasNextPage": false,
+        "scrollId": ""
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+query ($keyword: String, $sortType: Int, $limit: Int, $page: Int, $itemId: Int64, $shopId: Int64, $productCatId: Int, $listType: Int) {
+  productOfferV2(keyword: $keyword, sortType: $sortType, limit: $limit, page: $page, itemId: $itemId, shopId: $shopId, productCatId: $productCatId, listType: $listType) {
+    nodes { itemId productName price priceMin priceMax priceDiscountRate commission commissionRate sellerCommissionRate shopeeCommissionRate appExistRate appNewRate webExistRate webNewRate sales ratingStar imageUrl productLink offerLink shopId shopName shopType productCatIds periodStartTime periodEndTime }
+    pageInfo { page limit hasNextPage scrollId }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "data": {
+    "listItemFeeds": {
+      "feeds": [
+        {
+          "datafeedId": "000000000000000001_FULL_2026-11-25",
+          "referenceId": "000000000000000001",
+          "datafeedName": "Shopee Brasil - 2022",
+          "description": "",
+          "totalCount": 10000,
+          "date": "2026-11-25",
+          "feedMode": "FULL"
+        },
+        {
+          "datafeedId": "000000000000000002_FULL_2026-11-25",
+          "referenceId": "000000000000000002",
+          "datafeedName": "Shopee Oficial BR - 2022",
+          "description": "",
+          "totalCount": 100000,
+          "date": "2026-11-25",
+          "feedMode": "FULL"
+        }
+      ]
+    }
+  }
+}

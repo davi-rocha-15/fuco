@@ -1,0 +1,183 @@
+{
+  "po-kw-fone": {
+    "errors": [
+      {
+        "message": "error [10000]: System Error",
+        "path": [
+          "productOfferV2"
+        ],
+        "extensions": {
+          "code": 10000,
+          "message": "System Error"
+        }
+      }
+    ]
+  },
+  "po-listType-unset": {
+    "errors": [
+      {
+        "message": "graphql: got null for non-null",
+        "extensions": {
+          "code": 10010,
+          "message": "graphql: got null for non-null"
+        }
+      }
+    ]
+  },
+  "po-limit51": {
+    "errors": [
+      {
+        "message": "error [11001]: Params Error : Exceeded the maximum number of page limit, the maximum limit is 50",
+        "path": [
+          "productOfferV2"
+        ],
+        "extensions": {
+          "code": 11001,
+          "message": "Params Error : Exceeded the maximum number of page limit, the maximum limit is 50"
+        }
+      }
+    ]
+  },
+  "conversionReport-200d": {
+    "errors": [
+      {
+        "message": "error [11001]: Params Error : can only query data for the last 3 months",
+        "path": [
+          "conversionReport"
+        ],
+        "extensions": {
+          "code": 11001,
+          "message": "Params Error : can only query data for the last 3 months"
+        }
+      }
+    ]
+  },
+  "validatedReport-0": {
+    "errors": [
+      {
+        "message": "error [11001]: Params Error : invalid validation id",
+        "path": [
+          "validatedReport"
+        ],
+        "extensions": {
+          "code": 11001,
+          "message": "Params Error : invalid validation id"
+        }
+      }
+    ]
+  },
+  "partnerOrderReport": {
+    "errors": [
+      {
+        "message": "error [10031]: access deny",
+        "path": [
+          "partnerOrderReport"
+        ],
+        "extensions": {
+          "code": 10031,
+          "message": "access deny"
+        }
+      }
+    ]
+  },
+  "err-bad-signature": {
+    "errors": [
+      {
+        "message": "error [10020]: Invalid Signature",
+        "extensions": {
+          "code": 10020,
+          "message": "Invalid Signature"
+        }
+      }
+    ]
+  },
+  "err-unknown-appid": {
+    "errors": [
+      {
+        "message": "error [10035]: You currently do not have access to the Shopee Affiliate Open API Platform. Please check the error code description on the front-end page and contact the Shopee Affiliate team",
+        "extensions": {
+          "code": 10035,
+          "message": "You currently do not have access to the Shopee Affiliate Open API Platform. Please check the error code description on the front-end page and contact the Shopee Affiliate team"
+        }
+      }
+    ]
+  },
+  "err-ts-minus-10min": {
+    "errors": [
+      {
+        "message": "error [10020]: Request Expired",
+        "extensions": {
+          "code": 10020,
+          "message": "Request Expired"
+        }
+      }
+    ]
+  },
+  "err-ts-millis": {
+    "errors": [
+      {
+        "message": "error [10020]: Request Expired",
+        "extensions": {
+          "code": 10020,
+          "message": "Request Expired"
+        }
+      }
+    ]
+  },
+  "err-no-auth": {
+    "errors": [
+      {
+        "message": "error [10020]: Invalid Authorization Header",
+        "extensions": {
+          "code": 10020,
+          "message": "Invalid Authorization Header"
+        }
+      }
+    ]
+  },
+  "err-body-mismatch": {
+    "errors": [
+      {
+        "message": "error [10020]: Invalid Signature",
+        "extensions": {
+          "code": 10020,
+          "message": "Invalid Signature"
+        }
+      }
+    ]
+  },
+  "err-syntax": {
+    "errors": [
+      {
+        "message": "syntax error: unexpected \"\", expecting Ident",
+        "locations": [
+          {
+            "line": 1,
+            "column": 48
+          }
+        ],
+        "extensions": {
+          "code": 10010,
+          "message": "syntax error: unexpected \"\", expecting Ident"
+        }
+      }
+    ]
+  },
+  "err-unknown-field": {
+    "errors": [
+      {
+        "message": "Cannot query field \"description\" on type \"ProductOfferV2\".",
+        "locations": [
+          {
+            "line": 1,
+            "column": 38
+          }
+        ],
+        "extensions": {
+          "code": 10010,
+          "message": "Cannot query field \"description\" on type \"ProductOfferV2\"."
+        }
+      }
+    ]
+  }
+}

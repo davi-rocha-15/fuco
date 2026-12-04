@@ -1,7 +1,7 @@
 /** Erro de regra de negócio: vira `status {reason, message?}` na resposta. */
 export class RuleError extends Error {
   constructor(
-    readonly status: 403 | 404 | 409 | 422,
+    readonly status: 403 | 404 | 409 | 422 | 503,
     readonly reason: string,
     readonly detail?: string,
   ) {

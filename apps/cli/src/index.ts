@@ -2,6 +2,8 @@
 // Lê FUCO_URL e FUCO_KEY do ambiente e imprime JSON.
 // Exit: 0 sucesso · 2 erro de regra (validação local ou 4xx da API) · 1 uso, ambiente, rede ou 5xx.
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
@@ -12,6 +14,7 @@ import {
   type LinkRules,
   type Platform,
 } from '@fuco/shared';
+import { exportarInsumos, fabrica, ffprobe, importarAnimados, renderReal, type Probe, type Render } from './animados.js';
 
 export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
@@ -21,6 +24,10 @@ export interface CliDeps {
   linkRules?: LinkRules;
   stdout: (s: string) => void;
   stderr: (s: string) => void;
+  /** P27a: ffprobe (testes trocam por um falso). */
+  probe?: Probe;
+  /** P27c: render da fábrica (testes trocam por um falso). */
+  render?: Render;
 }
 
 export const LINK_SOURCES = ['generated', 'manual'] as const;
@@ -33,6 +40,23 @@ const USAGE = `uso:
   fuco produto ver <id>
   fuco link gravar --produto <id> --link <url> --origem generated|manual [--fonte <url do produto>] [--plataforma shopee|ml|tiktok]
   fuco preco gravar --listing <id> --preco "R$ 1.299,90" [--preco-cheio "R$ 1.599,90"]
+  fuco orcamento ver
+  fuco flags ver | ligar <flag> | desligar <flag>                          (alterar: só admin)
+  fuco receita lancar --plataforma <p> --mes AAAA-MM --valor "R$ 12,34" --status pending|confirmed [--origem manual|api] [--id-externo <id>]
+  fuco estorno lancar --plataforma <p> --mes AAAA-MM --valor "R$ 12,34" [--origem manual|api] [--id-externo <id>]   (receita/estorno: só admin)
+  fuco video <produtoId> [--roteiro <texto> | --roteiro-arquivo <arq>] [--gancho <g>] [--beneficio <b>]…  (máx. 3)
+  fuco video ver <jobId>
+  fuco agentes status|propostas|buscar|selecionar [itemId...]|despertar <agente>|encerrar <wakeId> <n>|preparar|reserva [--max N]|resumo
+                                                    (agentes do Paperclip, P12: busca e preparo de produtos)
+  fuco agenda [hoje|amanha|AAAA-MM-DD] | despachar | agora <canal>   (agenda por canal, P13; despachar/agora: só admin)
+  fuco metricas [hoje|semana]       (P20: por publicação, conta por dia e comissões pendentes/confirmadas; padrão: semana)
+  fuco pedidos [--status open|done|cancelled|all]     (pedidos de novo criativo, do "Pedir outro"; padrão: abertos)
+  fuco animados importar [--dir <pasta>] [--midia <MEDIA_ROOT>]
+  fuco animados insumos [--dir <pasta>] [--midia <MEDIA_ROOT>]   (P27c: produtos aprovados e vigentes → ~/fuco-videos/insumos)
+  fuco animados fabrica [--dir ~/fuco-videos] [--max 20] [--midia <MEDIA_ROOT>]   (P27c: insumos → render → importar)
+                                    (P27a, só admin: MP4 + .txt ao lado; padrão ~/fuco-videos/saida e $MEDIA_ROOT)
+  fuco midia limpar [--dry-run]     (só admin: fica o último render e prévia por produto; apaga órfãos)
+  fuco llm cota | autorizar --agente <a> --modelo <m> | registrar --agente <a> --modelo <m> --qtd <n> [--status 503]
 ambiente: FUCO_URL, FUCO_KEY (opcional: FUCO_LINK_RULES)`;
 
 class Exit extends Error {
@@ -169,6 +193,199 @@ async function preco(api: Api, sub: string | undefined, args: string[]): Promise
   return api.call('PATCH', `/v1/listings/${encodeURIComponent(id)}/price`, { priceCents, originalPriceCents });
 }
 
+async function orcamento(api: Api, sub: string | undefined): Promise<unknown> {
+  if (sub !== 'ver') throw usage(`subcomando desconhecido: orcamento ${sub ?? ''}`);
+  return api.call('GET', '/v1/budget/today');
+}
+
+async function flags(api: Api, sub: string | undefined, args: string[]): Promise<unknown> {
+  if (sub === 'ver') return api.call('GET', '/v1/flags');
+  if (sub === 'ligar' || sub === 'desligar') {
+    const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
+    const key = positionals[0];
+    if (!key) throw usage(`falta a flag: fuco flags ${sub} <flag>`);
+    return api.call('PUT', `/v1/flags/${encodeURIComponent(key)}`, { enabled: sub === 'ligar' });
+  }
+  throw usage(`subcomando desconhecido: flags ${sub ?? ''}`);
+}
+
+const REVENUE_SOURCES = ['manual', 'api'] as const;
+
+/** Receita (`pending`/`confirmed`) ou estorno (`reversed`). Valor em formato brasileiro, sempre > 0. */
+async function lancamento(api: Api, kind: 'receita' | 'estorno', sub: string | undefined, args: string[]): Promise<unknown> {
+  if (sub !== 'lancar') throw usage(`subcomando desconhecido: ${kind} ${sub ?? ''}`);
+  const { values } = parseArgs({
+    args,
+    options: {
+      plataforma: { type: 'string' },
+      mes: { type: 'string' },
+      valor: { type: 'string' },
+      status: { type: 'string' },
+      origem: { type: 'string' },
+      'id-externo': { type: 'string' },
+    },
+  });
+  const platform = need(values.plataforma, 'plataforma');
+  if (!PLATFORMS.includes(platform as Platform)) throw usage(`plataforma inválida: ${platform}`);
+  const month = need(values.mes, 'mes');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw usage('use --mes AAAA-MM');
+  let status = 'reversed';
+  if (kind === 'receita') {
+    status = need(values.status, 'status');
+    if (status !== 'pending' && status !== 'confirmed') {
+      throw rule({ reason: 'invalid_status', message: 'receita: --status pending ou confirmed (estorno: fuco estorno lancar)' });
+    }
+  }
+  const source = values.origem ?? 'manual';
+  if (!REVENUE_SOURCES.includes(source as never)) throw usage('use --origem manual ou --origem api');
+  const amountCents = cents(need(values.valor, 'valor'), 'valor');
+  if (amountCents < 1) throw rule({ field: 'valor', reason: 'invalid_amount', message: 'o valor precisa ser maior que zero' });
+  return api.call('POST', '/v1/revenue', { platform, month, amountCents, status, source, externalId: values['id-externo'] ?? null });
+}
+
+async function llm(api: Api, sub: string | undefined, args: string[]): Promise<unknown> {
+  if (sub === 'cota') return api.call('GET', '/v1/llm/quota');
+  const { values } = parseArgs({
+    args,
+    options: { agente: { type: 'string' }, modelo: { type: 'string' }, qtd: { type: 'string' }, status: { type: 'string' } },
+  });
+  if (sub === 'autorizar') {
+    const r = (await api.call('POST', '/v1/llm/authorize', { agent: need(values.agente, 'agente'), model: need(values.modelo, 'modelo') })) as {
+      allowed: boolean;
+    };
+    if (!r.allowed) throw rule({ ...r });
+    return r;
+  }
+  if (sub === 'registrar') {
+    const agent = need(values.agente, 'agente');
+    const model = need(values.modelo, 'modelo');
+    const count = Number(need(values.qtd, 'qtd'));
+    if (!/^\d+$/.test(values.qtd ?? '') || !Number.isSafeInteger(count) || count < 1) throw usage('--qtd precisa ser inteiro ≥ 1');
+    const body: Record<string, unknown> = { agent, model, count };
+    if (values.status !== undefined) {
+      const st = Number(values.status);
+      if (!/^\d{3}$/.test(values.status)) throw usage('--status precisa ser um código HTTP (ex.: 503)');
+      body.status = st;
+    }
+    return api.call('POST', '/v1/llm/requests', body);
+  }
+  throw usage(`subcomando desconhecido: llm ${sub ?? ''}`);
+}
+
+/** Vídeo 2 (P09): enfileira no Core; o render-worker faz TTS + render, um por vez. */
+async function pedidos(api: Api, args: string[]): Promise<unknown> {
+  const { values } = parseArgs({ args, options: { status: { type: 'string' } } });
+  return api.call('GET', `/v1/creative-requests${values.status === undefined ? '' : `?status=${encodeURIComponent(values.status)}`}`);
+}
+
+async function video(api: Api, sub: string | undefined, args: string[]): Promise<unknown> {
+  if (sub === 'ver') {
+    const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
+    const id = positionals[0];
+    if (!id) throw usage('falta o id do job: fuco video ver <jobId>');
+    return api.call('GET', `/v1/render-jobs/${encodeURIComponent(id)}`);
+  }
+  const rest = sub === 'criar' ? args : [sub ?? '', ...args];
+  const { values, positionals } = parseArgs({
+    args: rest,
+    allowPositionals: true,
+    options: {
+      roteiro: { type: 'string' },
+      'roteiro-arquivo': { type: 'string' },
+      gancho: { type: 'string' },
+      beneficio: { type: 'string', multiple: true },
+    },
+  });
+  const productId = positionals[0];
+  if (!productId) throw usage('falta o id do produto: fuco video <produtoId>');
+  if (values.roteiro !== undefined && values['roteiro-arquivo'] !== undefined) throw usage('use --roteiro ou --roteiro-arquivo, não os dois');
+  const script = values['roteiro-arquivo'] !== undefined ? readFileSync(values['roteiro-arquivo'], 'utf8') : values.roteiro;
+  const benefits = values.beneficio ?? [];
+  if (benefits.length > 3) throw rule({ reason: 'too_many_benefits', message: 'no máximo 3 --beneficio' });
+  return api.call('POST', '/v1/render-jobs', {
+    productId,
+    ...(script !== undefined ? { script } : {}),
+    ...(values.gancho !== undefined ? { hook: values.gancho } : {}),
+    ...(benefits.length ? { benefits } : {}),
+  });
+}
+
+async function midia(api: Api, sub: string | undefined, args: string[]): Promise<unknown> {
+  if (sub !== 'limpar') throw usage(`subcomando desconhecido: midia ${sub ?? ''}`);
+  const { values } = parseArgs({ args, options: { 'dry-run': { type: 'boolean' } } });
+  return api.call('POST', '/v1/media/cleanup', { dryRun: values['dry-run'] === true });
+}
+
+/** fuco agenda [hoje|amanha|AAAA-MM-DD] | despachar (P13). */
+async function agenda(api: Api, sub: string | undefined, canal?: string): Promise<unknown> {
+  if (sub === 'despachar') return api.call('POST', '/v1/agenda/despachar', {});
+  if (sub === 'agora') {
+    if (!canal) throw usage('use: fuco agenda agora <canal> (ex.: tiktok_manual)');
+    return api.call('POST', '/v1/agenda/agora', { canal });
+  }
+  const dia = sub === undefined ? 'hoje' : sub === 'amanhã' ? 'amanha' : sub;
+  if (dia !== 'hoje' && dia !== 'amanha' && !/^\d{4}-\d{2}-\d{2}$/.test(dia)) throw usage('use: fuco agenda [hoje|amanha|AAAA-MM-DD]');
+  return api.call('GET', `/v1/agenda?dia=${dia}`);
+}
+
+/** fuco metricas [hoje|semana] (P20). */
+async function metricas(api: Api, sub: string | undefined): Promise<unknown> {
+  const periodo = sub ?? 'semana';
+  if (periodo !== 'hoje' && periodo !== 'semana') throw usage('use: fuco metricas [hoje|semana]');
+  return api.call('GET', `/v1/metricas?periodo=${periodo}`);
+}
+
+/** fuco agentes <status|buscar|propostas|selecionar|despertar|encerrar|preparar|reserva|resumo>: os agentes do Paperclip (P12). */
+async function agentes(api: Api, sub: string | undefined, args: string[]): Promise<unknown> {
+  const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
+  switch (sub) {
+    case 'status':
+      return api.call('GET', '/v1/agentes/status');
+    case 'propostas':
+      return api.call('GET', '/v1/agentes/propostas');
+    case 'reserva': {
+      const { values } = parseArgs({ args, options: { max: { type: 'string' } } });
+      return api.call('POST', '/v1/agentes/reserva', values.max !== undefined ? { max: Number(values.max) } : {});
+    }
+    case 'buscar':
+    case 'preparar':
+    case 'resumo':
+      return api.call('POST', `/v1/agentes/${sub}`, {});
+    case 'selecionar':
+      return api.call('POST', '/v1/agentes/selecionar', positionals.length > 0 ? { itemIds: positionals } : {});
+    case 'despertar': {
+      if (!positionals[0]) throw usage('falta o agente: fuco agentes despertar <pesquisador|preparador>');
+      return api.call('POST', '/v1/agentes/despertar', { agent: positionals[0] });
+    }
+    case 'encerrar': {
+      const [wakeId, n] = positionals;
+      if (!wakeId || n === undefined || !/^\d+$/.test(n)) throw usage('use: fuco agentes encerrar <wakeId> <requisições gastas>');
+      return api.call('POST', '/v1/agentes/encerrar', { wakeId, requests: Number(n) });
+    }
+    default:
+      throw usage('use: fuco agentes status|propostas|buscar|selecionar [itemId...]|despertar <agente>|encerrar <wakeId> <n>|preparar|reserva|resumo');
+  }
+}
+
+/** fuco animados importar (P27a). */
+async function animados(api: Api, deps: CliDeps, sub: string | undefined, args: string[]): Promise<unknown> {
+  if (sub !== 'importar' && sub !== 'insumos' && sub !== 'fabrica') throw usage(`subcomando desconhecido: animados ${sub ?? ''}`);
+  const { values } = parseArgs({ args, options: { dir: { type: 'string' }, midia: { type: 'string' }, max: { type: 'string' } } });
+  const midia = values.midia ?? deps.env.MEDIA_ROOT;
+  if (!midia) throw usage('defina --midia ou MEDIA_ROOT (a pasta de mídia do Core)');
+  const videos = join(deps.env.HOME ?? homedir(), 'fuco-videos');
+  const regra = (e: unknown) => (e instanceof Exit && e.code === 2 ? { reason: String(e.payload.reason ?? 'recusado'), ...(e.payload.message ? { message: String(e.payload.message) } : {}) } : null);
+  if (sub === 'insumos') return exportarInsumos(api, { dest: values.dir ?? join(videos, 'insumos'), midia });
+  if (sub === 'fabrica') {
+    const max = values.max === undefined ? 20 : Number(values.max);
+    if (!Number.isInteger(max) || max < 0) throw usage('--max inteiro ≥ 0');
+    return fabrica(api, { videos: values.dir ?? videos, midia, max, env: deps.env, render: deps.render ?? renderReal, probe: deps.probe ?? ffprobe, regra });
+  }
+  return importarAnimados(api, { dir: values.dir ?? join(videos, 'saida'), midia, probe: deps.probe ?? ffprobe, regra });
+}
+
+const COMMANDS = ['produto', 'link', 'preco', 'orcamento', 'flags', 'receita', 'estorno', 'llm', 'video', 'midia', 'pedidos', 'agentes', 'agenda', 'metricas', 'animados'];
+
 export async function run(argv: string[], deps: CliDeps): Promise<number> {
   const print = (o: unknown) => deps.stdout(`${JSON.stringify(o, null, 2)}\n`);
   try {
@@ -177,7 +394,7 @@ export async function run(argv: string[], deps: CliDeps): Promise<number> {
       deps.stderr(`${USAGE}\n`);
       return cmd === undefined ? 1 : 0;
     }
-    if (!['produto', 'link', 'preco'].includes(cmd)) throw usage(`comando desconhecido: ${cmd}`);
+    if (!COMMANDS.includes(cmd)) throw usage(`comando desconhecido: ${cmd}`);
 
     const base = deps.env.FUCO_URL;
     const key = deps.env.FUCO_KEY;
@@ -185,7 +402,33 @@ export async function run(argv: string[], deps: CliDeps): Promise<number> {
     const api = new Api(base, key, deps.fetch ?? globalThis.fetch);
 
     const out =
-      cmd === 'produto' ? await produto(api, sub, rest) : cmd === 'link' ? await link(api, deps, sub, rest) : await preco(api, sub, rest);
+      cmd === 'produto'
+        ? await produto(api, sub, rest)
+        : cmd === 'link'
+          ? await link(api, deps, sub, rest)
+          : cmd === 'preco'
+            ? await preco(api, sub, rest)
+            : cmd === 'orcamento'
+              ? await orcamento(api, sub)
+              : cmd === 'flags'
+                ? await flags(api, sub, rest)
+                : cmd === 'receita' || cmd === 'estorno'
+                  ? await lancamento(api, cmd, sub, rest)
+                  : cmd === 'video'
+                    ? await video(api, sub, rest)
+                    : cmd === 'agentes'
+                      ? await agentes(api, sub, rest)
+                    : cmd === 'agenda'
+                      ? await agenda(api, sub, rest[0])
+                    : cmd === 'animados'
+                      ? await animados(api, deps, sub, rest)
+                    : cmd === 'metricas'
+                      ? await metricas(api, sub)
+                    : cmd === 'pedidos'
+                      ? await pedidos(api, sub === undefined ? [] : [sub, ...rest])
+                      : cmd === 'midia'
+                        ? await midia(api, sub, rest)
+                      : await llm(api, sub, rest);
     print(out);
     return 0;
   } catch (err) {

@@ -7,7 +7,7 @@ export default defineConfig({
   },
   test: {
     globalSetup: ['./test/support/global-setup.ts'],
-    // Os testes de banco compartilham o mesmo banco de teste: um arquivo por vez.
+    // Os arquivos desta execução compartilham o banco dela (cada execução tem o seu): um arquivo por vez.
     fileParallelism: false,
     testTimeout: 20_000,
     hookTimeout: 60_000,
