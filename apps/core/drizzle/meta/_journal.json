@@ -141,6 +141,13 @@
       "when": 1796415249979,
       "tag": "0019_p27d_modelos_animados",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796416505523,
+      "tag": "0020_p27e_descarte_animado",
+      "breakpoints": true
     }
   ]
 }

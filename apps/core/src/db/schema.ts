@@ -248,6 +248,8 @@ export const creatives = pgTable(
     legenda: text('legenda'),
     loteId: uuid('lote_id').references(() => animadoLotes.id, { onDelete: 'set null' }),
     decidedAt: ts('decided_at'),
+    /** P27e: por que o animado foi descartado depois de pronto (preco_mudou = refazer se o produto seguir aprovado). */
+    descarteMotivo: text('descarte_motivo'),
     createdAt: createdAt(),
   },
   (t) => [
