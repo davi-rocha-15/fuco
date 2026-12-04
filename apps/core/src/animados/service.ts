@@ -16,6 +16,10 @@ import type { Db } from '../db/client.js';
 import { animadoLotes, approvalPackages, creativeProducts, creatives, listings, media, products } from '../db/schema.js';
 import { RuleError } from '../errors.js';
 import { reviewPackageInput, type ReviewRules } from '../review/rules.js';
+import { getFlags } from '../services/flags.js';
+import { nomeCurto } from '../agentes/aberturas.js';
+import { bahiaDay } from '../time.js';
+import { alerts } from '../db/schema.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHA = /^[0-9a-f]{64}$/;
@@ -177,6 +181,8 @@ export function createAnimadosService(deps: AnimadosDeps) {
 
   /** Envia o pacote do lote ao Telegram. Falhou: fica `pending` e volta no próximo `enviarPendentes`. */
   async function enviarLote(loteId: string): Promise<boolean> {
+    // P27c: com a auto-aprovação ligada, o lote entra direto (e o aviso diz isso, sem botões).
+    if ((await getFlags(db)).aprovacao_automatica) return autoAprovarLote(loteId);
     const notify = deps.notify();
     const cs = await db.select({ id: creatives.id }).from(creatives).where(eq(creatives.loteId, loteId)).orderBy(asc(creatives.createdAt), asc(creatives.id));
     if (!notify || cs.length === 0) return false;
@@ -192,6 +198,66 @@ export function createAnimadosService(deps: AnimadosDeps) {
       deps.log({ type: 'animados.lote_envio_falhou', loteId, err: e instanceof Error ? e.message : String(e) });
       return false;
     }
+  }
+
+  async function autoAprovarLote(loteId: string): Promise<boolean> {
+    const n = await aprovarLote(loteId);
+    deps.log({ type: 'animados.lote_auto', loteId, aprovados: n });
+    const notify = deps.notify();
+    let ok = true;
+    if (notify && n > 0) {
+      const cs = await db.select({ id: creatives.id }).from(creatives).where(eq(creatives.loteId, loteId)).orderBy(asc(creatives.createdAt), asc(creatives.id));
+      const linhas = [`🎬 Lote de ${cs.length} vídeos animados aprovado automaticamente (auto-aprovação ligada): entram na agenda.`, ''];
+      for (const [i, c] of cs.entries()) linhas.push(`${i + 1}. ${await resumoDe(c.id)}`);
+      ok = await notify(linhas.join('\n').slice(0, 4000)).then(() => true, (e) => (deps.log({ type: 'animados.lote_envio_falhou', loteId, err: e instanceof Error ? e.message : String(e) }), false));
+    }
+    await db.update(animadoLotes).set({ status: 'sent', sentAt: now(), sendAttempts: sql`${animadoLotes.sendAttempts} + 1`, ...(ok ? { sendError: null } : { sendError: 'aviso_falhou' }) }).where(eq(animadoLotes.id, loteId));
+    return true;
+  }
+
+  /**
+   * P27c: insumos da fábrica (~/fuco-videos/insumos): produtos aprovados e vigentes com foto. `novo` = ainda sem
+   * vídeo animado. Benefício: a 1ª frase da descrição do anúncio (a fábrica só tira selo do que está escrito).
+   */
+  async function insumos() {
+    const vig = await db
+      .select({ id: products.id, title: products.title, category: products.category })
+      .from(approvalPackages)
+      .innerJoin(products, eq(products.id, approvalPackages.productId))
+      .where(and(eq(approvalPackages.status, 'approved'), sql`${products.status} <> 'archived'`, sql`${approvalPackages.version} = (select max(p2.version) from approval_packages p2 where p2.product_id = ${approvalPackages.productId})`))
+      .orderBy(asc(products.vitrineNumber));
+    if (vig.length === 0) return { produtos: [] };
+    const ids = vig.map((v) => v.id);
+    const fotos = await db.select({ p: media.productId, path: media.path }).from(media).where(and(inArray(media.productId, ids), eq(media.kind, 'photo'), isNull(media.deletedAt), eq(media.mimeType, 'image/jpeg'))).orderBy(asc(media.createdAt));
+    const fotoDe = new Map<string, string>();
+    for (const f of fotos) if (!fotoDe.has(f.p)) fotoDe.set(f.p, f.path);
+    const ls = await db.select({ p: listings.productId, d: listings.description }).from(listings).where(inArray(listings.productId, ids)).orderBy(asc(listings.platform));
+    const descDe = new Map<string, string>();
+    for (const l of ls) if (l.d && !descDe.has(l.p)) descDe.set(l.p, l.d);
+    const com = new Set((await db.select({ p: creativeProducts.productId }).from(creativeProducts).innerJoin(creatives, eq(creatives.id, creativeProducts.creativeId)).where(and(inArray(creativeProducts.productId, ids), sql`${creatives.status} <> 'discarded'`))).map((r) => r.p));
+    const frase = (d: string | undefined, t: string) => {
+      const x = (d ?? '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s/)[0] ?? '';
+      return (x.length >= 15 ? x : t).slice(0, 160);
+    };
+    return {
+      produtos: vig
+        .filter((v) => fotoDe.has(v.id))
+        .map((v) => {
+          const n = nomeCurto(v.title) || v.title.slice(0, 40);
+          return { id: v.id, nome: n.charAt(0).toLocaleUpperCase('pt-BR') + n.slice(1), categoria: v.category, beneficio: frase(descDe.get(v.id), v.title), foto: fotoDe.get(v.id)!, novo: !com.has(v.id) };
+        }),
+    };
+  }
+
+  /** P27c: aviso da fábrica (render falhou, 0 vídeos com produto novo). 1 por motivo por dia. */
+  async function alertaFabrica(motivo: 'render_falhou' | 'zero_videos' | 'importar_falhou', detalhe: string): Promise<boolean> {
+    const msg = { render_falhou: '🏭 Fábrica de animados: o render falhou.', zero_videos: '🏭 Fábrica de animados: 0 vídeos novos, mas há produto aprovado sem vídeo.', importar_falhou: '🏭 Fábrica de animados: a importação falhou.' }[motivo];
+    const texto = `${msg}\n${detalhe.slice(0, 600)}`;
+    const novo = await db.insert(alerts).values({ dedupeKey: `fabrica:${motivo}:${bahiaDay(now())}`, kind: 'fabrica_animados', message: texto.slice(0, 1000) }).onConflictDoNothing().returning({ k: alerts.dedupeKey });
+    if (novo.length === 0) return false;
+    deps.log({ type: 'animados.alerta', motivo });
+    await deps.notify()?.(texto).catch((e) => deps.log({ type: 'animados.alerta_falhou', err: e instanceof Error ? e.message : String(e) }));
+    return true;
   }
 
   /** Junta os importados que ainda não têm lote num lote só e manda UM pacote ao Telegram. */
@@ -301,7 +367,7 @@ export function createAnimadosService(deps: AnimadosDeps) {
     }));
   }
 
-  return { importar, criarLote, enviarPendentes, aprovarLote, verUmAUm, decidir, callback, listar };
+  return { importar, insumos, alertaFabrica, criarLote, enviarPendentes, aprovarLote, verUmAUm, decidir, callback, listar };
 }
 
 export type AnimadosService = ReturnType<typeof createAnimadosService>;

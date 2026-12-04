@@ -1,0 +1,19 @@
+# Fábrica de animados (P27c). Unit do USUÁRIO davi (systemctl --user), não do sistema.
+# Insumos (só produtos aprovados e vigentes) → ~/fuco-videos/insumos → `node src/cli.js novos --max 20` →
+# `fuco animados importar` (lote no Telegram; com a auto-aprovação ligada, entra direto). O próprio comando avisa no
+# Telegram se o render falhar ou sair 0 vídeo com produto novo. Instalação: docs/integrations/p27c-fabrica-animados.md.
+[Unit]
+Description=Fuçô: fábrica de vídeos animados (P27c)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# FUCO_URL, FUCO_KEY (admin) e MEDIA_ROOT. Nada de ANTHROPIC_API_KEY: a fábrica não usa LLM pago.
+EnvironmentFile=%h/.config/fuco/animados.env
+UnsetEnvironment=ANTHROPIC_API_KEY
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+WorkingDirectory=%h/fuco-videos
+ExecStart=/usr/bin/node %h/fuco/apps/cli/bin/fuco.js animados fabrica --max 20
+TimeoutStartSec=150min
+Nice=10

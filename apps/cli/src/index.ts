@@ -14,7 +14,7 @@ import {
   type LinkRules,
   type Platform,
 } from '@fuco/shared';
-import { ffprobe, importarAnimados, type Probe } from './animados.js';
+import { exportarInsumos, fabrica, ffprobe, importarAnimados, renderReal, type Probe, type Render } from './animados.js';
 
 export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
@@ -26,6 +26,8 @@ export interface CliDeps {
   stderr: (s: string) => void;
   /** P27a: ffprobe (testes trocam por um falso). */
   probe?: Probe;
+  /** P27c: render da fábrica (testes trocam por um falso). */
+  render?: Render;
 }
 
 export const LINK_SOURCES = ['generated', 'manual'] as const;
@@ -50,6 +52,8 @@ const USAGE = `uso:
   fuco metricas [hoje|semana]       (P20: por publicação, conta por dia e comissões pendentes/confirmadas; padrão: semana)
   fuco pedidos [--status open|done|cancelled|all]     (pedidos de novo criativo, do "Pedir outro"; padrão: abertos)
   fuco animados importar [--dir <pasta>] [--midia <MEDIA_ROOT>]
+  fuco animados insumos [--dir <pasta>] [--midia <MEDIA_ROOT>]   (P27c: produtos aprovados e vigentes → ~/fuco-videos/insumos)
+  fuco animados fabrica [--dir ~/fuco-videos] [--max 20] [--midia <MEDIA_ROOT>]   (P27c: insumos → render → importar)
                                     (P27a, só admin: MP4 + .txt ao lado; padrão ~/fuco-videos/saida e $MEDIA_ROOT)
   fuco midia limpar [--dry-run]     (só admin: fica o último render e prévia por produto; apaga órfãos)
   fuco llm cota | autorizar --agente <a> --modelo <m> | registrar --agente <a> --modelo <m> --qtd <n> [--status 503]
@@ -365,17 +369,19 @@ async function agentes(api: Api, sub: string | undefined, args: string[]): Promi
 
 /** fuco animados importar (P27a). */
 async function animados(api: Api, deps: CliDeps, sub: string | undefined, args: string[]): Promise<unknown> {
-  if (sub !== 'importar') throw usage(`subcomando desconhecido: animados ${sub ?? ''}`);
-  const { values } = parseArgs({ args, options: { dir: { type: 'string' }, midia: { type: 'string' } } });
+  if (sub !== 'importar' && sub !== 'insumos' && sub !== 'fabrica') throw usage(`subcomando desconhecido: animados ${sub ?? ''}`);
+  const { values } = parseArgs({ args, options: { dir: { type: 'string' }, midia: { type: 'string' }, max: { type: 'string' } } });
   const midia = values.midia ?? deps.env.MEDIA_ROOT;
   if (!midia) throw usage('defina --midia ou MEDIA_ROOT (a pasta de mídia do Core)');
-  const dir = values.dir ?? join(deps.env.HOME ?? homedir(), 'fuco-videos', 'saida');
-  return importarAnimados(api, {
-    dir,
-    midia,
-    probe: deps.probe ?? ffprobe,
-    regra: (e) => (e instanceof Exit && e.code === 2 ? { reason: String(e.payload.reason ?? 'recusado'), ...(e.payload.message ? { message: String(e.payload.message) } : {}) } : null),
-  });
+  const videos = join(deps.env.HOME ?? homedir(), 'fuco-videos');
+  const regra = (e: unknown) => (e instanceof Exit && e.code === 2 ? { reason: String(e.payload.reason ?? 'recusado'), ...(e.payload.message ? { message: String(e.payload.message) } : {}) } : null);
+  if (sub === 'insumos') return exportarInsumos(api, { dest: values.dir ?? join(videos, 'insumos'), midia });
+  if (sub === 'fabrica') {
+    const max = values.max === undefined ? 20 : Number(values.max);
+    if (!Number.isInteger(max) || max < 0) throw usage('--max inteiro ≥ 0');
+    return fabrica(api, { videos: values.dir ?? videos, midia, max, env: deps.env, render: deps.render ?? renderReal, probe: deps.probe ?? ffprobe, regra });
+  }
+  return importarAnimados(api, { dir: values.dir ?? join(videos, 'saida'), midia, probe: deps.probe ?? ffprobe, regra });
 }
 
 const COMMANDS = ['produto', 'link', 'preco', 'orcamento', 'flags', 'receita', 'estorno', 'llm', 'video', 'midia', 'pedidos', 'agentes', 'agenda', 'metricas', 'animados'];
