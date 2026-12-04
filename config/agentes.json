@@ -1,6 +1,7 @@
 {
-  "fonte": "Task P12 (2026-11-29). Limites e regras dos agentes que buscam e preparam produtos. Editável sem código; o Core relê no boot.",
+  "fonte": "Task P12 (2026-11-29). P27b: busca 4x por dia (07, 10, 13, 16) e meta de pelo menos metaMinimaPorDia produtos novos por dia (a capacidade dos canais não baixa a meta abaixo disso; o teto do Instagram e a cota do Groq continuam valendo). Limites e regras dos agentes que buscam e preparam produtos. Editável sem código; o Core relê no boot.",
   "produtosNovosPorDia": 8,
+  "metaMinimaPorDia": 6,
   "metaPelaCapacidadeDosCanais": true,
   "maxPorVendedorPorDia": 2,
   "maxRendersSimultaneos": 1,
@@ -23,7 +24,7 @@
   "buscaAgendada": {
     "nota": "P13c: o próprio Core busca produtos nesses horários (America/Bahia), pelo mesmo fluxo de POST /v1/agentes/buscar, e confirma pelo Groq. O Paperclip fica opcional e desligado. Não busca se o Groq tiver menos que cotaMinimaGroq requisições sobrando no dia.",
     "ligada": true,
-    "horarios": ["07:00", "11:00", "15:00"],
+    "horarios": ["07:00", "10:00", "13:00", "16:00"],
     "cotaMinimaGroq": 20
   },
   "resumoHora": 20,

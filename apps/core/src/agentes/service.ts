@@ -85,7 +85,8 @@ export function createAgentesService(deps: AgentesDeps) {
   async function metaHoje(): Promise<number> {
     if (!cfg.metaPelaCapacidadeDosCanais || !deps.capacidadeCanais) return cfg.produtosNovosPorDia;
     const cap = await deps.capacidadeCanais();
-    return cap === null ? cfg.produtosNovosPorDia : Math.min(cfg.produtosNovosPorDia, cap);
+    const minimo = Math.min(cfg.metaMinimaPorDia, cfg.produtosNovosPorDia);
+    return Math.max(minimo, cap === null ? cfg.produtosNovosPorDia : Math.min(cfg.produtosNovosPorDia, cap));
   }
 
   // ---------------------------------------------------------------- 1. busca e seleção
