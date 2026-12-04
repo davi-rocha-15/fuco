@@ -163,6 +163,9 @@ services:
   paperclip:
     <<: *base
     image: ghcr.io/paperclipai/paperclip:2026.1117.0
+    # P13c: opcional e desligado. A busca de produtos é agendada pelo próprio Core (config/agentes.json,
+    # buscaAgendada). Para subir: `--profile paperclip up -d paperclip`.
+    profiles: ["paperclip"]
     environment:
       DATABASE_URL: postgres://paperclip:${PAPERCLIP_DB_PASSWORD}@postgres:5432/paperclip
       PORT: "3100"
