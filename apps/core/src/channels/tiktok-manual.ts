@@ -34,8 +34,10 @@ export function loadTiktokManualConfig(path: string = DEFAULT_TIKTOK_MANUAL_PATH
 }
 
 /** 3 a `maxHashtags` hashtags: as da categoria primeiro, depois as padrão, sem repetir e nunca o #publi. */
-export function hashtagsDe(cfg: TiktokManualConfig, categoria: string | null | undefined): string[] {
-  const todas = [...(categoria ? (cfg.hashtagsPorCategoria[categoria] ?? []) : []), ...cfg.hashtagsPadrao];
+export function hashtagsDe(cfg: TiktokManualConfig, categoria: string | null | undefined, plataforma: string | null = 'shopee'): string[] {
+  // P29: produto do Mercado Livre não leva #shopee (e vice-versa).
+  const loja = (h: string) => (plataforma === 'ml' && h.toLocaleLowerCase('pt-BR') === '#shopee' ? '#mercadolivre' : h);
+  const todas = [...(categoria ? (cfg.hashtagsPorCategoria[categoria] ?? []) : []), ...cfg.hashtagsPadrao].map(loja);
   const vistas = new Set<string>();
   const out: string[] = [];
   for (const h of todas) {

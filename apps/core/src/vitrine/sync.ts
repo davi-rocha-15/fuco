@@ -5,9 +5,11 @@ import type { LinkRules } from '@fuco/shared';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { listings, media, products } from '../db/schema.js';
+import { listings, media, ORIGENS_FOTO_ANUNCIO, products } from '../db/schema.js';
 import type { Categorias } from '../integrations/shopee/categorias.js';
 import type { ShopeeAdapter } from '../integrations/shopee/index.js';
+import type { MlSource } from '../integrations/ml/pagina.js';
+import { recheckMl } from '../extract/ml.js';
 import { updatePrice } from '../services/listings.js';
 import type { Stmt } from './d1.js';
 import { buildStatements, slugFor, type SyncProduct } from './sql.js';
@@ -68,7 +70,7 @@ export async function collectWindow(db: Db, now: Date, o: { windowDays: number; 
     db
       .select({ productId: media.productId, sourceUrl: media.sourceUrl })
       .from(media)
-      .where(and(inArray(media.productId, ids), eq(media.kind, 'photo'), eq(media.origin, 'shopee_api'), isNull(media.deletedAt)))
+      .where(and(inArray(media.productId, ids), eq(media.kind, 'photo'), inArray(media.origin, [...ORIGENS_FOTO_ANUNCIO]), isNull(media.deletedAt)))
       .orderBy(asc(media.createdAt)),
   ]);
   return rows.map((r) => {
@@ -95,6 +97,8 @@ export interface SyncOptions {
   db: Db;
   /** Sem adaptador (credenciais vazias): sincroniza com o preço que o Core já tem, sem chamar a Shopee. */
   shopee?: ShopeeAdapter | undefined;
+  /** P29: fonte do Mercado Livre (página pública). Sem ela, o ML vai com o preço que o Core já tem. */
+  ml?: MlSource | undefined;
   linkRules: LinkRules;
   categorias: Categorias;
   imageHosts: readonly string[];
@@ -107,8 +111,11 @@ export interface SyncOptions {
 }
 export interface SyncResult {
   products: number;
+  /** Consultas de preço feitas (Shopee e, desde a P29, Mercado Livre). */
   shopeeCalls: number;
   recheckFailed: number;
+  /** P29: cliques importados da vitrine nesta rodada. */
+  cliques?: number;
 }
 
 export async function runSync(o: SyncOptions, out: { push: (s: Stmt[]) => Promise<void> }): Promise<SyncResult> {
@@ -120,6 +127,21 @@ export async function runSync(o: SyncOptions, out: { push: (s: Stmt[]) => Promis
   const items: SyncProduct[] = [];
   for (const w of win) {
     for (const l of w.listings) {
+      if (l.platform === 'ml' && o.ml && l.sourceUrl) {
+        // P29: mesma fonte da entrada; sumiu/esgotou = recheck falho (a vitrine esconde preço e botão depois de 60 min).
+        if (shopeeCalls > 0 && o.pauseMs > 0) await sleep(o.pauseMs);
+        shopeeCalls++;
+        try {
+          await recheckMl(o.db, o.ml, l.id, l.sourceUrl);
+          const [row] = await o.db.select().from(listings).where(eq(listings.id, l.id));
+          l.priceCents = row!.priceCents;
+          l.originalPriceCents = row!.originalPriceCents;
+          l.priceCheckedAt = row!.priceCheckedAt;
+        } catch {
+          recheckFailed++;
+        }
+        continue;
+      }
       if (l.platform !== 'shopee' || !o.shopee) continue;
       const itemId = l.sourceUrl ? PRODUCT_URL.exec(l.sourceUrl)?.[1] : undefined;
       if (!itemId) { recheckFailed++; continue; }

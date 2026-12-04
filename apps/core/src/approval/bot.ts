@@ -48,6 +48,8 @@ export interface BotDeps {
   sendBackoffMs?: (attempt: number) => number;
   /** Outros botões (P14: canais). Devolve o texto da resposta, ou null se o dado não é dele. */
   extraCallback?: ((data: string) => Promise<string | null>) | undefined;
+  /** P29: outras mensagens de texto (links do Mercado Livre, /ml). Devolve a resposta, ou null se não é dele. */
+  textoLivre?: ((text: string) => Promise<string | null>) | undefined;
 }
 
 export interface ApprovalBot {
@@ -188,7 +190,11 @@ export function createApprovalBot(deps: BotDeps): ApprovalBot {
   /** `/reprovar <nº | id>`: só chega aqui do chat permitido (handleUpdate filtra). Responde no mesmo chat. */
   async function onMessage(chatId: number, text: string): Promise<void> {
     const m = CMD_REPROVAR.exec(text.trim());
-    if (!m) return;
+    if (!m) {
+      const r = deps.textoLivre ? await deps.textoLivre(text) : null;
+      if (r) await tg.sendMessage(chatId, r.slice(0, MAX_TEXT));
+      return;
+    }
     const arg = (m[1] ?? '').trim().replace(/^#/, '');
     let row: PackageRow | null = null;
     let resposta: string;

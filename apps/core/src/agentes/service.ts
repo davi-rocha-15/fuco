@@ -250,8 +250,12 @@ export function createAgentesService(deps: AgentesDeps) {
         : undefined,
     );
 
-  async function novaAbertura(productId: string, aba: string, evitar: string[]): Promise<string> {
-    const t = sortearAbertura(deps.aberturas, { aba, usadasHoje: await aberturasUsadasHoje(), evitar, random: deps.random });
+  /** P29: abertura que cita a outra loja ("fuçando a Shopee") não serve para o produto desta. */
+  const daOutraLoja = (platform: string): string[] =>
+    [...deps.aberturas.aberturas, ...Object.values(deps.aberturas.por_categoria).flat()].filter((t) => (platform === 'ml' ? /shopee/iu.test(t) : /mercado\s*livre/iu.test(t)));
+
+  async function novaAbertura(productId: string, aba: string, evitar: string[], platform = 'shopee'): Promise<string> {
+    const t = sortearAbertura(deps.aberturas, { aba, usadasHoje: await aberturasUsadasHoje(), evitar: [...evitar, ...daOutraLoja(platform)], random: deps.random });
     await db.insert(agentOpenings).values({ day: today(), productId, text: t });
     return t;
   }
@@ -265,23 +269,34 @@ export function createAgentesService(deps: AgentesDeps) {
     return l?.p ?? null;
   }
 
+  /** P29: o link do ML foi colado à mão; se ele cair depois do "na fila", o Davi fica sabendo (a Shopee não avisa). */
+  async function avisarMl(c: CandidateRow, motivo: string) {
+    if (c.platform !== 'ml') return;
+    await deps
+      .notify?.(`❌ ${c.itemId} – ${c.title.slice(0, 60)} – saiu da fila: ${motivo}`)
+      .catch((err) => deps.log({ type: 'agentes.aviso_falhou', err: err instanceof Error ? err.message : String(err) }));
+  }
+
   async function iniciar(c: CandidateRow) {
     if (isPersonalizado(c.title, cfg)) {
       await db.update(agentCandidates).set({ status: 'skipped', skipReason: 'personalizado', updatedAt: deps.now() }).where(eq(agentCandidates.id, c.id));
+      await avisarMl(c, 'personalizado');
       return;
     }
     const proibido = proibidoPelaMarca({ aba: c.aba, title: c.title }, cfg);
     if (proibido) {
       await db.update(agentCandidates).set({ status: 'skipped', skipReason: proibido, updatedAt: deps.now() }).where(eq(agentCandidates.id, c.id));
+      await avisarMl(c, proibido);
       return;
     }
     try {
       const p = await deps.passos.prepararProduto(c);
       if (!p) {
         await db.update(agentCandidates).set({ status: 'skipped', skipReason: 'produto_repetido', updatedAt: deps.now() }).where(eq(agentCandidates.id, c.id));
+        await avisarMl(c, 'produto repetido (o mesmo título já foi trabalhado nos últimos 30 dias)');
         return;
       }
-      const abertura = await novaAbertura(p.productId, c.aba, []);
+      const abertura = await novaAbertura(p.productId, c.aba, [], c.platform);
       const produto = await nomeDoProduto(c.title);
       const l = legendas({ produto, priceCents: p.priceCents, affiliateUrl: p.affiliateUrl });
       const rd = { db, rules: deps.rules, now: deps.now };
@@ -293,6 +308,7 @@ export function createAgentesService(deps: AgentesDeps) {
       const reason = e instanceof RuleError ? e.reason : 'erro_preparo';
       deps.log({ type: 'agentes.preparo_falhou', itemId: c.itemId, reason });
       await db.update(agentCandidates).set({ status: 'failed', skipReason: reason, updatedAt: deps.now() }).where(eq(agentCandidates.id, c.id));
+      await avisarMl(c, e instanceof RuleError && e.detail ? `${reason}: ${e.detail}` : reason);
     }
   }
 
@@ -304,6 +320,7 @@ export function createAgentesService(deps: AgentesDeps) {
       const [job] = await db.select({ status: renderJobs.status }).from(renderJobs).where(and(eq(renderJobs.productId, c.productId!), eq(renderJobs.kind, 'v2'))).orderBy(sql`${renderJobs.createdAt} desc`).limit(1);
       if (job?.status === 'failed') {
         await db.update(agentCandidates).set({ status: 'failed', skipReason: 'render_falhou', updatedAt: deps.now() }).where(eq(agentCandidates.id, c.id));
+        await avisarMl(c, 'o render do vídeo falhou');
         out.failed++;
       } else if (job?.status === 'done') {
         try {
@@ -319,6 +336,7 @@ export function createAgentesService(deps: AgentesDeps) {
           const reason = e instanceof RuleError ? e.reason : 'erro_embalar';
           deps.log({ type: 'agentes.embalar_falhou', itemId: c.itemId, reason });
           await db.update(agentCandidates).set({ status: 'failed', skipReason: reason, updatedAt: deps.now() }).where(eq(agentCandidates.id, c.id));
+          await avisarMl(c, e instanceof RuleError && e.detail ? `${reason}: ${e.detail}` : reason);
           out.failed++;
         }
       }
@@ -436,7 +454,7 @@ export function createAgentesService(deps: AgentesDeps) {
       const antes = (await db.select({ t: agentOpenings.text, at: agentOpenings.createdAt }).from(agentOpenings).where(eq(agentOpenings.productId, r.productId)).orderBy(asc(agentOpenings.createdAt))).map((x) => x.t);
       const preco = await precoAtual(r.productId);
       if (preco === null || !prod) continue;
-      const abertura = porPreco && antes.length > 0 ? antes.at(-1)! : await novaAbertura(r.productId, cand?.aba ?? prod.category, antes);
+      const abertura = porPreco && antes.length > 0 ? antes.at(-1)! : await novaAbertura(r.productId, cand?.aba ?? prod.category, antes, cand?.platform ?? 'shopee');
       await deps.passos.recheck(r.productId);
       await deps.passos.enfileirar(r.productId, { script: montarRoteiro({ abertura, produto: await nomeDoProduto(prod.title), priceCents: (await precoAtual(r.productId)) ?? preco }) });
       out.started++;

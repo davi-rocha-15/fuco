@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import type { Platform } from '@fuco/shared';
 import type { Db } from '../db/client.js';
-import { creatives, listings, media, products, renderJobs } from '../db/schema.js';
+import { creatives, listings, media, ORIGENS_FOTO_ANUNCIO, products, renderJobs } from '../db/schema.js';
 import { isUniqueViolation, RuleError } from '../errors.js';
 import { checkImageUrl, type MediaRules } from '../extract/media.js';
 
@@ -87,7 +87,7 @@ async function fotoValidada(deps: RenderDeps, productId: string) {
     .orderBy(desc(media.createdAt))
     .limit(1);
   if (!photo) throw new RuleError(422, 'image_missing');
-  if (photo.origin !== 'shopee_api' || !photo.sourceUrl || checkImageUrl(photo.sourceUrl, deps.rules) !== null) {
+  if (!(ORIGENS_FOTO_ANUNCIO as readonly string[]).includes(photo.origin ?? '') || !photo.sourceUrl || checkImageUrl(photo.sourceUrl, deps.rules) !== null) {
     throw new RuleError(422, 'image_host_not_allowed', 'a foto precisa vir da API, de um host de config/media.json');
   }
   if (!new RegExp(`^produtos/${product.id}/img/[0-9a-f]{64}\\.(jpg|png|webp)$`).test(photo.path)) {

@@ -63,6 +63,8 @@ export async function listListings(db: Db, platform: Platform | undefined) {
 export interface PriceUpdate {
   priceCents: number;
   originalPriceCents: number | null;
+  /** P29 (ML): o "de" só vale se a página mostrar; nunca vem do histórico próprio. */
+  semHistorico?: boolean;
 }
 
 /**
@@ -80,7 +82,7 @@ export async function updatePrice(db: Db, id: string, platformAllowed: (p: Platf
     const [checked] = await tx.insert(priceChecks).values({ listingId: id, priceCents: input.priceCents, originalPriceCents: input.originalPriceCents }).returning();
     const checkedAt = checked!.checkedAt;
     let original = input.originalPriceCents !== null && input.originalPriceCents > input.priceCents ? input.originalPriceCents : null;
-    if (original === null) {
+    if (original === null && !input.semHistorico) {
       const since = new Date(checkedAt.getTime() - HISTORY_DAYS * 86_400_000);
       const hist = await tx
         .select({ priceCents: priceChecks.priceCents, checkedAt: priceChecks.checkedAt })

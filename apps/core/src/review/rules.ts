@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { LinkRules, Platform } from '@fuco/shared';
-import { PLATFORMS } from '@fuco/shared';
+import { PLATFORMS, validateAffiliateLink } from '@fuco/shared';
 import { z } from 'zod';
 import { NETWORKS } from '../db/schema.js';
 
@@ -156,13 +156,8 @@ function checkPromises(text: string, where: Problem['where'], ctx: Ctx, extra: P
 function checkLinks(text: string, network: Network, input: ReviewInput, ctx: Ctx) {
   const urls = [...text.matchAll(RE_URL)].map((m) => m[0].replace(/[.,;:!?)\]]+$/u, ''));
   for (const raw of urls) {
-    let host = '';
-    try {
-      host = new URL(raw).host;
-    } catch {
-      /* cai no mismatch */
-    }
-    const platform = PLATFORMS.find((p) => ctx.rules.links[p].affiliateHosts.includes(host));
+    // P29: a loja é a de quem VALIDA o link (inclui o link longo do ML com matt_tool, fora de affiliateHosts).
+    const platform = PLATFORMS.find((p) => validateAffiliateLink(p, raw, ctx.rules.links).ok);
     const listing = platform && input.listings.find((l) => l.platform === platform);
     if (!listing || listing.affiliateUrl !== raw) {
       ctx.add({

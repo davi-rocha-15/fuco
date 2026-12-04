@@ -135,6 +135,17 @@ describe('reviewPackageInput', () => {
     expect(codes(p)).toEqual(['link_platform_mismatch']);
   });
 
+  test('P29: link longo do ML (matt_tool) da listing do ML passa; o mesmo sem listing do ML é barrado', () => {
+    const ML = 'https://www.mercadolivre.com.br/social/fuco?matt_tool=38524122&matt_word=fuco';
+    const i = base();
+    i.listings = [{ ...i.listings[0]!, platform: 'ml', affiliateUrl: ML }];
+    i.captions[1]!.text = i.captions[1]!.text.replace(LINK, ML);
+    expect(codes(i)).toEqual([]);
+    const s = base();
+    s.captions[1]!.text = s.captions[1]!.text.replace(LINK, ML);
+    expect(codes(s)).toEqual(['link_platform_mismatch']);
+  });
+
   test('missing_listing: sem listing nenhuma, ou vídeo de plataforma sem listing', () => {
     const i = base();
     i.listings = [];

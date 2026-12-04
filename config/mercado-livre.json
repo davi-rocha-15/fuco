@@ -1,0 +1,24 @@
+{
+  "fonte": "Task P29 (2026-12-04). Entrada manual de produtos do Mercado Livre pelo Telegram (/ml <link> ou só colar links meli.la / mercadolivre.com.br). API oficial (api.mercadolibre.com/items): pede token de app (403 sem token em 2026-12-04); sem token, os dados vêm do JSON-LD/HTML público da página do anúncio. Se o ML responder com a verificação de conta (bloqueio anti-robô), o link é recusado com esse motivo: nada de contornar. Categorias: o caminho (breadcrumb) do anúncio casa com as palavras de cada aba, da mais específica para a mais geral; sem casar = achadinhos. Editável sem código; o Core relê no boot.",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+  "timeoutMs": 15000,
+  "maxRedirects": 6,
+  "maxBytes": 4194304,
+  "linksPorMensagem": 10,
+  "pausaEntreChamadasMs": 1500,
+  "categorias": [
+    { "aba": "cozinha", "palavras": ["cozinha", "utensilios de cozinha", "panelas", "eletroportateis de cozinha"] },
+    { "aba": "pets", "palavras": ["pet shop", "pets", "caes", "gatos"] },
+    { "aba": "bebes-e-brinquedos", "palavras": ["bebes", "brinquedos e hobbies", "brinquedos"] },
+    { "aba": "papelaria", "palavras": ["papelaria", "arte, papelaria e armarinho", "material escolar"] },
+    { "aba": "automotivo", "palavras": ["acessorios para veiculos", "carros, motos e outros", "pecas automotivas"] },
+    { "aba": "beleza", "palavras": ["beleza e cuidado pessoal", "beleza", "maquiagem", "cuidados com o cabelo"] },
+    { "aba": "saude", "palavras": ["saude", "suplementos alimentares", "farmacia"] },
+    { "aba": "eletrodomesticos", "palavras": ["eletrodomesticos"] },
+    { "aba": "eletronicos", "palavras": ["eletronicos, audio e video", "celulares e telefones", "informatica", "games", "cameras e acessorios", "audio"] },
+    { "aba": "esporte", "palavras": ["esportes e fitness", "esportes"] },
+    { "aba": "acessorios", "palavras": ["joias e relogios", "acessorios de moda", "relogios", "bolsas"] },
+    { "aba": "moda", "palavras": ["calcados, roupas e bolsas", "roupas", "calcados", "moda"] },
+    { "aba": "casa", "palavras": ["casa, moveis e decoracao", "casa", "ferramentas", "construcao", "jardim"] }
+  ]
+}

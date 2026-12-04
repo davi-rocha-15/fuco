@@ -63,9 +63,9 @@ async function refusal(p: Promise<unknown>): Promise<string> {
 }
 
 describe('config/media.json', () => {
-  test('carrega e só libera o CDN da Shopee, https, jpeg/png/webp e 10 MB', () => {
+  test('carrega e só libera os CDNs da Shopee e do ML (P29), https, jpeg/png/webp e 10 MB', () => {
     const r = loadMediaRules(DEFAULT_MEDIA_RULES_PATH);
-    expect(r.allowedHosts).toEqual(['cf.shopee.com.br']);
+    expect(r.allowedHosts).toEqual(['cf.shopee.com.br', 'http2.mlstatic.com']);
     expect(r.allowedHosts).not.toContain('shopee.com.br');
     expect(r.allowedTypes).toEqual(['image/jpeg', 'image/png', 'image/webp']);
     expect(r.maxBytes).toBe(10 * 1024 * 1024);

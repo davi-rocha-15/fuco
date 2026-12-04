@@ -49,6 +49,15 @@ export function proibidoPelaMarca(c: { aba: string; title: string }, cfg: Agente
   return null;
 }
 
+/**
+ * P29 (ML): o anúncio traz o caminho de categorias (ex.: "Saúde > Suplementos"). Só as palavras das proibidas valem
+ * aqui (não o "sem registro": "Brinquedos" no caminho não é motivo para exigir o registro no título).
+ */
+export function proibidoPeloCaminho(caminho: string[], cfg: AgentesConfig): MotivoPulo | null {
+  for (const nivel of caminho) for (const p of cfg.proibidas) if (hasPhrase(nivel, p.palavras)) return `proibida:${p.id}`;
+  return null;
+}
+
 export function imagemPermitida(urls: string[], hosts: string[]): boolean {
   if (urls.length === 0) return false;
   return urls.every((u) => {

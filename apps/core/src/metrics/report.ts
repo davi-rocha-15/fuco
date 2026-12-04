@@ -2,7 +2,7 @@
 import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { brl } from '../channels/texto.js';
 import type { Db } from '../db/client.js';
-import { accountMetrics, conversions, metrics, products, publications, scheduleItems } from '../db/schema.js';
+import { accountMetrics, clicks, conversions, listings, metrics, products, publications, revenueEntries, scheduleItems } from '../db/schema.js';
 import { bahiaDay, bahiaMonth } from '../time.js';
 import { inicioDiaBahia } from './collector.js';
 
@@ -69,6 +69,17 @@ export async function publicacoesDesde(db: Db, desde: string): Promise<LinhaPubl
   });
 }
 
+/** P29: cliques no botão da loja na vitrine (/ir/), por loja, desde o início de `desde`. */
+export async function cliquesDesde(db: Db, desde: Date): Promise<{ shopee: number; ml: number }> {
+  const rows = await db
+    .select({ platform: listings.platform, n: sql<number>`count(*)::int` })
+    .from(clicks)
+    .innerJoin(listings, eq(listings.id, clicks.listingId))
+    .where(gte(clicks.clickedAt, desde))
+    .groupBy(listings.platform);
+  return { shopee: Number(rows.find((r) => r.platform === 'shopee')?.n ?? 0), ml: Number(rows.find((r) => r.platform === 'ml')?.n ?? 0) };
+}
+
 export async function resumoMetricas(db: Db, periodo: Periodo, now: Date) {
   const desde = desdeDe(periodo, now);
   const conta = await db
@@ -91,6 +102,7 @@ export async function resumoMetricas(db: Db, periodo: Periodo, now: Date) {
     publicacoes: await publicacoesDesde(db, desde),
     conta,
     comissoes: { pendenteCents: Number(c?.pend ?? 0), confirmadaCents: Number(c?.conf ?? 0), canceladas: Number(c?.canc ?? 0), estornoCents: Number(c?.est ?? 0) },
+    cliquesVitrine: await cliquesDesde(db, inicioDiaBahia(desde)),
   };
 }
 
@@ -111,5 +123,12 @@ export async function linhaMetricas(deps: { db: Db; now: () => Date; alcanceHoje
       conf: sql<string>`coalesce(sum(${conversions.netCents}) filter (where ${conversions.status} = 'confirmed' and coalesce(${conversions.completedAt}, ${conversions.purchasedAt}) >= ${inicioMes.toISOString()}::timestamptz), 0)::int8`,
     })
     .from(conversions);
-  return `📊 Hoje: ${alcance} · comissões: ${brl(Number(c?.pend ?? 0))} pendentes, ${brl(Number(c?.conf ?? 0))} confirmadas no mês`;
+  // P29: cliques da vitrine hoje e a comissão do ML lançada à mão no mês (fuco receita lancar --plataforma ml).
+  const cl = await cliquesDesde(deps.db, inicioDiaBahia(bahiaDay(now)));
+  const [ml] = await deps.db
+    .select({ cents: sql<string>`coalesce(sum(case when ${revenueEntries.status} = 'reversed' then -${revenueEntries.amountCents} else ${revenueEntries.amountCents} end), 0)::int8` })
+    .from(revenueEntries)
+    .where(and(eq(revenueEntries.platform, 'ml'), eq(revenueEntries.month, bahiaMonth(now))));
+  const mlCents = Number(ml?.cents ?? 0);
+  return `📊 Hoje: ${alcance} · comissões: ${brl(Number(c?.pend ?? 0))} pendentes, ${brl(Number(c?.conf ?? 0))} confirmadas no mês${mlCents !== 0 ? ` · ML (manual): ${brl(mlCents)} no mês` : ''} · cliques na vitrine: ${cl.shopee + cl.ml}${cl.ml > 0 ? ` (ML ${cl.ml})` : ''}`;
 }

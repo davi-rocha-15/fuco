@@ -12,6 +12,7 @@ import { DEFAULT_METRICAS_PATH } from './metrics/config.js';
 import { DEFAULT_TENDENCIAS_DIR } from './tendencias/read.js';
 import { DEFAULT_LLM_MODELS_PATH } from './llm/models.js';
 import { DEFAULT_LINK_RULES_PATH } from './rules.js';
+import { DEFAULT_ML_PATH } from './integrations/ml/pagina.js';
 import { parseEngineSpec } from './tts/index.js';
 import { DEFAULT_PRONUNCIA_PATH } from './tts/normalize.js';
 import { DEFAULT_ROTEIRO_PATH } from './tts/roteiro.js';
@@ -38,6 +39,8 @@ const env = z.object({
   LINK_RULES_PATH: z.string().default(DEFAULT_LINK_RULES_PATH),
   LLM_MODELS_PATH: z.string().default(DEFAULT_LLM_MODELS_PATH),
   CATEGORIAS_PATH: z.string().default(DEFAULT_CATEGORIAS_PATH),
+  /** P29: config/mercado-livre.json (entrada manual pelo Telegram, fonte da página pública). */
+  ML_PATH: z.string().default(DEFAULT_ML_PATH),
   /** Disco de mídia (no container: /midia) e regras de download (P07). */
   MEDIA_ROOT: z.string().min(1).default('/midia'),
   MEDIA_RULES_PATH: z.string().default(DEFAULT_MEDIA_RULES_PATH),
