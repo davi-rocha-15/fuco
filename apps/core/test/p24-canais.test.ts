@@ -165,17 +165,15 @@ describe('Shorts pela agenda', () => {
     expect(yt.enviados).toHaveLength(0);
   });
 
-  test('2 Shorts por dia, FIFO: o 3º aprovado fica na fila para o dia seguinte', async () => {
+  test('4 Shorts por dia (P27b), FIFO: o 5º aprovado fica na fila para o dia seguinte', async () => {
     await ligarShorts();
     ctx.clock.set(B('2026-11-27', '09:00'));
-    const a = await aprovado();
-    const b = await aprovado();
-    const c = await aprovado();
-    for (const x of [a, b, c]) await ctx.app.agenda.planejar(x.packageId);
+    const ps = [];
+    for (let i = 0; i < 5; i++) ps.push(await aprovado());
+    for (const x of ps) await ctx.app.agenda.planejar(x.packageId);
     const st = async (id: string) => (await ctx.db.select().from(scheduleItems).where(and(eq(scheduleItems.packageId, id), eq(scheduleItems.channel, 'youtube_shorts'))))[0]!;
-    expect((await st(a.packageId)).status).toBe('scheduled');
-    expect((await st(b.packageId)).status).toBe('scheduled');
-    expect((await st(c.packageId)).status).toBe('queued');
+    for (const x of ps.slice(0, 4)) expect((await st(x.packageId)).status).toBe('scheduled');
+    expect((await st(ps[4]!.packageId)).status).toBe('queued');
   });
 });
 
