@@ -1,5 +1,5 @@
 {
-  "fonte": "Task P13 (2026-12-01). Agenda de publicações por canal: horários (America/Bahia), teto diário e janela de silêncio. Editável sem código; o Core relê no boot. Cada canal só gera itens com a flag canal_<nome> ligada (todas começam desligadas). P14: item sem horário no dia espera na fila do canal (FIFO) até filaDias; depois vira skipped (expirado). P24: youtube_shorts (API do YouTube) e tiktok_manual (o bot manda vídeo e legenda ao Telegram; slotsDe = mesmos horários do canal tiktok). P13c: Reels 3 por dia (12:00, 17:00, 20:30), dentro do teto compartilhado do Instagram com os stories; planejadorMin = de quanto em quanto tempo cada canal ligado completa a agenda com os aprovados vigentes que ainda não saíram nele. P27a: vídeos animados (fuco animados importar) entram nos canais de `animados.canais`; `animados.porDia` = quantos do dia são animados enquanto houver animado na fila (o resto é V2; sem animado na fila, o V2 pega tudo; sem V2, o animado pega tudo). Reels: 2 animados + 1 V2; Shorts e TikTok (2 por dia): 1 + 1.",
+  "fonte": "Task P13 (2026-12-01). Agenda de publicações por canal: horários (America/Bahia), teto diário e janela de silêncio. Editável sem código; o Core relê no boot. Cada canal só gera itens com a flag canal_<nome> ligada (todas começam desligadas). P14: item sem horário no dia espera na fila do canal (FIFO) até filaDias; depois vira skipped (expirado). P24: youtube_shorts (API do YouTube) e tiktok_manual (o bot manda vídeo e legenda ao Telegram; slotsDe = mesmos horários do canal tiktok). P13c: Reels 3 por dia (12:00, 17:00, 20:30), dentro do teto compartilhado do Instagram com os stories; planejadorMin = de quanto em quanto tempo cada canal ligado completa a agenda com os aprovados vigentes que ainda não saíram nele. P27a: vídeos animados (fuco animados importar) entram nos canais de `animados.canais`; `animados.porDia` = quantos do dia são animados enquanto houver animado na fila (o resto é V2; sem animado na fila, o V2 pega tudo; sem V2, o animado pega tudo). Reels: 2 animados + 1 V2; Shorts e TikTok (4 por dia): 3 + 1. P27b: TikTok assistido 4 por dia (11:00, 14:00, 18:00, 21:00, horários próprios); Shorts 4 por dia (videos.insert = 1 unidade num balde próprio de 100 por dia por projeto, docs/integrations/youtube.md: 4 cabe com folga); filaVaziaAviso = hora em que o Core avisa no Telegram, 1 vez por dia, o canal ligado com fila vazia para amanhã.",
   "repeticaoDias": 7,
   "maxPorVendedorPorCanalPorDia": 2,
   "filaDias": 3,
@@ -7,9 +7,10 @@
   "toleranciaAtrasoMin": 30,
   "despachoMin": 1,
   "planejadorMin": 60,
+  "filaVaziaAviso": "19:00",
   "animados": {
     "canais": ["instagram_reels", "youtube_shorts", "tiktok_manual"],
-    "porDia": { "instagram_reels": 2, "youtube_shorts": 1, "tiktok_manual": 1 }
+    "porDia": { "instagram_reels": 2, "youtube_shorts": 3, "tiktok_manual": 3 }
   },
   "canais": {
     "whatsapp": {
@@ -38,14 +39,14 @@
     },
     "youtube_shorts": {
       "rede": "youtube",
-      "slots": ["13:00", "20:00"],
-      "tetoDiario": 2,
+      "slots": ["10:00", "13:00", "16:30", "20:00"],
+      "tetoDiario": 4,
       "silencio": { "inicio": "22:00", "fim": "08:00" }
     },
     "tiktok_manual": {
       "rede": "tiktok",
-      "slotsDe": "tiktok",
-      "tetoDiario": 2,
+      "slots": ["11:00", "14:00", "18:00", "21:00"],
+      "tetoDiario": 4,
       "silencio": { "inicio": "22:00", "fim": "08:00" }
     }
   },
@@ -59,8 +60,8 @@
     {
       "nome": "tiktok",
       "canais": ["tiktok", "tiktok_manual"],
-      "tetoDiario": 2,
-      "nota": "P24: a conta do TikTok posta 2 por dia, pela API (quando o app for aprovado) ou pelo TikTok assistido (Telegram)."
+      "tetoDiario": 4,
+      "nota": "P24: a conta do TikTok posta pela API (quando o app for aprovado) ou pelo TikTok assistido (Telegram). P27b: 4 por dia."
     }
   ]
 }
