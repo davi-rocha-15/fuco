@@ -9,7 +9,8 @@ beforeEach(() => { app = makeApp(); });
 
 /** <script> que não seja o bloco de dados JSON-LD. */
 const SCRIPT_EXEC = /<script(?! type="application\/ld\+json">)/i;
-const affiliateAnchors = (t: string) => [...t.matchAll(/<a\b[^>]*href="https:\/\/(?:s\.shopee\.com\.br|meli\.la)\/[^"]*"[^>]*>/g)].map((m) => m[0]);
+/** P29: o botão da loja passa por /ir/<nº>/<loja> (conta o clique e redireciona ao link de afiliado). */
+const affiliateAnchors = (t: string) => [...t.matchAll(/<a\b[^>]*href="\/ir\/\d+\/(?:shopee|ml)"[^>]*>/g)].map((m) => m[0]);
 
 describe('regra dos 60 minutos', () => {
   it('preço fresco: mostra selo, conferência e botão com rel/target corretos', async () => {
@@ -98,6 +99,25 @@ describe('segurança do conteúdo', () => {
     const anchors = affiliateAnchors((await app.get('/p/two')).text);
     expect(anchors).toHaveLength(2);
     for (const a of anchors) { expect(a).toContain('rel="sponsored nofollow noopener"'); expect(a).toContain('target="_blank"'); }
+  });
+  it('P29: /ir/<nº>/<loja> grava o clique e redireciona ao link de afiliado (sem gravar robô nem HEAD)', async () => {
+    seed(app.db, [{ slug: 'r', number: 77, offers: [{ platform: 'shopee' }, { platform: 'ml', url: 'https://www.mercadolivre.com.br/social/fuco?matt_tool=123&matt_word=fuco' }] }]);
+    const page = (await app.get('/p/r')).text;
+    expect(page).toContain('href="/ir/77/ml"');
+    const r = await app.get('/ir/77/ml');
+    expect(r.status).toBe(302);
+    expect(r.res.headers.get('location')).toBe('https://www.mercadolivre.com.br/social/fuco?matt_tool=123&matt_word=fuco');
+    expect(r.res.headers.get('cache-control')).toBe('no-store');
+    await app.get('/ir/77/shopee');
+    await app.get('/ir/77/shopee', { headers: { 'user-agent': 'WhatsApp/2.23' } });
+    await app.get('/ir/77/shopee', { method: 'HEAD' });
+    const rows = app.db.raw.prepare('SELECT product_number, platform FROM clicks ORDER BY id').all();
+    expect(rows).toEqual([{ product_number: 77, platform: 'ml' }, { product_number: 77, platform: 'shopee' }]);
+    // sem oferta: volta para a home e não conta
+    const nada = await app.get('/ir/999/ml');
+    expect(nada.status).toBe(302);
+    expect(nada.res.headers.get('location')).toBe(`${ORIGIN}/`);
+    expect(app.db.raw.prepare('SELECT count(*) AS n FROM clicks').get()).toEqual({ n: 2 });
   });
   it('imagem só de host permitido; com width/height, alt com o nome; lazy fora da primeira dobra', async () => {
     seed(app.db, [

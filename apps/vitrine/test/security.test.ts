@@ -5,7 +5,9 @@ describe('isAffiliateUrl (só link validado vai para o botão)', () => {
   it.each([
     'https://s.shopee.com.br/EXEMPLO01',
     'https://meli.la/EXEMPLO',
-  ])('aceita %s', (u) => expect(isAffiliateUrl(u, u.includes('meli') ? 'ml' : 'shopee')).toBe(true));
+    'https://www.mercadolivre.com.br/social/fuco?matt_tool=123&matt_word=fuco',
+    'https://produto.mercadolivre.com.br/MLB-123456789-x-_JM?matt_tool=9',
+  ])('aceita %s', (u) => expect(isAffiliateUrl(u, u.includes('meli') || u.includes('mercadolivre') ? 'ml' : 'shopee')).toBe(true));
 
   it.each([
     ['http://s.shopee.com.br/ABC123', 'shopee'],
@@ -17,6 +19,11 @@ describe('isAffiliateUrl (só link validado vai para o botão)', () => {
     ['javascript:alert(1)', 'shopee'],
     ['//s.shopee.com.br/ABC', 'shopee'],
     ['', 'shopee'],
+    ['https://meli.la/ABC?x=1', 'ml'],
+    ['https://www.mercadolivre.com.br/p/MLB123456', 'ml'],
+    ['https://www.mercadolivre.com.br/p/MLB123456?matt_word=x', 'ml'],
+    ['https://www.mercadolivre.com.br.evil.com/x?matt_tool=1', 'ml'],
+    ['https://www.mercadolivre.com.br/x?matt_tool=1', 'shopee'],
   ] as const)('recusa %s', (u, p) => expect(isAffiliateUrl(u, p)).toBe(false));
 });
 

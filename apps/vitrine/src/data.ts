@@ -27,6 +27,20 @@ function assemble(products: ProductRow[], offers: OfferRow[]): Product[] {
   }));
 }
 
+/** P29: link de afiliado da oferta (produto pelo nº da vitrine + loja), para o redirecionamento /ir/. */
+export async function affiliateFor(db: D1Database, number: number, platform: Platform): Promise<string | null> {
+  const r = await db
+    .prepare('SELECT o.affiliate_url FROM offers o JOIN products p ON p.id = o.product_id WHERE p.number = ?1 AND o.platform = ?2')
+    .bind(number, platform)
+    .first<{ affiliate_url: string }>();
+  return r?.affiliate_url ?? null;
+}
+
+/** P29: um clique (sem dado de quem clicou). Falha aqui nunca impede o redirecionamento. */
+export async function recordClick(db: D1Database, number: number, platform: Platform, at: Date): Promise<void> {
+  await db.prepare('INSERT INTO clicks (product_number, platform, clicked_at) VALUES (?1, ?2, ?3)').bind(number, platform, at.toISOString()).run();
+}
+
 export async function listCategories(db: D1Database): Promise<Category[]> {
   const { results } = await db.prepare('SELECT slug, name FROM categories ORDER BY position, name').all<Category>();
   return results;
