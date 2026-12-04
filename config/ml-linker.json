@@ -1,7 +1,7 @@
 {
-  "fonte": "Task P29 (2026-12-04). Gerador de link do portal de afiliados do Mercado Livre, via Playwright, com a sessão do Davi (volume). portalUrl e seletores NÃO VERIFICADOS: nenhum doc em docs/integrations cobre o portal; conferir no 1º `fuco ml login` (docs/integrations/mercadolivre-afiliados.md). Seletor que não existe = layout_changed → fallback manual. CAPTCHA nunca é resolvido. Ritmo: no máximo 20 links por hora, espera aleatória de 20 a 90 s.",
-  "portalUrl": "https://www.mercadolivre.com.br/afiliados/linkbuilder",
-  "loginUrl": "https://www.mercadolivre.com.br/afiliados",
+  "fonte": "Task P29/P29c (2026-12-04). ROBÔ DESLIGADO (P29c): container parado, pedidos vão direto ao manual. /afiliados/linkbuilder NÃO existe. O hub é /afiliados/hub; o link nasce na barra de afiliado da PÁGINA DO PRODUTO (não há Gerador de link com campo de URL). Seletores da barra: não verificados. CAPTCHA nunca é resolvido. Ritmo: 20/h, espera de 20 a 90 s.",
+  "portalUrl": "https://www.mercadolivre.com.br/afiliados/hub",
+  "loginUrl": "https://www.mercadolivre.com.br/afiliados/hub",
   "seletores": {
     "campo": "input[type=url], input[name=url], textarea[name=url]",
     "botao": "button[type=submit], button:has-text(\"Gerar\")"
