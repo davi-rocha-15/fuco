@@ -793,3 +793,32 @@ export const whatsappEnvios = pgTable(
   },
   (t) => [index('whatsapp_envios_at_idx').on(t.at), check('whatsapp_envios_alvo_ck', oneOf(t.alvo, ['teste', 'real']))],
 );
+
+/**
+ * P29: pedido de link de afiliado do ML. O ml-linker tenta no Gerador de link do portal; qualquer falha (sessão,
+ * CAPTCHA, layout, tempo) vira `manual_pending` e o link é feito à mão (`fuco ml link`), dentro do pacote de
+ * aprovação. O listing do ML só nasce com o link na mão: `listings.affiliate_url` é obrigatório e validado.
+ */
+export const ML_LINK_STATUSES = ['pending', 'generated', 'manual_pending', 'manual', 'cancelled'] as const;
+export const ML_LINK_FALHAS = ['session_expired', 'captcha', 'layout_changed', 'timeout'] as const;
+export const mlLinks = pgTable(
+  'ml_links',
+  {
+    id: id(),
+    productId: uuid('product_id').notNull().references(() => products.id, { onDelete: 'restrict' }),
+    sourceUrl: text('source_url').notNull(),
+    status: text('status', { enum: ML_LINK_STATUSES }).notNull().default('pending'),
+    reason: text('reason', { enum: ML_LINK_FALHAS }),
+    listingId: uuid('listing_id').references(() => listings.id, { onDelete: 'set null' }),
+    attempts: integer('attempts').notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('ml_links_product_open_uq').on(t.productId).where(sql`${t.status} in ('pending', 'manual_pending')`),
+    index('ml_links_status_idx').on(t.status, t.createdAt),
+    check('ml_links_status_ck', oneOf(t.status, ML_LINK_STATUSES)),
+    check('ml_links_reason_ck', sql`${t.reason} is null or ${oneOf(t.reason, ML_LINK_FALHAS)}`),
+    check('ml_links_source_https_ck', sql`${t.sourceUrl} like 'https://%'`),
+  ],
+);
