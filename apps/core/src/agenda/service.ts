@@ -274,17 +274,66 @@ export function createAgendaService(deps: AgendaDeps) {
       .where(and(eq(scheduleItems.productId, pkg.productId), ne(scheduleItems.packageId, pkg.id), inArray(scheduleItems.status, [...PENDENTES])));
 
     for (const c of ligados) {
-      const base = { packageId: pkg.id, productId: pkg.productId, network: cfg.canais[c].rede, channel: c, platform: listing?.platform ?? null, mode: pkg.autoApproved ? ('auto' as const) : ('semi' as const) };
-      const day = diaDaAgenda(cfg, c, now);
-      const valores = (await repetido(c, pkg.productId, day))
-        ? { ...base, scheduledAt: now, day, status: 'skipped' as const, reason: `repeticao_${cfg.repeticaoDias}d` }
-        : { ...base, scheduledAt: now, day: null, status: 'queued' as const };
-      // Clique duplo / automático + manual: o índice único (pacote, canal) segura.
-      const novo = await db.insert(scheduleItems).values(valores).onConflictDoNothing().returning({ id: scheduleItems.id });
-      if (novo.length > 0) deps.log({ type: 'agenda.na_fila', packageId: pkg.id, canal: c, status: valores.status });
-      if (valores.status === 'queued') await preencherCanal(c);
+      const st = await naFila(pkg, c, listing?.platform ?? null, now);
+      if (st === 'queued') await preencherCanal(c);
     }
     return db.select().from(scheduleItems).where(eq(scheduleItems.packageId, pkg.id)).orderBy(asc(scheduleItems.scheduledAt));
+  }
+
+  /**
+   * Põe o pacote na fila do canal (`queued`), ou `skipped` se o produto saiu no canal nos últimos N dias. `entrada` =
+   * hora em que entrou na fila (ordem FIFO e prazo `filaDias`). Idempotente: o índice único (pacote, canal) segura
+   * clique duplo, automático + manual e o planejador. Devolve o status gravado, ou null se o item já existia.
+   */
+  async function naFila(pkg: PackageRow, c: Channel, platform: ItemRow['platform'], entrada: Date): Promise<'queued' | 'skipped' | null> {
+    const base = { packageId: pkg.id, productId: pkg.productId, network: cfg.canais[c].rede, channel: c, platform, mode: pkg.autoApproved ? ('auto' as const) : ('semi' as const) };
+    const day = diaDaAgenda(cfg, c, deps.now());
+    const valores = (await repetido(c, pkg.productId, day))
+      ? { ...base, scheduledAt: entrada, day, status: 'skipped' as const, reason: `repeticao_${cfg.repeticaoDias}d` }
+      : { ...base, scheduledAt: entrada, day: null, status: 'queued' as const };
+    const novo = await db.insert(scheduleItems).values(valores).onConflictDoNothing().returning({ id: scheduleItems.id });
+    if (novo.length === 0) return null;
+    deps.log({ type: 'agenda.na_fila', packageId: pkg.id, canal: c, status: valores.status });
+    return valores.status;
+  }
+
+  /**
+   * P13c: planejador por canal (de hora em hora). Cada canal ligado completa a fila com os pacotes aprovados e
+   * vigentes (versão atual do produto) que ainda não têm item nele, do aprovado há mais tempo para o mais novo; depois
+   * preenche os horários com as regras de sempre (repetição, vendedor, tetos, silêncio). Um canal ligado depois pega
+   * os aprovados antigos. Idempotente pelo índice (pacote, canal).
+   */
+  async function planejarCanais(): Promise<{ enfileirados: number; pulados: number; agendados: number }> {
+    const flags = await getFlags(db);
+    const ligados = CHANNELS.filter((c) => flags[`canal_${c}`]);
+    const out = { enfileirados: 0, pulados: 0, agendados: 0 };
+    if (ligados.length === 0) return out;
+    const aprovados = await db
+      .select()
+      .from(approvalPackages)
+      .where(and(eq(approvalPackages.status, 'approved'), sql`${approvalPackages.version} = (select max(p2.version) from approval_packages p2 where p2.product_id = ${approvalPackages.productId})`))
+      .orderBy(asc(approvalPackages.decidedAt), asc(approvalPackages.createdAt), asc(approvalPackages.id));
+    if (aprovados.length > 0) {
+      const ja = await db.select({ p: scheduleItems.packageId, c: scheduleItems.channel }).from(scheduleItems).where(inArray(scheduleItems.packageId, aprovados.map((a) => a.id)));
+      const tem = new Set(ja.map((r) => `${r.p} ${r.c}`));
+      const plataformas = await db.select({ p: listings.productId, platform: listings.platform }).from(listings).where(inArray(listings.productId, aprovados.map((a) => a.productId))).orderBy(asc(listings.platform));
+      const plataforma = new Map<string, ItemRow['platform']>();
+      for (const l of plataformas) if (!plataforma.has(l.p)) plataforma.set(l.p, l.platform);
+      const base = deps.now().getTime();
+      for (const c of ligados) {
+        let ordem = 0;
+        for (const pkg of aprovados) {
+          if (tem.has(`${pkg.id} ${c}`)) continue;
+          // entrada na fila em ordem de aprovação (1 ms entre um e outro): FIFO pelo aprovado mais antigo
+          const st = await naFila(pkg, c, plataforma.get(pkg.productId) ?? null, new Date(base + ordem++));
+          if (st === 'queued') out.enfileirados++;
+          else if (st === 'skipped') out.pulados++;
+        }
+      }
+    }
+    for (const c of ligados) out.agendados += await preencherCanal(c);
+    if (out.enfileirados + out.pulados + out.agendados > 0) deps.log({ type: 'agenda.planejador', ...out });
+    return out;
   }
 
   /** Tira da agenda o que o pacote ainda não publicou (reprovado depois). */
@@ -720,7 +769,7 @@ export function createAgendaService(deps: AgendaDeps) {
     return ligados.length === 0 ? null : capacidadeDiaria(cfg, ligados);
   }
 
-  return { planejar, preencher, prepararStories, capacidadeLigada, pausarCanal, retomarCanal, payloadDeTeste, payloadStoryDeTeste, previaStory, cancelarPacote, despachar, agendaDoDia, textoAgenda, hoje };
+  return { planejar, planejarCanais, preencher, prepararStories, capacidadeLigada, pausarCanal, retomarCanal, payloadDeTeste, payloadStoryDeTeste, previaStory, cancelarPacote, despachar, agendaDoDia, textoAgenda, hoje };
 }
 
 export type AgendaService = ReturnType<typeof createAgendaService>;
