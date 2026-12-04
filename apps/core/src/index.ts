@@ -7,6 +7,9 @@ import { createShopeeAdapter, type ShopeeLogEvent } from './integrations/shopee/
 import { loadLlmModels } from './llm/models.js';
 import { loadLinkRules } from './rules.js';
 import { buildServer } from './server.js';
+import { importarCliques } from './vitrine/cliques.js';
+import { resolverLink } from './integrations/ml/link.js';
+import { createFontePagina, loadMlConfig } from './integrations/ml/pagina.js';
 import { createTtsHttpClient } from './tts/client.js';
 import { createTts, type Tts, type TtsLogEvent } from './tts/index.js';
 import { loadPronuncia } from './tts/normalize.js';
@@ -52,6 +55,10 @@ const shopee =
     ? createShopeeAdapter({ appId: config.SHOPEE_APP_ID, secret: config.SHOPEE_SECRET, linkRules, log: (e) => shopeeLog(e) })
     : undefined;
 let tts: Tts | undefined;
+// P29: Mercado Livre (entrada manual pelo Telegram). Sem token de app da API oficial: dados pela página pública.
+const mlCfg = loadMlConfig(config.ML_PATH);
+const mlSource = createFontePagina({ cfg: mlCfg });
+const mlResolver = (link: string) => resolverLink(link, { fetch, userAgent: mlCfg.userAgent, timeoutMs: mlCfg.timeoutMs, maxRedirects: mlCfg.maxRedirects });
 const agentesCfg = loadAgentesConfig(config.AGENTES_PATH);
 const agendaCfg = loadAgendaConfig(config.AGENDA_PATH, config.STORIES_PATH);
 const storiesCfg = loadStoriesConfig(config.STORIES_PATH);
@@ -115,6 +122,7 @@ const app = buildServer({
   linkRules,
   mlLinker: config.ML_LINKER_URL && config.ML_LINKER_KEY ? createMlLinker({ url: config.ML_LINKER_URL, key: config.ML_LINKER_KEY, rules: linkRules }) : null,
   shopee,
+  ml: { source: mlSource, resolver: mlResolver, cfg: mlCfg },
   categorias: loadCategorias(config.CATEGORIAS_PATH),
   media: { root: config.MEDIA_ROOT, rules: loadMediaRules(config.MEDIA_RULES_PATH) },
   reviewRules: loadReviewRules(config.REVISOR_PATH),
@@ -152,11 +160,18 @@ if (config.CLOUDFLARE_ACCOUNT_ID && config.VITRINE_D1_DATABASE_ID && config.VITR
     intervalMs: config.VITRINE_SYNC_INTERVAL_MIN * 60_000,
     firstDelayMs: 60_000,
     log: (e) => (e.type === 'vitrine.sync.ok' ? app.log.info({ vitrine: e }, e.type) : app.log.warn({ vitrine: e }, e.type)),
-    run: () =>
-      runSync(
-        { db, shopee, linkRules, categorias, imageHosts, windowDays: config.VITRINE_SYNC_WINDOW_DAYS, max: config.VITRINE_SYNC_MAX, pauseMs: config.VITRINE_SYNC_PAUSE_MS },
+    run: async () => {
+      const r = await runSync(
+        { db, shopee, ml: mlSource, linkRules, categorias, imageHosts, windowDays: config.VITRINE_SYNC_WINDOW_DAYS, max: config.VITRINE_SYNC_MAX, pauseMs: config.VITRINE_SYNC_PAUSE_MS },
         { push: (s) => d1.batch(s) },
-      ),
+      );
+      // P29: cliques da vitrine (/ir/) → tabela clicks. Falha aqui não derruba a sincronização (tenta na próxima).
+      const c = await importarCliques(db, d1).catch((e) => {
+        app.log.warn({ err: e instanceof Error ? e.message : String(e) }, 'vitrine.cliques_falhou');
+        return null;
+      });
+      return { ...r, ...(c ? { cliques: c.importados } : {}) };
+    },
   });
   app.log.info({ max: config.VITRINE_SYNC_MAX, windowDays: config.VITRINE_SYNC_WINDOW_DAYS, everyMin: config.VITRINE_SYNC_INTERVAL_MIN }, 'sincronização com a vitrine ligada');
 } else {
@@ -176,6 +191,7 @@ if (config.TELEGRAM_BOT_TOKEN && config.TELEGRAM_ADMIN_ID.length > 0) {
     now: () => new Date(),
     log: (level, obj, msg) => app.log[level]({ approval: obj }, msg),
     extraCallback: (data) => app.canaisCallback(data),
+    textoLivre: (text) => app.entradaMl.receber(text),
   });
   notifyTelegram = (text, buttons) => bot.notify(text, buttons);
   notifyVideoTelegram = (path, caption) => bot.notifyVideo(path, caption);

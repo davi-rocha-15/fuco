@@ -155,6 +155,13 @@
       "when": 1796421352525,
       "tag": "0021_p29_ml_links",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796421886812,
+      "tag": "0022_p29_ml_telegram",
+      "breakpoints": true
     }
   ]
 }

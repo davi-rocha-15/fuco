@@ -1,11 +1,19 @@
 {
-  "fonte": "Regras de download de mídia (P07, 2026-11-26). allowedHosts: só o CDN de imagem da Shopee visto nas respostas reais (imageUrl do productOfferV2 e image_link do feed, todas em cf.shopee.com.br). HEAD real em 2026-11-26 numa imagem da fixture: HTTP 200, content-type image/jpeg, sem redirecionamento. Outros hosts (ex.: susercontent) não foram vistos e ficam fora até aparecerem numa resposta real. Página de produto (shopee.com.br) nunca entra: raspar é proibido.",
-  "allowedHosts": ["cf.shopee.com.br"],
-  "allowedTypes": ["image/jpeg", "image/png", "image/webp"],
+  "fonte": "Regras de download de mídia (P07, 2026-11-26). allowedHosts: só o CDN de imagem da Shopee visto nas respostas reais (imageUrl do productOfferV2 e image_link do feed, todas em cf.shopee.com.br). HEAD real em 2026-11-26 numa imagem da fixture: HTTP 200, content-type image/jpeg, sem redirecionamento. Outros hosts (ex.: susercontent) não foram vistos e ficam fora até aparecerem numa resposta real. Página de produto (shopee.com.br) nunca entra: raspar é proibido. P29 (2026-12-04): http2.mlstatic.com = CDN das fotos dos anúncios do Mercado Livre (campo image do JSON-LD da página do anúncio). Ainda não conferido numa resposta real: a 1ª extração real confere host e tipo.",
+  "allowedHosts": [
+    "cf.shopee.com.br",
+    "http2.mlstatic.com"
+  ],
+  "allowedTypes": [
+    "image/jpeg",
+    "image/png",
+    "image/webp"
+  ],
   "maxBytes": 10485760,
   "timeoutMs": 15000,
   "maxRedirects": 3,
   "licenses": {
-    "shopee_api": "imagem do anúncio, uso afiliado"
+    "shopee_api": "imagem do anúncio, uso afiliado",
+    "ml_pagina": "imagem do anúncio do Mercado Livre, uso afiliado"
   }
 }

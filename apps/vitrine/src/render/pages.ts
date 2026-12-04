@@ -118,14 +118,14 @@ export function endedPage(c: Ctx, slug: string, ativos: Product[]): string {
     description: 'Essa oferta saiu da vitrine. Veja os achadinhos conferidos hoje na Fuçô.' });
 }
 
-function oferta(o: Offer, now: Date): Raw {
+function oferta(o: Offer, now: Date, number: number): Raw {
   const pf = PLATFORM[o.platform];
   const fresh = isFresh(o.checkedAt, now);
   const ok = fresh && isAffiliateUrl(o.affiliateUrl, o.platform);
   return html`<section class="oferta" aria-labelledby="of-${o.platform}">
     <h2 id="of-${o.platform}">${pf.name}</h2>
     ${fresh ? html`${selo(o)}<p class="fc-card-hora">${conferido(o)}</p>` : html`<p class="conferindo">Conferindo preço</p><p class="nota">Estamos conferindo o preço de novo. O botão volta quando ele estiver certo.</p>`}
-    ${ok ? html`<a class="fc-btn fc-btn-primario fc-btn-largo" href="${o.affiliateUrl}" rel="sponsored nofollow noopener" target="_blank">${pf.button}<span class="sr"> (abre em outra aba)</span></a><p class="nota">Link de afiliado, #publi. Você paga o mesmo preço.</p>` : ''}
+    ${ok ? html`<a class="fc-btn fc-btn-primario fc-btn-largo" href="/ir/${number}/${o.platform}" rel="sponsored nofollow noopener" target="_blank">${pf.button}<span class="sr"> (abre em outra aba)</span></a><p class="nota">Link de afiliado, #publi. Você paga o mesmo preço.</p>` : ''}
   </section>`;
 }
 
@@ -139,7 +139,7 @@ export function productPage(c: Ctx, p: Product): string {
         <div class="produto-tags"><span class="num"><span class="sr">Número </span>${p.number}</span>${offerTags(p.offers)}</div>
         <h1>${p.title}</h1>
         ${p.blurb ? html`<p class="blurb">${p.blurb}</p>${p.blurbAi ? html`<p>${IA}</p>` : ''}` : ''}
-        ${p.offers.map((o) => oferta(o, c.now))}
+        ${p.offers.map((o) => oferta(o, c.now, p.number))}
       </div>
     </article>`;
   return layout({

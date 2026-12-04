@@ -71,7 +71,7 @@ describe('linhaMetricas (resumo das 20h)', () => {
       { platform: 'shopee', externalId: 'y', status: 'confirmed', netCents: 500, confirmedCents: 500, purchasedAt: NOW, completedAt: NOW },
     ]);
     const l = await linhaMetricas({ db: ctx.db, now: () => NOW, alcanceHoje: async () => 321 });
-    expect(l).toBe('📊 Hoje: alcance 321 no Instagram · comissões: R$ 12,34 pendentes, R$ 5,00 confirmadas no mês');
+    expect(l).toBe('📊 Hoje: alcance 321 no Instagram · comissões: R$ 12,34 pendentes, R$ 5,00 confirmadas no mês · cliques na vitrine: 0');
     expect(await linhaMetricas({ db: ctx.db, now: () => NOW, alcanceHoje: async () => { throw new Error('x'); } })).toContain('alcance indisponível');
   });
 });

@@ -52,6 +52,9 @@ import { registerAnimadosRoutes } from './routes/animados.js';
 import { createMlLinks, type MlLinksService } from './integrations/ml/fallback.js';
 import type { MlLinker } from './integrations/ml/linker.js';
 import { registerMlRoutes } from './routes/ml.js';
+import { createEntradaMl, type EntradaMl } from './agentes/ml.js';
+import { linksMlNoTexto, type LinkResolvido } from './integrations/ml/link.js';
+import type { MlConfig, MlSource } from './integrations/ml/pagina.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -74,6 +77,8 @@ declare module 'fastify' {
     youtubePrimeiro: YoutubePrimeiro;
     /** P27a: vídeos animados (importar, lote no Telegram). */
     animados: AnimadosService;
+    /** P29: links do Mercado Livre colados no Telegram (/ml). */
+    entradaMl: EntradaMl;
   }
 }
 
@@ -137,6 +142,8 @@ export interface ServerDeps {
   tiktokManualCfg?: TiktokManualConfig | undefined;
   /** P24: URL pública da vitrine (VITRINE_URL): o link da descrição do Short. */
   vitrineUrl?: string | undefined;
+  /** P29: Mercado Livre (fonte dos dados do anúncio, resolvedor do link e config/mercado-livre.json). Sem ele, /ml responde que está desligado. */
+  ml?: { source: MlSource; resolver: (link: string) => Promise<LinkResolvido>; cfg: MlConfig } | undefined;
   /** Vídeo para o chat do Davi (prévia do 1º Reel). */
   notifyVideo?: (() => ((path: string, caption: string) => Promise<void>) | undefined) | undefined;
 }
@@ -202,7 +209,7 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     const passos =
       deps.agentesPassos ??
       (deps.shopee && mediaDeps
-        ? passosReais({ db: deps.db, linkRules: deps.linkRules, shopee: deps.shopee, categorias, media: mediaDeps, now })
+        ? passosReais({ db: deps.db, linkRules: deps.linkRules, shopee: deps.shopee, categorias, media: mediaDeps, now, ml: deps.ml ? { source: deps.ml.source, cfg: deps.ml.cfg } : undefined })
         : {
             prepararProduto: async () => {
               throw new RuleError(503, 'shopee_or_media_not_configured');
@@ -414,6 +421,23 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
     });
     app.decorate('agentes', agentes);
     registerAgentesRoutes(app, agentes, gateway);
+    const ml = deps.ml;
+    app.decorate(
+      'entradaMl',
+      ml
+        ? createEntradaMl({
+            db,
+            cfg: agentesCfg,
+            mlCfg: ml.cfg,
+            linkRules: deps.linkRules,
+            imageHosts: (mediaDeps?.rules ?? loadMediaRules()).allowedHosts,
+            source: ml.source,
+            resolver: ml.resolver,
+            now,
+            log: (o) => app.log.info({ ml: o }, String(o.type)),
+          })
+        : { receber: async (t: string) => (/^\/ml\b/iu.test(t.trim()) || linksMlNoTexto(t).length > 0 ? 'Mercado Livre desligado no Core (sem config).' : null) },
+    );
   }
 
   return app;

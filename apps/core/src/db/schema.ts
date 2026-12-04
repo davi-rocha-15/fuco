@@ -32,7 +32,10 @@ export const PRODUCT_STATUSES = ['researched', 'linked', 'extracted', 'creatives
 export const MEDIA_KINDS = ['photo', 'audio', 'video', 'thumbnail', 'preview'] as const;
 /** De onde veio o arquivo de mídia (P07). `shopee_api` = imageUrl devolvida pela API de afiliados. `tts` = narração (P08). `render` = vídeo do Remotion (P09). */
 /** P27a: `animado` = vídeo animado importado do ~/fuco-videos (`fuco animados importar`). */
-export const MEDIA_ORIGINS = ['shopee_api', 'generated', 'tts', 'render', 'animado'] as const;
+/** P29: `ml_pagina` = foto do anúncio do Mercado Livre (JSON-LD da página pública, host do CDN do ML). */
+export const MEDIA_ORIGINS = ['shopee_api', 'generated', 'tts', 'render', 'animado', 'ml_pagina'] as const;
+/** Fotos de anúncio que servem ao vídeo, ao story e à vitrine (vieram da plataforma, de host liberado). */
+export const ORIGENS_FOTO_ANUNCIO = ['shopee_api', 'ml_pagina'] as const;
 /** Fila de render (P09). Um job `running` por vez (índice único parcial). */
 /** P15b: `story` = Story de oferta (StoryOferta, sem voz), renderizado perto do horário do story. */
 export const RENDER_JOB_KINDS = ['v2', 'story'] as const;
@@ -397,6 +400,11 @@ export const agentCandidates = pgTable(
     shopId: text('shop_id').notNull(),
     title: text('title').notNull(),
     aba: text('aba').notNull(),
+    /** P29: `ml` = link do Mercado Livre colado no Telegram (entra já `selected`). */
+    platform: text('platform', { enum: PLATFORMS }).notNull().default('shopee'),
+    /** P29: link de afiliado ORIGINAL colado pelo Davi (nunca reescrito) e a URL do anúncio a que ele leva. */
+    affiliateUrl: text('affiliate_url'),
+    sourceUrl: text('source_url'),
     sales: integer('sales'),
     priceCents: integer('price_cents'),
     status: text('status', { enum: AGENT_CANDIDATE_STATUSES }).notNull().default('proposed'),
@@ -411,6 +419,7 @@ export const agentCandidates = pgTable(
     uniqueIndex('agent_candidates_item_uq').on(t.itemId),
     index('agent_candidates_day_idx').on(t.day, t.status),
     check('agent_candidates_status_ck', oneOf(t.status, AGENT_CANDIDATE_STATUSES)),
+    check('agent_candidates_platform_ck', oneOf(t.platform, PLATFORMS)),
   ],
 );
 

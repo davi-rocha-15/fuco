@@ -540,7 +540,7 @@ export function createAgendaService(deps: AgendaDeps) {
     } else if (c === 'tiktok_manual') {
       // P24: legenda pronta do TikTok assistido (nome, preço, conferido, "Link na bio", #publi, IA e hashtags).
       const tk = deps.tiktokManual ?? loadTiktokManualConfig();
-      texto = textoTiktok({ produto: prod.title, porCents: precoCents, deCents, conferidoEm: listing.priceCheckedAt, hashtags: hashtagsDe(tk, prod.category) });
+      texto = textoTiktok({ produto: prod.title, porCents: precoCents, deCents, conferidoEm: listing.priceCheckedAt, hashtags: hashtagsDe(tk, prod.category, listing.platform) });
     } else if (c === 'whatsapp') texto = textoWhatsapp({ produto: prod.title, porCents: precoCents, deCents, link, conferidoEm: listing.priceCheckedAt });
     // P15: o Reel também sai com texto próprio (sem link: "Link na bio"), #publi e "Feito com IA".
     else if (c === 'instagram_reels') texto = textoReels({ produto: prod.title, porCents: precoCents, deCents, conferidoEm: listing.priceCheckedAt });
@@ -787,7 +787,7 @@ export function createAgendaService(deps: AgendaDeps) {
       conferidoEm,
       link,
       palpite: cr.modelo !== null && MODELOS_PALPITE.includes(cr.modelo),
-      ...(c === 'tiktok_manual' || c === 'tiktok' ? { hashtags: hashtagsDe(tk, principal.category) } : {}),
+      ...(c === 'tiktok_manual' || c === 'tiktok' ? { hashtags: hashtagsDe(tk, principal.category, lp.platform) } : {}),
     });
     const payload: PublishPayload = {
       canal: c, rede: item.network, scheduleItemId: item.id, productId: principal.id, vitrine: principal.vitrineNumber, produto: principal.title,

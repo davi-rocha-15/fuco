@@ -9,6 +9,7 @@ const rule = z.object({
   productHosts: z.array(z.string()),
   requiredParams: z.array(z.string()),
   fonte: z.string().optional(),
+  alternates: z.array(z.object({ hosts: z.array(z.string()), pathRegex: z.string(), requiredParams: z.array(z.string()).min(1) })).optional(),
 });
 const rulesSchema = z.object({ shopee: rule, ml: rule, tiktok: rule });
 
@@ -17,6 +18,9 @@ export const DEFAULT_LINK_RULES_PATH = fileURLToPath(new URL('../../../config/li
 
 export function loadLinkRules(path: string = DEFAULT_LINK_RULES_PATH): LinkRules {
   const parsed = rulesSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
-  for (const r of Object.values(parsed)) new RegExp(r.affiliatePathRegex); // regex inválida falha no boot
+  for (const r of Object.values(parsed)) {
+    new RegExp(r.affiliatePathRegex); // regex inválida falha no boot
+    for (const a of r.alternates ?? []) new RegExp(a.pathRegex);
+  }
   return parsed as LinkRules;
 }

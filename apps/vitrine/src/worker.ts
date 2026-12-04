@@ -1,7 +1,7 @@
-import { getProduct, listCategories, listProducts, SLUG_RE } from './data.ts';
+import { affiliateFor, getProduct, listCategories, listProducts, recordClick, SLUG_RE } from './data.ts';
 import { aboutPage, contactPage, endedPage, errorPage, homePage, isActive, notFoundPage, policyPage, productPage, tiktokReturnPage, type Ctx } from './render/pages.ts';
 import { readSocial, type SocialEnv } from './social.ts';
-import { securityHeaders, type Platform } from './security.ts';
+import { isAffiliateUrl, securityHeaders, type Platform } from './security.ts';
 
 export interface Env extends SocialEnv {
   DB: D1Database;
@@ -44,7 +44,7 @@ export async function handle(request: Request, env: Env, now: Date = new Date())
 
   let res: Response;
   try {
-    res = await route(path, url, env, ctx);
+    res = await route(path, url, env, ctx, request);
   } catch (err) {
     console.error('vitrine: erro ao renderizar', path, err instanceof Error ? err.message : err);
     res = page(errorPage(ctx, path), 503);
@@ -53,7 +53,7 @@ export async function handle(request: Request, env: Env, now: Date = new Date())
   return method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
 }
 
-async function route(path: string, url: URL, env: Env, ctx: Ctx): Promise<Response> {
+async function route(path: string, url: URL, env: Env, ctx: Ctx, request?: Request): Promise<Response> {
   if (path.startsWith('/a/')) return env.ASSETS.fetch(new Request(url));
   if (path === '/') {
     const platform = platformParam(url);
@@ -70,6 +70,19 @@ async function route(path: string, url: URL, env: Env, ctx: Ctx): Promise<Respon
     const platform = platformParam(url);
     const products = await listProducts(env.DB, { category: slug, platform: platform ?? undefined });
     return page(homePage(ctx, products, categories, { category, platform }));
+  }
+  // P29: clique no botão da loja: conta (só GET, sem robô) e redireciona ao link de afiliado validado.
+  const ir = /^\/ir\/([1-9]\d{0,8})\/(shopee|ml)$/.exec(path);
+  if (ir) {
+    const number = Number(ir[1]);
+    const platform = ir[2] as Platform;
+    const dest = await affiliateFor(env.DB, number, platform);
+    if (!dest || !isAffiliateUrl(dest, platform)) return respond(null, 302, 'text/plain; charset=utf-8', { Location: `${ctx.origin}/`, 'Cache-Control': 'no-store', ...NOINDEX });
+    const ua = (request?.headers.get('user-agent') ?? '').toLowerCase();
+    if (request?.method === 'GET' && !/bot|crawl|spider|preview|facebookexternalhit|whatsapp|telegram/u.test(ua)) {
+      await recordClick(env.DB, number, platform, ctx.now).catch((e) => console.error('vitrine: clique não gravado', e instanceof Error ? e.message : e));
+    }
+    return respond(null, 302, 'text/plain; charset=utf-8', { Location: dest, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', ...NOINDEX });
   }
   const prod = /^\/p\/([^/]+)$/.exec(path);
   if (prod) {
@@ -94,7 +107,7 @@ async function route(path: string, url: URL, env: Env, ctx: Ctx): Promise<Respon
       // Verificação de domínio do TikTok: texto puro, sem layout, sem quebra de linha final, fora do sitemap.
       return respond('tiktok-developers-site-verification=Q85OXldOs7U4zBfoclyDJNJG46LR8NNR', 200, 'text/plain; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
     case '/robots.txt':
-      return respond(`User-agent: *\nAllow: /\nDisallow: /tiktok/\n\nSitemap: ${ctx.origin}/sitemap.xml\n`, 200, 'text/plain; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
+      return respond(`User-agent: *\nAllow: /\nDisallow: /tiktok/\nDisallow: /ir/\n\nSitemap: ${ctx.origin}/sitemap.xml\n`, 200, 'text/plain; charset=utf-8', { 'Cache-Control': 'public, max-age=3600' });
     case '/sitemap.xml': return sitemap(ctx);
     default: return notFound(ctx, path);
   }

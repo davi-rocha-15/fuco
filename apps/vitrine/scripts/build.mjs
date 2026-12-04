@@ -20,12 +20,12 @@ mkdirSync(gen, { recursive: true });
 // 1) Regras do Core (link-rules.json e media.json) viram TS: a vitrine só aceita o que o Core valida.
 const rules = JSON.parse(read(join(repo, 'config/link-rules.json')));
 const media = JSON.parse(read(join(repo, 'config/media.json')));
-const aff = (p) => ({ hosts: rules[p].affiliateHosts, pathRegex: rules[p].affiliatePathRegex });
+const aff = (p) => ({ hosts: rules[p].affiliateHosts, pathRegex: rules[p].affiliatePathRegex, alternates: rules[p].alternates ?? [] });
 writeFileSync(
   join(gen, 'rules.ts'),
   `// GERADO por scripts/build.mjs a partir de config/link-rules.json e config/media.json. Não editar.
-export const AFFILIATE_RULES: Record<'shopee' | 'ml', { hosts: string[]; pathRegex: string }> = ${JSON.stringify({ shopee: aff('shopee'), ml: aff('ml') })};
-// Imagens: só o CDN da Shopee. O ML não tem host de imagem verificado em config/ (ver docs/integrations/cloudflare.md).
+export const AFFILIATE_RULES: Record<'shopee' | 'ml', { hosts: string[]; pathRegex: string; alternates: { hosts: string[]; pathRegex: string; requiredParams: string[] }[] }> = ${JSON.stringify({ shopee: aff('shopee'), ml: aff('ml') })};
+// Imagens: os CDNs liberados em config/media.json (Shopee e, desde a P29, o do Mercado Livre).
 export const IMAGE_HOSTS: string[] = ${JSON.stringify(media.allowedHosts)};
 `,
 );
