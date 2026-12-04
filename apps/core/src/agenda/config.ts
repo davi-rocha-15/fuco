@@ -53,8 +53,25 @@ const schema = z.object({
   despachoMin: z.number().int().min(1),
   /** P13c: de quantos em quantos minutos o planejador completa a agenda de cada canal ligado. */
   planejadorMin: z.number().int().min(1).default(60),
+  /**
+   * P27a: vídeos animados. `canais` = onde podem sair; `porDia[canal]` = quantos do dia são animados enquanto houver
+   * animado na fila (o resto fica para o V2; quando um dos dois não tem nada na fila, o outro pega o horário).
+   */
+  animados: z
+    .object({
+      canais: z.array(z.enum(CHANNELS)),
+      porDia: z.partialRecord(z.enum(CHANNELS), z.number().int().min(0)),
+    })
+    .default({ canais: [], porDia: {} }),
   canais: z.object(Object.fromEntries(CHANNELS.map((c) => [c, canal])) as Record<Channel, typeof canal>),
   tetosCompartilhados: z.array(z.object({ nome: z.string().min(1), canais: z.array(z.enum(CHANNELS)).min(2), tetoDiario: z.number().int().min(0), nota: z.string().optional() })),
+}).superRefine((c, ctx) => {
+  for (const [canal, n] of Object.entries(c.animados.porDia) as [Channel, number | undefined][]) {
+    if (!c.animados.canais.includes(canal)) ctx.addIssue({ code: 'custom', path: ['animados', 'porDia', canal], message: `canal ${canal} fora de animados.canais` });
+    const cap = Math.min(c.canais[canal].tetoDiario, c.canais[canal].slots.length);
+    if ((n ?? 0) > cap) ctx.addIssue({ code: 'custom', path: ['animados', 'porDia', canal], message: `${n} animados por dia, mas o canal faz ${cap}` });
+  }
+  if (c.animados.canais.includes('instagram_stories')) ctx.addIssue({ code: 'custom', path: ['animados', 'canais'], message: 'stories não levam vídeo animado' });
 });
 export type AgendaConfig = Omit<z.infer<typeof schema>, 'fonte'>;
 

@@ -1,5 +1,5 @@
 {
-  "fonte": "Task P13 (2026-12-01). Agenda de publicações por canal: horários (America/Bahia), teto diário e janela de silêncio. Editável sem código; o Core relê no boot. Cada canal só gera itens com a flag canal_<nome> ligada (todas começam desligadas). P14: item sem horário no dia espera na fila do canal (FIFO) até filaDias; depois vira skipped (expirado). P24: youtube_shorts (API do YouTube) e tiktok_manual (o bot manda vídeo e legenda ao Telegram; slotsDe = mesmos horários do canal tiktok). P13c: Reels 3 por dia (12:00, 17:00, 20:30), dentro do teto compartilhado do Instagram com os stories; planejadorMin = de quanto em quanto tempo cada canal ligado completa a agenda com os aprovados vigentes que ainda não saíram nele.",
+  "fonte": "Task P13 (2026-12-01). Agenda de publicações por canal: horários (America/Bahia), teto diário e janela de silêncio. Editável sem código; o Core relê no boot. Cada canal só gera itens com a flag canal_<nome> ligada (todas começam desligadas). P14: item sem horário no dia espera na fila do canal (FIFO) até filaDias; depois vira skipped (expirado). P24: youtube_shorts (API do YouTube) e tiktok_manual (o bot manda vídeo e legenda ao Telegram; slotsDe = mesmos horários do canal tiktok). P13c: Reels 3 por dia (12:00, 17:00, 20:30), dentro do teto compartilhado do Instagram com os stories; planejadorMin = de quanto em quanto tempo cada canal ligado completa a agenda com os aprovados vigentes que ainda não saíram nele. P27a: vídeos animados (fuco animados importar) entram nos canais de `animados.canais`; `animados.porDia` = quantos do dia são animados enquanto houver animado na fila (o resto é V2; sem animado na fila, o V2 pega tudo; sem V2, o animado pega tudo). Reels: 2 animados + 1 V2; Shorts e TikTok (2 por dia): 1 + 1.",
   "repeticaoDias": 7,
   "maxPorVendedorPorCanalPorDia": 2,
   "filaDias": 3,
@@ -7,6 +7,10 @@
   "toleranciaAtrasoMin": 30,
   "despachoMin": 1,
   "planejadorMin": 60,
+  "animados": {
+    "canais": ["instagram_reels", "youtube_shorts", "tiktok_manual"],
+    "porDia": { "instagram_reels": 2, "youtube_shorts": 1, "tiktok_manual": 1 }
+  },
   "canais": {
     "whatsapp": {
       "rede": "whatsapp",

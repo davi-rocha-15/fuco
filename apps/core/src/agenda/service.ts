@@ -15,17 +15,18 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { agentCandidates, approvalPackages, captions, CHANNELS, creativeRequests, listings, media, products, publications, renderJobs, scheduleItems } from '../db/schema.js';
+import { agentCandidates, alerts, approvalPackages, captions, CHANNELS, creativeRequests, creatives, listings, media, products, publications, renderJobs, scheduleItems } from '../db/schema.js';
+import { pacoteVigente, produtosDoAnimado } from '../animados/service.js';
 import { RuleError } from '../errors.js';
 import { getFlags, setFlag } from '../services/flags.js';
 import { CanalIndisponivel, EnvioRecusado } from '../channels/erros.js';
-import { brl, textoComConferido, textoWhatsapp } from '../channels/texto.js';
+import { brl, textoAnimado, textoComConferido, textoWhatsapp, type CanalAnimado } from '../channels/texto.js';
 import { textoReels } from '../channels/instagram.js';
 import { textoShorts } from '../channels/youtube.js';
 import { hashtagsDe, loadTiktokManualConfig, textoTiktok, type TiktokManualConfig } from '../channels/tiktok-manual.js';
 import { slugFor } from '../vitrine/sql.js';
 import { bahiaDay } from '../time.js';
-import { bahiaHHMM, bahiaInstante, capacidadeDiaria, diaDaAgenda, emSilencio, slotsDoDia, type AgendaConfig, type Channel } from './config.js';
+import { bahiaHHMM, bahiaInstante, capacidadeDiaria, capacidadeDoCanal, diaDaAgenda, emSilencio, slotsDoDia, type AgendaConfig, type Channel } from './config.js';
 
 export type ItemRow = typeof scheduleItems.$inferSelect;
 type PackageRow = typeof approvalPackages.$inferSelect;
@@ -54,6 +55,8 @@ export interface PublishPayload {
   publicationId?: string | undefined;
   /** P24: categoria do produto (hashtags do TikTok assistido). */
   categoria?: string | undefined;
+  /** P27a: vídeo animado: o criativo e o preço de cada produto (o principal é o 1º e o do link). */
+  animado?: { creativeId: string; modelo: string | null; produtos: { productId: string; vitrine: number; precoCents: number }[] } | undefined;
 }
 
 /** Interface única por canal. P14/P15 trocam o dry-run pelo publicador real. */
@@ -154,7 +157,7 @@ export function createAgendaService(deps: AgendaDeps) {
     const [rep] = await db
       .select({ id: scheduleItems.id })
       .from(scheduleItems)
-      .where(and(eq(scheduleItems.productId, productId), eq(scheduleItems.channel, c), inArray(scheduleItems.status, [...ATIVOS]), gt(scheduleItems.scheduledAt, janela)))
+      .where(and(eq(scheduleItems.productId, productId), eq(scheduleItems.channel, c), isNull(scheduleItems.creativeId), inArray(scheduleItems.status, [...ATIVOS]), gt(scheduleItems.scheduledAt, janela)))
       .limit(1);
     return rep !== undefined;
   };
@@ -162,7 +165,7 @@ export function createAgendaService(deps: AgendaDeps) {
   /** Ocupação do dia no canal: horário → categoria, lojas, e se o dia já bateu um teto. */
   async function ocupacao(c: Channel, day: string) {
     const doDia = await db
-      .select({ at: scheduleItems.scheduledAt, productId: scheduleItems.productId, category: products.category })
+      .select({ at: scheduleItems.scheduledAt, productId: scheduleItems.productId, category: products.category, creativeId: scheduleItems.creativeId })
       .from(scheduleItems)
       .innerJoin(products, eq(products.id, scheduleItems.productId))
       .where(and(eq(scheduleItems.channel, c), eq(scheduleItems.day, day), inArray(scheduleItems.status, [...ATIVOS])));
@@ -180,7 +183,8 @@ export function createAgendaService(deps: AgendaDeps) {
       const l = lojas.get(d.productId!);
       if (l !== undefined) porLoja.set(l, (porLoja.get(l) ?? 0) + 1);
     }
-    return { cheio, catPorHora: new Map(doDia.map((d) => [d.at.getTime(), d.category])), porLoja };
+    const animados = doDia.filter((d) => d.creativeId !== null).length;
+    return { cheio, catPorHora: new Map(doDia.map((d) => [d.at.getTime(), d.category])), porLoja, animados, v2: doDia.length - animados };
   }
 
   /** Melhor horário livre do dia para a categoria, antes de `limite` (variedade: menos vizinhos iguais; empate → mais cedo). */
@@ -214,10 +218,16 @@ export function createAgendaService(deps: AgendaDeps) {
     if (fila.length === 0) return 0;
     const day = diaDaAgenda(cfg, c, now);
     const lojas = await vendedorDe(fila.map((f) => f.i.productId!).filter(Boolean));
+    // P27a: mix do dia. Enquanto houver dos dois tipos na fila, cada um fica na sua cota (animados: porDia).
+    const cotaAnim = cfg.animados.canais.includes(c) ? Math.min(cfg.animados.porDia[c] ?? 0, capacidadeDoCanal(cfg, c)) : 0;
+    const naFila = { animado: fila.filter((f) => f.i.creativeId !== null).length, v2: fila.filter((f) => f.i.creativeId === null).length };
     let n = 0;
     for (const { i, category } of fila) {
-      if (await repetido(c, i.productId!, day)) {
+      const animado = i.creativeId !== null;
+      const tipo = animado ? 'animado' : 'v2';
+      if (!animado && (await repetido(c, i.productId!, day))) {
         await db.update(scheduleItems).set({ status: 'skipped', reason: `repeticao_${cfg.repeticaoDias}d`, updatedAt: now }).where(and(eq(scheduleItems.id, i.id), eq(scheduleItems.status, 'queued')));
+        naFila[tipo]--;
         continue;
       }
       const conflitos = new Set<number>();
@@ -226,6 +236,12 @@ export function createAgendaService(deps: AgendaDeps) {
         if (oc.cheio) return n;
         const loja = lojas.get(i.productId!);
         if (loja !== undefined && (oc.porLoja.get(loja) ?? 0) >= cfg.maxPorVendedorPorCanalPorDia) break; // fica na fila; o próximo passa
+        if (cotaAnim > 0) {
+          const outroNaFila = naFila[animado ? 'v2' : 'animado'] > 0;
+          const usados = animado ? oc.animados : oc.v2;
+          const cota = animado ? cotaAnim : capacidadeDoCanal(cfg, c) - cotaAnim;
+          if (usados >= cota && outroNaFila) break; // fica na fila: o horário é do outro tipo
+        }
         const at = horario(c, day, category, oc.catPorHora, now, new Date(i.scheduledAt.getTime() + prazo), conflitos);
         if (!at) break;
         try {
@@ -236,7 +252,8 @@ export function createAgendaService(deps: AgendaDeps) {
             .returning({ id: scheduleItems.id });
           if (r.length > 0) {
             n++;
-            deps.log({ type: 'agenda.planejado', packageId: i.packageId, canal: c, status: 'scheduled', at: at.toISOString() });
+            naFila[tipo]--;
+            deps.log({ type: 'agenda.planejado', packageId: i.packageId, ...(animado ? { creativeId: i.creativeId } : {}), canal: c, status: 'scheduled', at: at.toISOString() });
           }
           break;
         } catch (err) {
@@ -331,9 +348,57 @@ export function createAgendaService(deps: AgendaDeps) {
         }
       }
     }
+    out.enfileirados += await planejarAnimados(ligados.filter((c) => cfg.animados.canais.includes(c)));
     for (const c of ligados) out.agendados += await preencherCanal(c);
     if (out.enfileirados + out.pulados + out.agendados > 0) deps.log({ type: 'agenda.planejador', ...out });
     return out;
+  }
+
+  /**
+   * P27a: vídeos animados aprovados entram na fila de cada canal de vídeo ligado em que ainda não estão (nem saíram):
+   * o mesmo vídeo não repete no canal. Só com TODOS os produtos aprovados e vigentes; o item fica no pacote vigente do
+   * principal. Pulado/cancelado/preço mudou pode voltar (índice parcial por criativo e canal).
+   */
+  async function planejarAnimados(canais: Channel[]): Promise<number> {
+    if (canais.length === 0) return 0;
+    const prontos = await db
+      .select({ id: creatives.id })
+      .from(creatives)
+      .where(and(eq(creatives.kind, 'animado'), eq(creatives.status, 'ready')))
+      .orderBy(asc(creatives.decidedAt), asc(creatives.createdAt), asc(creatives.id));
+    if (prontos.length === 0) return 0;
+    const ja = await db
+      .select({ cr: scheduleItems.creativeId, c: scheduleItems.channel })
+      .from(scheduleItems)
+      .where(and(inArray(scheduleItems.creativeId, prontos.map((p) => p.id)), inArray(scheduleItems.status, ['queued', 'scheduled', 'paused', 'publishing', 'published'])));
+    const tem = new Set(ja.map((r) => `${r.cr} ${r.c}`));
+    const base = deps.now().getTime();
+    let ordem = 0;
+    let n = 0;
+    for (const cr of prontos) {
+      const faltam = canais.filter((c) => !tem.has(`${cr.id} ${c}`));
+      if (faltam.length === 0) continue;
+      const ids = await produtosDoAnimado(db, cr.id);
+      const vig = await Promise.all(ids.map((id) => pacoteVigente(db, id)));
+      if (ids.length === 0 || vig.some((v) => v === null)) continue;
+      const principal = vig[0]!;
+      const [l] = await db.select({ platform: listings.platform }).from(listings).where(eq(listings.productId, principal.productId)).orderBy(asc(listings.platform)).limit(1);
+      for (const c of faltam) {
+        const novo = await db
+          .insert(scheduleItems)
+          .values({
+            packageId: principal.id, productId: principal.productId, creativeId: cr.id, network: cfg.canais[c].rede, channel: c, platform: l?.platform ?? null,
+            mode: 'semi', scheduledAt: new Date(base + ordem++), day: null, status: 'queued',
+          })
+          .onConflictDoNothing()
+          .returning({ id: scheduleItems.id });
+        if (novo.length > 0) {
+          n++;
+          deps.log({ type: 'agenda.na_fila', creativeId: cr.id, packageId: principal.id, canal: c, status: 'queued' });
+        }
+      }
+    }
+    return n;
   }
 
   /** Tira da agenda o que o pacote ainda não publicou (reprovado depois). */
@@ -451,6 +516,7 @@ export function createAgendaService(deps: AgendaDeps) {
       await encerrar(item.id, 'skipped', { reason: 'janela_silencio' });
       return 'skipped';
     }
+    if (item.creativeId !== null) return processarAnimado(item);
     const listingDe = async () =>
       (await db.select().from(listings).where(and(eq(listings.productId, pkg.productId), item.platform ? eq(listings.platform, item.platform) : undefined)).orderBy(asc(listings.platform)).limit(1))[0];
     let listing = await listingDe();
@@ -506,6 +572,12 @@ export function createAgendaService(deps: AgendaDeps) {
       return 'skipped';
     }
     payload.publicationId = publicationId;
+    return publicar(item, pub, payload, publicationId, now);
+  }
+
+  /** Publica (ou dry-run) e grava a publicação; recusa vira `skipped`, canal fora pausa o canal. */
+  async function publicar(item: ItemRow, pub: Publisher, payload: PublishPayload, publicationId: string, now: Date): Promise<keyof DespachoResult> {
+    const c = item.channel!;
     try {
       const r = await pub.publish(payload);
       await db.transaction(async (tx) => {
@@ -515,7 +587,7 @@ export function createAgendaService(deps: AgendaDeps) {
         });
         await tx.update(scheduleItems).set({ status: 'published', updatedAt: now }).where(eq(scheduleItems.id, item.id));
       });
-      deps.log({ type: pub.dryRun ? 'agenda.dry_run' : 'agenda.publicado', itemId: item.id, canal: c, vitrine: payload.vitrine });
+      deps.log({ type: pub.dryRun ? 'agenda.dry_run' : 'agenda.publicado', itemId: item.id, canal: c, vitrine: payload.vitrine, ...(item.creativeId ? { creativeId: item.creativeId } : {}) });
       return 'published';
     } catch (e) {
       if (e instanceof EnvioRecusado) {
@@ -527,6 +599,136 @@ export function createAgendaService(deps: AgendaDeps) {
       if (e instanceof CanalIndisponivel) await pausarCanal(c, e.motivo);
       return 'failed';
     }
+  }
+
+  /** P27a: aviso de vídeo animado que não saiu. 1 por vídeo, canal, motivo e dia (a fila tenta de novo de hora em hora). */
+  async function avisarAnimado(item: ItemRow, motivo: string, texto: string): Promise<void> {
+    if (!deps.notify) return;
+    const key = `animado:${item.creativeId}:${item.channel}:${motivo}:${bahiaDay(deps.now())}`;
+    const novo = await db.insert(alerts).values({ dedupeKey: key, kind: 'animado_nao_saiu', message: texto.slice(0, 1000) }).onConflictDoNothing().returning({ k: alerts.dedupeKey });
+    if (novo.length === 0) return;
+    await deps.notify(texto).catch((e) => deps.log({ type: 'agenda.aviso_falhou', err: e instanceof Error ? e.message : String(e) }));
+  }
+
+  /**
+   * P27a: item de vídeo animado já `publishing`, pacote do principal ok, no prazo e fora do silêncio. Todos os
+   * produtos aprovados e vigentes → recheck de TODOS (≤ 60 min) → preço de cada um igual ao do pacote vigente dele
+   * → legenda montada agora, com o preço de agora. Algum falhou ou mudou: não publica e avisa.
+   */
+  async function processarAnimado(item: ItemRow): Promise<keyof DespachoResult> {
+    const now = deps.now();
+    const c = item.channel!;
+    const [cr] = await db
+      .select({ id: creatives.id, status: creatives.status, modelo: creatives.modelo, legenda: creatives.legenda, path: media.path, durationMs: media.durationMs, deletedAt: media.deletedAt })
+      .from(creatives)
+      .innerJoin(media, eq(media.id, creatives.mediaId))
+      .where(eq(creatives.id, item.creativeId!));
+    if (!cr || cr.status !== 'ready') {
+      await encerrar(item.id, 'cancelled', { reason: 'animado_nao_aprovado' });
+      return 'cancelled';
+    }
+    if (cr.deletedAt !== null) {
+      await encerrar(item.id, 'skipped', { reason: 'midia_sumiu' });
+      return 'skipped';
+    }
+    if (!cfg.animados.canais.includes(c)) {
+      await encerrar(item.id, 'skipped', { reason: 'canal_sem_animado' });
+      return 'skipped';
+    }
+    const ids = await produtosDoAnimado(db, cr.id);
+    const pkgs: PackageRow[] = [];
+    for (const id of ids) {
+      const v = await pacoteVigente(db, id);
+      if (!v) {
+        await encerrar(item.id, 'cancelled', { reason: 'produto_nao_vigente' });
+        return 'cancelled';
+      }
+      pkgs.push(v);
+    }
+    const prods = await db.select().from(products).where(inArray(products.id, ids));
+    const prodDe = new Map(prods.map((p) => [p.id, p]));
+    const nomes = ids.map((id) => `#${prodDe.get(id)?.vitrineNumber} ${prodDe.get(id)?.title.slice(0, 40) ?? ''}`).join(' + ');
+    const fresco = (l: typeof listings.$inferSelect) => l.priceCheckedAt !== null && now.getTime() - l.priceCheckedAt.getTime() <= cfg.recheckMaxMin * 60_000;
+    const listingDe = async (productId: string) => (await db.select().from(listings).where(eq(listings.productId, productId)).orderBy(asc(listings.platform)).limit(1))[0];
+    // 1) recheck de todos
+    const ls: (typeof listings.$inferSelect)[] = [];
+    for (const id of ids) {
+      let l = await listingDe(id);
+      if (!l) {
+        await encerrar(item.id, 'skipped', { reason: 'sem_listing' });
+        return 'skipped';
+      }
+      if (!fresco(l)) {
+        let motivo = 'sem_conferencia';
+        try {
+          await deps.recheck(id);
+          l = (await listingDe(id))!;
+        } catch (e) {
+          motivo = e instanceof RuleError ? e.reason : 'erro';
+          deps.log({ type: 'agenda.recheck_falhou', itemId: item.id, productId: id, motivo, err: e instanceof Error ? e.message : String(e) });
+        }
+        if (!fresco(l)) {
+          await encerrar(item.id, 'skipped', { reason: `recheck_falhou:${motivo}` });
+          await avisarAnimado(item, 'recheck', `🎬 Vídeo animado não saiu (${CANAL_NOME[c]}): o recheck do preço falhou em #${prodDe.get(id)?.vitrineNumber} ${prodDe.get(id)?.title.slice(0, 50) ?? ''}.\nVídeo: ${nomes}. Tento de novo no próximo horário.`);
+          return 'skipped';
+        }
+      }
+      ls.push(l);
+    }
+    // 2) preço de cada um igual ao do pacote vigente dele
+    for (const [k, l] of ls.entries()) {
+      const pkg = pkgs[k]!;
+      const snap = ((pkg.snapshot ?? { listings: [] }) as { listings: { id: string; priceCents: number | null }[] }).listings.find((s) => s.id === l.id);
+      if (!snap || snap.priceCents !== l.priceCents || l.priceCents === null) {
+        await precoMudou(pkg, snap?.priceCents ?? null, l.priceCents);
+        await db.update(scheduleItems).set({ status: 'changed', reason: 'preco_mudou', updatedAt: now }).where(eq(scheduleItems.id, item.id));
+        const p = prodDe.get(l.productId);
+        await avisarAnimado(item, 'preco', `🎬 Vídeo animado não saiu (${CANAL_NOME[c]}): preço mudou em #${p?.vitrineNumber} ${p?.title.slice(0, 50) ?? ''} (de ${brl(snap?.priceCents ?? null)} para ${brl(l.priceCents)}).\nVídeo: ${nomes}. Reaprove o produto: o vídeo volta sozinho para a agenda.`);
+        return 'changed';
+      }
+    }
+    // 3) legenda de agora
+    const pub = deps.publishers[c];
+    const publicationId = randomUUID();
+    const principal = prodDe.get(ids[0]!)!;
+    const lp = ls[0]!;
+    let link: string | undefined;
+    if (c === 'whatsapp') {
+      link = lp.affiliateUrl;
+      if (!pub.dryRun && lp.platform === 'shopee' && lp.sourceUrl && deps.linkDaPublicacao) {
+        try {
+          link = await deps.linkDaPublicacao(lp.sourceUrl, publicationId);
+        } catch (e) {
+          deps.log({ type: 'agenda.link_publicacao_falhou', itemId: item.id, err: e instanceof Error ? e.message.slice(0, 200) : String(e) });
+        }
+      }
+    } else if (c === 'youtube_shorts') {
+      link = deps.vitrineUrl ? `${deps.vitrineUrl.replace(/\/$/, '')}/p/${slugFor(principal.title, principal.vitrineNumber)}` : undefined;
+      if (!link) {
+        await encerrar(item.id, 'skipped', { reason: 'sem_vitrine' });
+        return 'skipped';
+      }
+    }
+    const deDe = (l: typeof listings.$inferSelect) => (l.originalPriceCents !== null && l.priceCents !== null && l.originalPriceCents > l.priceCents ? l.originalPriceCents : null);
+    const conferidoEm = new Date(Math.min(...ls.map((l) => l.priceCheckedAt!.getTime())));
+    const tk = deps.tiktokManual ?? loadTiktokManualConfig();
+    const t = textoAnimado({
+      canal: c as CanalAnimado,
+      titulo: (cr.legenda ?? '').split('\n')[0]!.trim() || 'Achadinhos',
+      produtos: ls.map((l) => ({ nome: prodDe.get(l.productId)!.title, porCents: l.priceCents!, deCents: deDe(l) })),
+      conferidoEm,
+      link,
+      ...(c === 'tiktok_manual' || c === 'tiktok' ? { hashtags: hashtagsDe(tk, principal.category) } : {}),
+    });
+    const payload: PublishPayload = {
+      canal: c, rede: item.network, scheduleItemId: item.id, productId: principal.id, vitrine: principal.vitrineNumber, produto: principal.title,
+      texto: t.texto, ...(t.titulo !== undefined ? { titulo: t.titulo } : {}),
+      midia: { tipo: 'video', caminho: cr.path, ...(cr.durationMs !== null ? { duracaoMs: cr.durationMs } : {}) },
+      link: link ?? lp.affiliateUrl, precoCents: lp.priceCents!, deCents: deDe(lp), conferidoEm: conferidoEm.toISOString(), categoria: principal.category,
+      publicationId,
+      animado: { creativeId: cr.id, modelo: cr.modelo, produtos: ls.map((l) => ({ productId: l.productId, vitrine: prodDe.get(l.productId)!.vitrineNumber, precoCents: l.priceCents! })) },
+    };
+    return publicar(item, pub, payload, publicationId, now);
   }
 
   /**
