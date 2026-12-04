@@ -9,7 +9,7 @@
 // pacotes pendentes no Telegram, despertares por agente. Nenhum gasta reais.
 import { and, asc, count, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { agentCandidates, agentOpenings, agentWakes, approvalPackages, creativeRequests, listings, products, renderJobs } from '../db/schema.js';
+import { agentCandidates, agentOpenings, agentWakes, approvalPackages, captions, creativeRequests, listings, products, renderJobs } from '../db/schema.js';
 import { RuleError } from '../errors.js';
 import type { ApprovalService } from '../approval/service.js';
 import type { BudgetController } from '../budget/guard.js';
@@ -369,7 +369,7 @@ export function createAgentesService(deps: AgentesDeps) {
    * pacote fica pendente e vai ao Telegram como qualquer outro.
    */
   /** P27e: as legendas guardadas têm o preço velho; refeitas pelo modelo fixo (sem LLM) com o preço conferido agora. */
-  async function legendasDeAgora(productId: string) {
+  async function legendasDeAgora(productId: string, precoVelho: number | null) {
     const [l] = await db.select({ price: listings.priceCents, url: listings.affiliateUrl }).from(listings).where(eq(listings.productId, productId)).orderBy(asc(listings.platform)).limit(1);
     const [prod] = await db.select({ title: products.title }).from(products).where(eq(products.id, productId));
     if (!l || l.price === null || !prod) return;
@@ -377,6 +377,16 @@ export function createAgentesService(deps: AgentesDeps) {
     const rd = { db, rules: deps.rules, now: deps.now };
     await saveCaption(rd, { productId, network: 'instagram', text: lg.instagram }, 'all');
     await saveCaption(rd, { productId, network: 'whatsapp', text: lg.whatsapp }, 'all');
+    // as outras redes (YouTube, TikTok...) mantêm o texto delas, com o preço velho trocado pelo de agora
+    const velhos = await db.select({ network: captions.network, text: captions.text }).from(captions).where(eq(captions.productId, productId)).orderBy(sql`${captions.createdAt} desc`, sql`${captions.id} desc`);
+    const ultima = new Map<string, string>();
+    for (const c of velhos) if (!ultima.has(c.network)) ultima.set(c.network, c.text);
+    for (const [network, text] of ultima) {
+      if (network === 'instagram' || network === 'whatsapp') continue;
+      if (precoVelho === null) continue;
+      const novo = text.split(brl(precoVelho)).join(brl(l.price));
+      if (novo !== text) await saveCaption(rd, { productId, network: network as (typeof captions.$inferInsert)['network'], text: novo }, 'all');
+    }
   }
 
   async function reaprovarPorPreco(productId: string, packageId: string) {
@@ -405,7 +415,11 @@ export function createAgentesService(deps: AgentesDeps) {
       if (novoRenderPronto && latest && latest.version === r.sourceVersion) {
         try {
           await deps.passos.recheck(r.productId);
-          if (porPreco) await legendasDeAgora(r.productId);
+          if (porPreco) {
+            const [sp] = await db.select({ snap: approvalPackages.snapshot }).from(approvalPackages).where(eq(approvalPackages.id, r.sourcePackageId));
+            const velho = ((sp?.snap ?? { listings: [] }) as { listings: { priceCents: number | null }[] }).listings[0]?.priceCents ?? null;
+            await legendasDeAgora(r.productId, velho);
+          }
           const novo = await deps.approval.open(r.productId);
           await db.update(creativeRequests).set({ status: 'done' }).where(eq(creativeRequests.id, r.id));
           out.packaged++;
