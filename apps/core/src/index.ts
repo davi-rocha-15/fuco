@@ -22,6 +22,7 @@ import { createD1Client } from './vitrine/d1.js';
 import { startVitrineSync } from './vitrine/schedule.js';
 import { runSync } from './vitrine/sync.js';
 import { createApprovalBot } from './approval/bot.js';
+import { createMlLinker } from './integrations/ml/linker.js';
 import { createTelegramClient } from './approval/telegram.js';
 import { createEvolutionClient } from './channels/evolution.js';
 import { createMetaIgClient } from './channels/meta-ig.js';
@@ -112,6 +113,7 @@ const app = buildServer({
   adminKey: config.ADMIN_KEY,
   renderWorkerKey: config.RENDER_WORKER_KEY,
   linkRules,
+  mlLinker: config.ML_LINKER_URL && config.ML_LINKER_KEY ? createMlLinker({ url: config.ML_LINKER_URL, key: config.ML_LINKER_KEY, rules: linkRules }) : null,
   shopee,
   categorias: loadCategorias(config.CATEGORIAS_PATH),
   media: { root: config.MEDIA_ROOT, rules: loadMediaRules(config.MEDIA_RULES_PATH) },
@@ -194,6 +196,15 @@ const despacho = startDespacho({ svc: app.agenda, everyMs: agendaCfg.despachoMin
 app.log.info({ everyMin: agendaCfg.despachoMin, whatsapp: evolution ? 'real' : 'dry-run' }, 'agenda ligada');
 // Planejador por canal (P13c): de hora em hora (e 1 min depois de subir), cada canal ligado completa a agenda com os aprovados vigentes.
 // P27a: o mesmo relógio reenvia o lote de vídeos animados que não saiu (Telegram fora na hora da importação).
+// P29: um lote de links do ML de 10 em 10 min (o ml-linker faz o ritmo de 20/h); sem linker, nada a fazer.
+let mlRodando = false;
+const mlTimer = config.ML_LINKER_URL && config.ML_LINKER_KEY
+  ? setInterval(() => {
+      if (mlRodando) return;
+      mlRodando = true;
+      void app.mlLinks.processar(20).catch((e) => app.log.warn({ ml: { err: e instanceof Error ? e.message : String(e) } }, 'ml.processar_falhou')).finally(() => { mlRodando = false; });
+    }, 10 * 60_000)
+  : null;
 const planejador = startPlanejador({ svc: { planejarCanais: async () => { await app.animados.enviarPendentes().catch(() => 0); const r = await app.agenda.planejarCanais(); await app.agenda.avisarFilaVazia().catch(() => []); return r; } }, everyMs: agendaCfg.planejadorMin * 60_000, firstDelayMs: 60_000, log: (e) => app.log.info({ agenda: e }, String(e.type)), warn: (e) => app.log.warn({ agenda: e }, String(e.type)) });
 app.log.info({ everyMin: agendaCfg.planejadorMin }, 'planejador por canal ligado');
 
@@ -236,6 +247,7 @@ for (const sig of ['SIGTERM', 'SIGINT'] as const) {
     agentesTick.stop();
     despacho.stop();
     planejador.stop();
+    if (mlTimer) clearInterval(mlTimer);
     metricasTick.stop();
     vigia?.stop();
     void (approvalBot?.stop() ?? Promise.resolve())
