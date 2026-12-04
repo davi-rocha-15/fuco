@@ -46,19 +46,28 @@ export function passosReais(o: { db: Db; linkRules: LinkRules; shopee: ShopeeAda
       return { productId: p.id, priceCents: listing.priceCents!, affiliateUrl: listing.affiliateUrl };
     },
     async recheck(productId) {
-      const [l] = await db.select().from(listings).where(eq(listings.productId, productId));
-      if (!l) throw new RuleError(422, 'listing_without_item');
-      if (l.platform === 'ml') {
-        // P29: mesma fonte da entrada; anúncio sumido ou esgotado = offer_not_found (oferta encerrada).
-        if (!l.sourceUrl) throw new RuleError(422, 'listing_without_item');
-        return recheckMl(db, ml().source, l.id, l.sourceUrl);
+      // Todos os listings do produto (Shopee e ML podem coexistir): cada um pela fonte da sua loja.
+      const ls = await db.select().from(listings).where(eq(listings.productId, productId));
+      if (ls.length === 0) throw new RuleError(422, 'listing_without_item');
+      let erro: unknown = null;
+      for (const l of ls) {
+        try {
+          if (l.platform === 'ml') {
+            // P29: mesma fonte da entrada; anúncio sumido ou esgotado = offer_not_found (oferta encerrada).
+            if (!l.sourceUrl) throw new RuleError(422, 'listing_without_item');
+            await recheckMl(db, ml().source, l.id, l.sourceUrl);
+            continue;
+          }
+          const m = /\/(\d+)$/.exec(l.sourceUrl ?? '');
+          if (!m) throw new RuleError(422, 'listing_without_item');
+          const offer = await o.shopee.getOffer(m[1]!);
+          if (!offer) throw new RuleError(404, 'offer_not_found');
+          await updatePrice(db, l.id, (pl) => pl === 'shopee', { priceCents: offer.priceCents, originalPriceCents: offer.originalPriceCents });
+        } catch (e) {
+          erro ??= e;
+        }
       }
-      const m = /\/(\d+)$/.exec(l.sourceUrl ?? '');
-      if (!m) throw new RuleError(422, 'listing_without_item');
-      const listingId = l.id;
-      const offer = await o.shopee.getOffer(m[1]!);
-      if (!offer) throw new RuleError(404, 'offer_not_found');
-      await updatePrice(db, listingId, (pl) => pl === 'shopee', { priceCents: offer.priceCents, originalPriceCents: offer.originalPriceCents });
+      if (erro) throw erro;
     },
     async enfileirar(productId, { script }) {
       await enqueueVideo2({ db, root: o.media.root, rules: o.media.rules, now: o.now }, { productId, script });

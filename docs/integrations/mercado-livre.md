@@ -1,6 +1,8 @@
 # Mercado Livre (P29, 2026-12-04)
 
-Segunda plataforma, com **entrada manual pelo Telegram**. O Davi gera o link de afiliado no Portal de Afiliados do ML e
+Segunda plataforma, com **entrada manual pelo Telegram**. (O outro caminho do ML — gerar o link de afiliado pelo
+portal para um produto que já existe — está em [mercadolivre-afiliados.md](mercadolivre-afiliados.md); o recheck do
+listing do ML que nasce por lá usa a mesma fonte descrita aqui.) O Davi gera o link de afiliado no Portal de Afiliados do ML e
 cola no bot; o Core faz o resto pela mesma esteira da Shopee.
 
 ## Como usar
