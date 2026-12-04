@@ -44,3 +44,9 @@ test('TikTok: hashtags no fim (sem repetir #publi)', () => {
   expect(texto.match(/#publi/g)).toHaveLength(1);
   expect(texto).toContain('Link na bio');
 });
+
+test('P27f: F (palpite): depois do preço conferido vem "Acertou?"; sem palpite, não', () => {
+  const { texto } = textoAnimado({ canal: 'instagram_reels', titulo: 'Quanto custa?', produtos: produtos.slice(0, 1), conferidoEm: at, palpite: true });
+  expect(texto).toContain('De R$ 15,99 por R$ 10,99\n\nConferido hoje às 14:02. Preço pode mudar.\nAcertou?\nLink na bio');
+  expect(textoAnimado({ canal: 'instagram_reels', titulo: 'x', produtos, conferidoEm: at }).texto).not.toContain('Acertou?');
+});

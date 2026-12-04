@@ -7,8 +7,8 @@ export const MODELOS_ANIMADO = {
 } as const;
 export type ModeloAnimado = keyof typeof MODELOS_ANIMADO;
 export const MODELO_LETRAS = Object.keys(MODELOS_ANIMADO) as ModeloAnimado[];
-/** P27e: modelos que mostram o preço na tela (F, "adivinha o preço"). Preço mudou → o vídeo é descartado e refeito. */
-export const MODELOS_COM_PRECO_NA_TELA: readonly ModeloAnimado[] = ['F'];
+/** P27f: modelos que pedem o palpite do preço (F): o vídeo não revela; a legenda traz o preço conferido + "Acertou?". */
+export const MODELOS_PALPITE: readonly ModeloAnimado[] = ['F'];
 
 /** Nome ("achado-do-dia") ou letra ("C") → letra. null = desconhecido. */
 export function modeloAnimado(s: string): ModeloAnimado | null {
