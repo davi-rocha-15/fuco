@@ -1,11 +1,11 @@
 // Agentes (P12): busca e seleção, limites, preparo, "Pedir outro", aprovação automática, despertares e reserva.
 import { createHash, randomBytes } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { loadAberturas } from '../src/agentes/aberturas.js';
 import { loadAgentesConfig } from '../src/agentes/config.js';
 import { createAgentesService, type PassosDePreparo } from '../src/agentes/service.js';
-import { agentCandidates, agentOpenings, approvalPackages, creativeRequests, listings, media, products, renderJobs, scheduleItems } from '../src/db/schema.js';
+import { agentCandidates, agentOpenings, approvalPackages, captions, creativeRequests, listings, media, products, renderJobs, scheduleItems } from '../src/db/schema.js';
 import { setFlag } from '../src/services/flags.js';
 import { loadCategorias } from '../src/integrations/shopee/categorias.js';
 import type { Offer, ShopeeAdapter } from '../src/integrations/shopee/index.js';
@@ -414,6 +414,8 @@ describe('P27e: preço mudou', () => {
   test('refaz o V2 com o preço novo (mesma abertura, sem sortear nem LLM), Revisor, aprova sozinho e volta à fila no MESMO item', async () => {
     const notes: string[] = [];
     const { svc, passos, p, v1, antes } = await aprovadoEPrecoMudou(notes);
+    // legenda de outra rede (YouTube) com o preço velho: troca o preço, mantém o resto
+    await ctx.db.insert(captions).values({ productId: p, network: 'youtube', text: 'Organizador de gaveta. R$ 10,99. Conferido hoje. #publi #shorts Feito com IA', hashtags: ['publi', 'shorts'], createdAt: NOW });
     expect(await svc.processarPedidos()).toMatchObject({ started: 1 });
     expect(passos.scripts).toHaveLength(2);
     expect(await ctx.db.select().from(agentOpenings).where(eq(agentOpenings.productId, p))).toHaveLength(1);
@@ -429,6 +431,8 @@ describe('P27e: preço mudou', () => {
     // nenhum item a mais: é o mesmo item, no mesmo lugar
     expect(await ctx.db.select().from(scheduleItems).where(eq(scheduleItems.channel, 'instagram_reels'))).toHaveLength(1);
     expect(notes.some((t) => t.includes('♻️ Vídeo refeito com o preço novo (R$ 12,99)'))).toBe(true);
+    const [yt] = await ctx.db.select().from(captions).where(eq(captions.network, 'youtube')).orderBy(desc(captions.createdAt));
+    expect(yt!.text).toBe('Organizador de gaveta. R$ 12,99. Conferido hoje. #publi #shorts Feito com IA');
     void v1;
   });
 
