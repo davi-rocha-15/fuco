@@ -128,3 +128,14 @@ describe('validateAffiliateLink — formato do caminho e parâmetros', () => {
   test('tiktok: formato não verificado, recusa tudo', () =>
     expect(validateAffiliateLink('tiktok', FIX.shopee[0]!, rules)).toMatchObject({ ok: false }));
 });
+
+describe('P29: link longo do ML (regra alternativa)', () => {
+  test('www/produto.mercadolivre.com.br com matt_tool vale como afiliado', () => {
+    expect(validateAffiliateLink('ml', 'https://www.mercadolivre.com.br/social/fuco?matt_tool=38524122&matt_word=fuco', rules)).toMatchObject({ ok: true });
+    expect(validateAffiliateLink('ml', 'https://produto.mercadolivre.com.br/MLB-4012345678-x-_JM?matt_tool=1', rules)).toMatchObject({ ok: true });
+  });
+  test('sem matt_tool é o link do produto (recusado); host parecido é desconhecido', () => {
+    expect(validateAffiliateLink('ml', 'https://www.mercadolivre.com.br/p/MLB19615317?matt_word=x', rules)).toEqual({ ok: false, reason: 'product_url_not_affiliate' });
+    expect(validateAffiliateLink('ml', 'https://mercadolivre.com.br.evil.com/x?matt_tool=1', rules)).toEqual({ ok: false, reason: 'untrusted_host' });
+  });
+});

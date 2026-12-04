@@ -1,17 +1,41 @@
 {
   "shopee": {
     "fonte": "Host e caminho: os 2 links reais do Davi (s.shopee.com.br/<código de 9 ou 10 letras e números>). productHosts: shopee.com.br (domínio da loja, citado pelo Davi no prompt da P03). Formato do generateShortLink: confirmado na API (P05b, 2026-11-26): https://s.shopee.com.br/<código>, sem query, igual ao offerLink do productOfferV2. Parâmetro de afiliado: não verificado (nenhum doc define; o link real é curto, sem query). www.shopee.com.br e shope.ee: não verificados.",
-    "affiliateHosts": ["s.shopee.com.br"],
+    "affiliateHosts": [
+      "s.shopee.com.br"
+    ],
     "affiliatePathRegex": "^/[A-Za-z0-9]+$",
-    "productHosts": ["shopee.com.br"],
+    "productHosts": [
+      "shopee.com.br"
+    ],
     "requiredParams": []
   },
   "ml": {
-    "fonte": "Host e caminho: os 2 links reais do Davi (meli.la/<código de 7 letras e números>). productHosts: não verificado (nenhum doc em docs/integrations/ cobre o ML; fica para a doc do portal). Parâmetro de afiliado: não verificado.",
-    "affiliateHosts": ["meli.la"],
+    "fonte": "Host e caminho: os 2 links reais do Davi (meli.la/<código de 7 letras e números>). P29 (2026-12-04): o Davi também cola links longos do ML; só valem como afiliado com o parâmetro matt_tool (formato público do link de compartilhamento do programa de afiliados; não conferido num link real do Davi). Página de produto sem matt_tool = link do produto, recusado. Os hosts da loja ficam em productHosts.",
+    "affiliateHosts": [
+      "meli.la"
+    ],
     "affiliatePathRegex": "^/[A-Za-z0-9]+$",
-    "productHosts": [],
-    "requiredParams": []
+    "productHosts": [
+      "mercadolivre.com.br",
+      "www.mercadolivre.com.br",
+      "produto.mercadolivre.com.br",
+      "lista.mercadolivre.com.br"
+    ],
+    "requiredParams": [],
+    "alternates": [
+      {
+        "hosts": [
+          "mercadolivre.com.br",
+          "www.mercadolivre.com.br",
+          "produto.mercadolivre.com.br"
+        ],
+        "pathRegex": "^/.+",
+        "requiredParams": [
+          "matt_tool"
+        ]
+      }
+    ]
   },
   "tiktok": {
     "fonte": "Não verificado: docs/integrations/tiktok-shop.md ainda não existe. Recusa todos os links.",

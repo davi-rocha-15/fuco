@@ -12,6 +12,11 @@ export interface PlatformLinkRule {
   requiredParams: string[];
   /** De onde veio a regra (documentação). */
   fonte?: string;
+  /**
+   * P29: outros formatos de link de afiliado da mesma plataforma (ex.: link longo do ML com `matt_tool`). Host da
+   * lista + caminho + TODOS os parâmetros obrigatórios presentes. Sem os parâmetros, cai nas outras regras.
+   */
+  alternates?: { hosts: string[]; pathRegex: string; requiredParams: string[] }[];
 }
 
 export type LinkRules = Record<Platform, PlatformLinkRule>;
@@ -75,6 +80,11 @@ export function validateAffiliateLink(platform: Platform, raw: string, rules: Li
       if (!url.searchParams.get(p)) return fail('missing_affiliate_param');
     }
     return { ok: true, url: url.href };
+  }
+  for (const a of rule.alternates ?? []) {
+    if (!a.hosts.includes(host) || a.requiredParams.length === 0) continue;
+    if (!new RegExp(a.pathRegex).test(url.pathname)) continue;
+    if (a.requiredParams.every((p) => url.searchParams.get(p))) return { ok: true, url: url.href };
   }
   if (rule.productHosts.includes(host)) return fail('product_url_not_affiliate');
 
