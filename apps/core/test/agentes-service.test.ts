@@ -5,7 +5,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { loadAberturas } from '../src/agentes/aberturas.js';
 import { loadAgentesConfig } from '../src/agentes/config.js';
 import { createAgentesService, type PassosDePreparo } from '../src/agentes/service.js';
-import { agentCandidates, agentOpenings, approvalPackages, creativeRequests, listings, media, products, renderJobs } from '../src/db/schema.js';
+import { agentCandidates, agentOpenings, approvalPackages, creativeRequests, listings, media, products, renderJobs, scheduleItems } from '../src/db/schema.js';
+import { setFlag } from '../src/services/flags.js';
 import { loadCategorias } from '../src/integrations/shopee/categorias.js';
 import type { Offer, ShopeeAdapter } from '../src/integrations/shopee/index.js';
 import { loadReviewRules } from '../src/review/rules.js';
@@ -378,6 +379,71 @@ describe('"Pedir outro"', () => {
     const pkgs = await ctx.db.select().from(approvalPackages).where(eq(approvalPackages.productId, p));
     expect(pkgs.map((x) => x.version).sort()).toEqual([1, 2]);
     expect((await ctx.db.select().from(creativeRequests))[0]!.status).toBe('done');
+  });
+});
+
+describe('P27e: preço mudou', () => {
+  /** Pacote v1 aprovado por mim, Reels ligado (item na agenda) e o preço mudou depois (o que a agenda faz no recheck). */
+  async function aprovadoEPrecoMudou(notes: string[]) {
+    const passos = passosFalsos();
+    const { svc } = await selecionados([['a', 'Organizador de gaveta']], { passos, notify: async (t: string) => void notes.push(t) });
+    await svc.preparar();
+    const p = (await porItem('1')).productId!;
+    await concluirRender(p);
+    await svc.preparar();
+    const v1 = await pacotePor('1');
+    await setFlag(ctx.db, 'canal_instagram_reels', true);
+    expect((await ctx.post(`/v1/packages/${v1.id}/decision`, { version: 1, decision: 'approve' })).body.status).toBe('approved');
+    const [antes] = await ctx.db.select().from(scheduleItems).where(eq(scheduleItems.packageId, v1.id));
+    expect(antes).toBeDefined();
+    ctx.clock.set(new Date(NOW.getTime() + 10 * 60_000));
+    await ctx.db.update(listings).set({ priceCents: 1299, priceCheckedAt: ctx.clock.now() }).where(eq(listings.productId, p));
+    await ctx.db.update(scheduleItems).set({ status: 'changed', reason: 'preco_mudou', updatedAt: ctx.clock.now() }).where(eq(scheduleItems.packageId, v1.id));
+    await ctx.db.insert(creativeRequests).values({ productId: p, sourcePackageId: v1.id, createdAt: ctx.clock.now() });
+    return { svc, passos, p, v1, antes: antes! };
+  }
+
+  async function renderNovoPronto(p: string, priceCents: number) {
+    const novo = (await ctx.db.select().from(renderJobs).where(eq(renderJobs.productId, p))).find((j) => j.status === 'queued')!;
+    ctx.clock.set(new Date(ctx.clock.now().getTime() + 5 * 60_000));
+    const sha = createHash('sha256').update(randomBytes(8)).digest('hex');
+    const [pv] = await ctx.db.insert(media).values({ productId: p, kind: 'preview', path: `produtos/${p}/video/${sha}-720p.mp4`, sha256: sha, origin: 'render', mimeType: 'video/mp4', sizeBytes: 1_000_000, durationMs: 30_000 }).returning({ id: media.id });
+    await ctx.db.update(renderJobs).set({ status: 'done', finishedAt: ctx.clock.now(), previewMediaId: pv!.id, props: { ...(novo.props as object), title: 'Produto', priceCents, checkedAt: ctx.clock.now().toISOString() } }).where(eq(renderJobs.id, novo.id));
+  }
+
+  test('refaz o V2 com o preço novo (mesma abertura, sem sortear nem LLM), Revisor, aprova sozinho e volta à fila no MESMO item', async () => {
+    const notes: string[] = [];
+    const { svc, passos, p, v1, antes } = await aprovadoEPrecoMudou(notes);
+    expect(await svc.processarPedidos()).toMatchObject({ started: 1 });
+    expect(passos.scripts).toHaveLength(2);
+    expect(await ctx.db.select().from(agentOpenings).where(eq(agentOpenings.productId, p))).toHaveLength(1);
+    expect(passos.scripts[1]).toContain('12,99');
+    expect(passos.scripts[1]!.replace('12,99', '10,99')).toBe(passos.scripts[0]);
+    await renderNovoPronto(p, 1299);
+    expect(await svc.processarPedidos()).toMatchObject({ packaged: 1 });
+    const v2 = (await ctx.db.select().from(approvalPackages).where(eq(approvalPackages.productId, p))).find((x) => x.version === 2)!;
+    expect(v2).toMatchObject({ status: 'approved', autoApproved: true });
+    const [depois] = await ctx.db.select().from(scheduleItems).where(eq(scheduleItems.id, antes.id));
+    expect(depois).toMatchObject({ packageId: v2.id, reason: null });
+    expect(['queued', 'scheduled']).toContain(depois!.status);
+    // nenhum item a mais: é o mesmo item, no mesmo lugar
+    expect(await ctx.db.select().from(scheduleItems).where(eq(scheduleItems.channel, 'instagram_reels'))).toHaveLength(1);
+    expect(notes.some((t) => t.includes('♻️ Vídeo refeito com o preço novo (R$ 12,99)'))).toBe(true);
+    void v1;
+  });
+
+  test('Revisor barra o vídeo refeito: não aprova sozinho e o item segue fora da agenda', async () => {
+    const notes: string[] = [];
+    const { svc, p, antes } = await aprovadoEPrecoMudou(notes);
+    await svc.processarPedidos();
+    await renderNovoPronto(p, 1299);
+    // preço mudou DE NOVO depois do render: a decisão automática não passa (o pacote fica pendente para o Telegram)
+    await ctx.db.update(listings).set({ priceCents: 1399 }).where(eq(listings.productId, p));
+    await svc.processarPedidos();
+    const v2 = (await ctx.db.select().from(approvalPackages).where(eq(approvalPackages.productId, p))).find((x) => x.version === 2);
+    if (v2) expect(v2.status).toBe('pending');
+    expect((await ctx.db.select().from(scheduleItems).where(eq(scheduleItems.id, antes.id)))[0]).toMatchObject({ status: 'changed' });
+    expect(notes.some((t) => t.includes('♻️'))).toBe(false);
   });
 });
 
