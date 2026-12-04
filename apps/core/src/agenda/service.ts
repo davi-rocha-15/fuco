@@ -13,9 +13,10 @@
 // do canal. Preço mudou → `changed` (o pacote todo), pedido de novo criativo e 1 aviso "preço mudou, reaprove".
 // Nesta task todo publicador é dry-run: grava o que seria publicado e não chama rede social nenhuma.
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { MODELOS_COM_PRECO_NA_TELA } from '@fuco/shared';
 import type { Db } from '../db/client.js';
-import { agentCandidates, alerts, approvalPackages, captions, CHANNELS, creativeRequests, creatives, listings, media, products, publications, renderJobs, scheduleItems } from '../db/schema.js';
+import { agentCandidates, alerts, approvalPackages, captions, CHANNELS, creativeProducts, creativeRequests, creatives, listings, media, products, publications, renderJobs, scheduleItems } from '../db/schema.js';
 import { pacoteVigente, produtosDoAnimado } from '../animados/service.js';
 import { RuleError } from '../errors.js';
 import { getFlags, setFlag } from '../services/flags.js';
@@ -130,6 +131,7 @@ export interface DespachoResult {
 const ATIVOS = ['scheduled', 'publishing', 'published'] as const;
 /** Ainda não saiu: fila, horário marcado ou canal pausado. */
 const PENDENTES = ['queued', 'scheduled', 'paused'] as const;
+const MODELOS_COM_PRECO = new Set<string>(MODELOS_COM_PRECO_NA_TELA);
 const DIA_MS = 86_400_000;
 const isUnique = (e: unknown): boolean => {
   const err = e as { code?: string; cause?: { code?: string } };
@@ -290,11 +292,55 @@ export function createAgendaService(deps: AgendaDeps) {
       .set({ status: 'cancelled', reason: 'nova_versao', updatedAt: now })
       .where(and(eq(scheduleItems.productId, pkg.productId), ne(scheduleItems.packageId, pkg.id), inArray(scheduleItems.status, [...PENDENTES])));
 
+    await devolverPosicoes(pkg, ligados);
     for (const c of ligados) {
       const st = await naFila(pkg, c, listing?.platform ?? null, now);
       if (st === 'queued') await preencherCanal(c);
     }
     return db.select().from(scheduleItems).where(eq(scheduleItems.packageId, pkg.id)).orderBy(asc(scheduleItems.scheduledAt));
+  }
+
+  /**
+   * P27e: versão nova aprovada depois de "preço mudou": os itens barrados (`changed`/preco_mudou) do produto voltam à
+   * fila NO MESMO LUGAR (mesmo item, mesma hora de entrada; o que já tinha horário volta na frente da fila), agora no
+   * pacote novo. Animado sem preço na tela também volta (o recheck confere o preço de novo na hora de publicar).
+   */
+  async function devolverPosicoes(pkg: PackageRow, ligados: Channel[]): Promise<number> {
+    const now = deps.now();
+    const doAnimado = db.select({ id: creativeProducts.creativeId }).from(creativeProducts).where(eq(creativeProducts.productId, pkg.productId));
+    const velhos = await db
+      .select({ i: scheduleItems, modelo: creatives.modelo, crStatus: creatives.status })
+      .from(scheduleItems)
+      .leftJoin(creatives, eq(creatives.id, scheduleItems.creativeId))
+      .where(
+        and(
+          eq(scheduleItems.status, 'changed'),
+          eq(scheduleItems.reason, 'preco_mudou'),
+          inArray(scheduleItems.channel, ligados),
+          or(and(isNull(scheduleItems.creativeId), eq(scheduleItems.productId, pkg.productId), ne(scheduleItems.packageId, pkg.id)), inArray(scheduleItems.creativeId, doAnimado)),
+        ),
+      )
+      .orderBy(asc(scheduleItems.scheduledAt));
+    let n = 0;
+    for (const { i, modelo, crStatus } of velhos) {
+      if (i.creativeId !== null && (crStatus !== 'ready' || (modelo !== null && MODELOS_COM_PRECO.has(modelo)))) continue;
+      // só volta com um pacote aprovado DEPOIS do preço mudar (o vigente de antes ainda tem o preço velho)
+      if (!pkg.decidedAt || pkg.decidedAt.getTime() < i.updatedAt.getTime()) continue;
+      try {
+        const r = await db
+          .update(scheduleItems)
+          .set({ status: 'queued', reason: null, day: null, updatedAt: now, ...(i.productId === pkg.productId ? { packageId: pkg.id } : {}) })
+          .where(and(eq(scheduleItems.id, i.id), eq(scheduleItems.status, 'changed')))
+          .returning({ id: scheduleItems.id });
+        if (r.length === 0) continue;
+        n++;
+        deps.log({ type: 'agenda.devolvido', itemId: i.id, packageId: pkg.id, canal: i.channel, entrada: i.scheduledAt.toISOString() });
+      } catch (e) {
+        if (!isUnique(e)) throw e; // já há item do pacote novo no canal: fica o que existe
+        await db.update(scheduleItems).set({ reason: 'preco_mudou:substituido', updatedAt: now }).where(eq(scheduleItems.id, i.id));
+      }
+    }
+    return n;
   }
 
   /**
@@ -331,6 +377,14 @@ export function createAgendaService(deps: AgendaDeps) {
       .where(and(eq(approvalPackages.status, 'approved'), sql`${approvalPackages.version} = (select max(p2.version) from approval_packages p2 where p2.product_id = ${approvalPackages.productId})`))
       .orderBy(asc(approvalPackages.decidedAt), asc(approvalPackages.createdAt), asc(approvalPackages.id));
     if (aprovados.length > 0) {
+      // P27e: produto com item barrado por preço e pacote novo aprovado depois → os itens voltam no mesmo lugar.
+      const barrados = await db
+        .select({ p: scheduleItems.productId, cp: creativeProducts.productId })
+        .from(scheduleItems)
+        .leftJoin(creativeProducts, eq(creativeProducts.creativeId, scheduleItems.creativeId))
+        .where(and(eq(scheduleItems.status, 'changed'), eq(scheduleItems.reason, 'preco_mudou')));
+      const comBarrado = new Set(barrados.flatMap((b) => [b.p, b.cp]).filter((x): x is string => x !== null));
+      for (const pkg of aprovados) if (comBarrado.has(pkg.productId)) await devolverPosicoes(pkg, ligados);
       const ja = await db.select({ p: scheduleItems.packageId, c: scheduleItems.channel }).from(scheduleItems).where(inArray(scheduleItems.packageId, aprovados.map((a) => a.id)));
       const tem = new Set(ja.map((r) => `${r.p} ${r.c}`));
       const plataformas = await db.select({ p: listings.productId, platform: listings.platform }).from(listings).where(inArray(listings.productId, aprovados.map((a) => a.productId))).orderBy(asc(listings.platform));
@@ -370,7 +424,13 @@ export function createAgendaService(deps: AgendaDeps) {
     const ja = await db
       .select({ cr: scheduleItems.creativeId, c: scheduleItems.channel })
       .from(scheduleItems)
-      .where(and(inArray(scheduleItems.creativeId, prontos.map((p) => p.id)), inArray(scheduleItems.status, ['queued', 'scheduled', 'paused', 'publishing', 'published'])));
+      .where(
+        and(
+          inArray(scheduleItems.creativeId, prontos.map((p) => p.id)),
+          // P27e: barrado por preço espera o pacote novo e volta no mesmo item (devolverPosicoes), não entra de novo no fim
+          or(inArray(scheduleItems.status, ['queued', 'scheduled', 'paused', 'publishing', 'published']), and(eq(scheduleItems.status, 'changed'), eq(scheduleItems.reason, 'preco_mudou'))),
+        ),
+      );
     const tem = new Set(ja.map((r) => `${r.cr} ${r.c}`));
     const base = deps.now().getTime();
     let ordem = 0;
@@ -683,6 +743,15 @@ export function createAgendaService(deps: AgendaDeps) {
         await precoMudou(pkg, snap?.priceCents ?? null, l.priceCents);
         await db.update(scheduleItems).set({ status: 'changed', reason: 'preco_mudou', updatedAt: now }).where(eq(scheduleItems.id, item.id));
         const p = prodDe.get(l.productId);
+        if (cr.modelo !== null && MODELOS_COM_PRECO.has(cr.modelo)) {
+          // P27e: preço velho NA TELA: o vídeo não serve mais em canal nenhum. A fábrica refaz (03h) se todos os
+          // produtos seguirem aprovados; senão fica descartado.
+          await db.update(creatives).set({ status: 'discarded', descarteMotivo: 'preco_mudou' }).where(eq(creatives.id, cr.id));
+          await db.update(scheduleItems).set({ status: 'cancelled', reason: 'preco_na_tela', updatedAt: now }).where(and(eq(scheduleItems.creativeId, cr.id), inArray(scheduleItems.status, [...PENDENTES])));
+          deps.log({ type: 'agenda.animado_descartado', creativeId: cr.id, motivo: 'preco_mudou' });
+          await avisarAnimado(item, 'preco', `🎬 Vídeo com preço na tela descartado (${CANAL_NOME[c]}): preço mudou em #${p?.vitrineNumber} ${p?.title.slice(0, 50) ?? ''} (de ${brl(snap?.priceCents ?? null)} para ${brl(l.priceCents)}).\nVídeo: ${nomes}. A fábrica refaz com o preço novo se o produto continuar aprovado.`);
+          return 'changed';
+        }
         await avisarAnimado(item, 'preco', `🎬 Vídeo animado não saiu (${CANAL_NOME[c]}): preço mudou em #${p?.vitrineNumber} ${p?.title.slice(0, 50) ?? ''} (de ${brl(snap?.priceCents ?? null)} para ${brl(l.priceCents)}).\nVídeo: ${nomes}. Reaprove o produto: o vídeo volta sozinho para a agenda.`);
         return 'changed';
       }
@@ -844,7 +913,7 @@ export function createAgendaService(deps: AgendaDeps) {
     if (novo.length > 0 && deps.notify) {
       const [p] = await db.select({ n: products.vitrineNumber, t: products.title }).from(products).where(eq(products.id, pkg.productId));
       await deps
-        .notify(`💸 Preço mudou, reaprove: #${p?.n} ${p?.t.slice(0, 70)}\nDe ${brl(de)} para ${brl(para)}. Os horários dele saíram da agenda; o vídeo novo, com o preço novo, chega aqui para aprovar.`)
+        .notify(`💸 Preço mudou: #${p?.n} ${p?.t.slice(0, 70)}\nDe ${brl(de)} para ${brl(para)}. Refaço o vídeo com o preço novo (sem LLM): passando no Revisor, volta sozinho à fila no mesmo lugar; senão, chega aqui para aprovar.`)
         .catch((e) => deps.log({ type: 'agenda.aviso_falhou', err: e instanceof Error ? e.message : String(e) }));
     }
   }
