@@ -149,7 +149,7 @@ const item = (over: Partial<MlItem> = {}): MlItem => ({
   categorias: ['Casa, Móveis e Decoração', 'Cozinha'], rating: 4.7, reviews: 312, disponivel: true, url: PROD_URL, description: null, ...over,
 });
 
-function entrada(o: { itens?: Record<string, MlItem | null | Error>; alvo?: (l: string) => string } = {}) {
+function entrada(o: { itens?: Record<string, MlItem | null | Error>; alvo?: (l: string) => string; resolverFalha?: boolean; pendentes?: boolean } = {}) {
   const logs: Record<string, unknown>[] = [];
   const source: MlSource = {
     getItem: async (url) => {
@@ -160,10 +160,11 @@ function entrada(o: { itens?: Record<string, MlItem | null | Error>; alvo?: (l: 
   };
   // cada meli.la/<código> leva a um anúncio diferente: MLB400000000<n>
   const resolver = async (l: string) => {
+    if (o.resolverFalha) throw new MlErro('bloqueado', 'o Mercado Livre pediu verificação de conta');
     const url = o.alvo ? o.alvo(l) : `https://produto.mercadolivre.com.br/MLB-40000000${l.length % 10}${l.slice(-1).charCodeAt(0) % 10}-x-_JM`;
     return { url, id: idDaUrl(url)! };
   };
-  const svc = createEntradaMl({ db: ctx.db, cfg: CFG, mlCfg: { ...ML, pausaEntreChamadasMs: 0 }, linkRules: RULES, imageHosts: HOSTS, source, resolver, now: () => ctx.clock.now(), log: (l) => logs.push(l) });
+  const svc = createEntradaMl({ db: ctx.db, cfg: CFG, mlCfg: { ...ML, pausaEntreChamadasMs: 0 }, linkRules: RULES, imageHosts: HOSTS, source, resolver, now: () => ctx.clock.now(), log: (l) => logs.push(l), ...(o.pendentes ? { pendentes: { casar: (a: Parameters<typeof ctx.app.mlLinks.casar>[0], l: string) => ctx.app.mlLinks.casar(a, l) } } : {}) });
   return { svc, logs };
 }
 
@@ -361,5 +362,45 @@ describe('cliques da vitrine', () => {
     const cs = await ctx.db.select().from(clicks);
     expect(cs.map((c) => [c.listingId, c.externalId])).toEqual([[l.body.id, 'd1:1'], [l.body.id, 'd1:2']]);
     expect(apagados).toEqual(['DELETE FROM clicks WHERE id <= 3', 'DELETE FROM clicks WHERE id <= 3']);
+  });
+});
+
+describe('P29c: link do Telegram resolve pedido de link do ML pendente', () => {
+  async function pendente(url: string, n = 1) {
+    const productId = (await ctx.post('/v1/products', { title: `Organizador ${n}`, category: 'casa', researchReason: 'teste' })).body.id as string;
+    const r = await ctx.app.mlLinks.pedir(productId, url); // flag ml_linker desligada: nasce manual
+    expect(r.status).toBe('manual_pending');
+    return { productId, id: r.id };
+  }
+
+  test('casa pelo MLB depois do redirect: o link vira o listing manual do pedido, não produto novo', async () => {
+    const a = await pendente(PROD_URL, 1);
+    await pendente('https://produto.mercadolivre.com.br/MLB-4099999999-outro-_JM', 2);
+    const { svc } = entrada({ alvo: () => PROD_URL, pendentes: true });
+    expect(await svc.receber(`/ml ${MELI}`)).toMatch(/^🔗 #\d+ Organizador 1 – link do ML salvo \(pelo MLB\)$/);
+    expect((await ctx.db.select().from(listings).where(eq(listings.productId, a.productId)))[0]).toMatchObject({ platform: 'ml', affiliateUrl: MELI, linkSource: 'manual' });
+    expect(await ctx.db.select().from(agentCandidates)).toHaveLength(0);
+  });
+
+  test('link não abriu e há um único pendente: vai para ele; colado em lote, cada um no seu', async () => {
+    const a = await pendente(PROD_URL, 1);
+    const { svc } = entrada({ resolverFalha: true, pendentes: true });
+    expect(await svc.receber(MELI)).toMatch(/link do ML salvo \(único pedido pendente\)$/);
+    expect((await ctx.db.select().from(listings).where(eq(listings.productId, a.productId)))).toHaveLength(1);
+    // lote: dois pendentes, dois links colados que levam a cada um
+    const b = await pendente('https://produto.mercadolivre.com.br/MLB-4000000011-b-_JM', 2);
+    const c = await pendente('https://produto.mercadolivre.com.br/MLB-4000000012-c-_JM', 3);
+    const { svc: s2 } = entrada({ alvo: (l) => `https://produto.mercadolivre.com.br/MLB-40000000${l.slice(-2)}-x-_JM`, pendentes: true });
+    const r = (await s2.receber('https://meli.la/Zz11 https://meli.la/Zz12'))!.split('\n');
+    expect(r).toHaveLength(2);
+    expect(r.every((x) => x.includes('link do ML salvo (pelo MLB)'))).toBe(true);
+    for (const p of [b, c]) expect(await ctx.db.select().from(listings).where(eq(listings.productId, p.productId))).toHaveLength(1);
+  });
+
+  test('sem casamento (outro anúncio, mesmo com 1 pendente): segue como produto novo', async () => {
+    const a = await pendente('https://produto.mercadolivre.com.br/MLB-4099999999-outro-_JM', 1);
+    const { svc } = entrada({ alvo: () => PROD_URL, pendentes: true });
+    expect(await svc.receber(MELI)).toMatch(/^✅ MLB4012345678 – .* – na fila$/);
+    expect(await ctx.db.select().from(listings).where(eq(listings.productId, a.productId))).toHaveLength(0);
   });
 });

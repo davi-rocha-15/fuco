@@ -433,6 +433,7 @@ export function buildServer(deps: ServerDeps = {}): FastifyInstance {
             imageHosts: (mediaDeps?.rules ?? loadMediaRules()).allowedHosts,
             source: ml.source,
             resolver: ml.resolver,
+            pendentes: { casar: (alvo, link) => mlLinks.casar(alvo, link) },
             now,
             log: (o) => app.log.info({ ml: o }, String(o.type)),
           })

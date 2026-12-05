@@ -9,6 +9,7 @@ import { mlLinks, products } from '../../db/schema.js';
 import { RuleError } from '../../errors.js';
 import { createListing } from '../../services/listings.js';
 import { getFlags } from '../../services/flags.js';
+import { idDaUrl, type IdMl } from './link.js';
 import type { MlFalha, MlLinker } from './linker.js';
 
 export const ML_PRODUTO = /^https:\/\/([a-z0-9-]+\.)*mercadolivre\.com\.br\/\S+$/i;
@@ -125,6 +126,34 @@ export function createMlLinks(deps: MlLinksDeps) {
     return r.length;
   }
 
+  /**
+   * P29c: link do ML que chegou pelo Telegram (/ml ou colado) → pedido pendente. Casa pelo MLB (o do link, depois do
+   * redirect, contra o da URL do pedido). Sem casar pelo MLB, vai para o único pendente só quando dá para errar o
+   * MLB sem ser outro produto: o link não abriu, ou um dos dois é página de catálogo (/p/MLB…, id de outra série).
+   * null = não é de pedido pendente (segue como produto novo).
+   */
+  async function casar(alvo: IdMl | null, link: string): Promise<string | null> {
+    const abertos = await db.select().from(mlLinks).where(inArray(mlLinks.status, ['pending', 'manual_pending'])).orderBy(asc(mlLinks.createdAt));
+    if (abertos.length === 0) return null;
+    const idsDe = abertos.map((r) => ({ r, id: idDaUrl(r.sourceUrl) }));
+    let hit = alvo ? idsDe.find((x) => x.id?.id === alvo.id)?.r : undefined;
+    let como = 'pelo MLB';
+    if (!hit && abertos.length === 1) {
+      const so = idsDe[0]!;
+      if (!alvo || alvo.catalogo || !so.id || so.id.catalogo) {
+        hit = so.r;
+        como = 'único pedido pendente';
+      }
+    }
+    if (!hit) return null;
+    const v = validateAffiliateLink('ml', link, deps.rules);
+    if (!v.ok) return null;
+    await manual(hit.id, v.url);
+    const [p] = await db.select({ n: products.vitrineNumber, t: products.title }).from(products).where(eq(products.id, hit.productId));
+    deps.log({ type: 'ml.link_telegram', requestId: hit.id, productId: hit.productId, como });
+    return `🔗 #${p?.n} ${(p?.t ?? '').slice(0, 50)} – link do ML salvo (${como})`;
+  }
+
   async function listar(status?: MlLinkRow['status']) {
     return db.select().from(mlLinks).where(status ? eq(mlLinks.status, status) : undefined).orderBy(asc(mlLinks.createdAt));
   }
@@ -135,6 +164,6 @@ export function createMlLinks(deps: MlLinksDeps) {
     return r ? { id: r.id, reason: r.reason } : null;
   }
 
-  return { pedir, processar, manual, depoisDoLogin, listar, pendenteDo, ligado };
+  return { pedir, processar, manual, depoisDoLogin, listar, pendenteDo, ligado, casar };
 }
 export type MlLinksService = ReturnType<typeof createMlLinks>;
