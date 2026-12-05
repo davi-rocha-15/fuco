@@ -33,13 +33,16 @@ export type MlLinkRow = typeof mlLinks.$inferSelect;
 
 export function createMlLinks(deps: MlLinksDeps) {
   const { db } = deps;
+  const ligado = async () => deps.linker !== null && (await getFlags(db)).ml_linker;
 
   async function pedir(productId: string, sourceUrl: string): Promise<MlLinkRow> {
     const url = sourceUrl.trim();
     if (!ML_PRODUTO.test(url)) throw new RuleError(422, 'not_ml_product_url', 'a URL precisa ser de um produto do mercadolivre.com.br');
     const [p] = await db.select({ id: products.id }).from(products).where(eq(products.id, productId));
     if (!p) throw new RuleError(404, 'product_not_found');
-    const novo = await db.insert(mlLinks).values({ productId, sourceUrl: url, createdAt: deps.now(), updatedAt: deps.now() }).onConflictDoNothing().returning();
+    // P29c: robô desligado → o pedido já nasce manual (o link vem pelo Telegram: /ml ou colado)
+    const status = (await ligado()) ? ('pending' as const) : ('manual_pending' as const);
+    const novo = await db.insert(mlLinks).values({ productId, sourceUrl: url, status, createdAt: deps.now(), updatedAt: deps.now() }).onConflictDoNothing().returning();
     if (novo[0]) return novo[0];
     const [aberto] = await db.select().from(mlLinks).where(and(eq(mlLinks.productId, productId), inArray(mlLinks.status, ['pending', 'manual_pending'])));
     return aberto!;
@@ -131,8 +134,6 @@ export function createMlLinks(deps: MlLinksDeps) {
     const [r] = await db.select().from(mlLinks).where(and(eq(mlLinks.productId, productId), eq(mlLinks.status, 'manual_pending')));
     return r ? { id: r.id, reason: r.reason } : null;
   }
-
-  const ligado = async () => deps.linker !== null && (await getFlags(db)).ml_linker;
 
   return { pedir, processar, manual, depoisDoLogin, listar, pendenteDo, ligado };
 }

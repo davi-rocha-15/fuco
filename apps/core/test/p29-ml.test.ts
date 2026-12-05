@@ -64,6 +64,16 @@ describe('P29c: flag ml_linker', () => {
     expect((await ctx.post('/v1/ml/login/iniciar', {})).status).toBe(503);
     expect(chamadas).toEqual([]);
   });
+
+  test('desligada: o pedido nasce direto como pendente manual; o pacote pede o link pelo Telegram', async () => {
+    await setFlag(ctx.db, 'ml_linker', false);
+    const p = await pedido(2);
+    expect((await ctx.db.select().from(mlLinks).where(eq(mlLinks.id, p.id)))[0]).toMatchObject({ status: 'manual_pending', reason: null });
+    expect(await ctx.app.mlLinks.pendenteDo(p.productId)).toEqual({ id: p.id, reason: null });
+    const t = controlText({ id: 'x', version: 1, title: 'Garrafa', expiresAt: null, listings: [], captions: [], review: { ok: true, problems: [] }, mlPendente: { id: p.id, reason: null } }, new Date());
+    expect(t).toContain('link pendente (robô do portal desligado)');
+    expect(t).toContain('/ml https://meli.la/...');
+  });
 });
 
 describe('pedido e lote', () => {
@@ -128,7 +138,7 @@ describe('pedido e lote', () => {
 test('pacote de aprovação mostra o link do ML pendente com o comando', () => {
   const t = controlText({ id: 'x', version: 1, title: 'Garrafa', expiresAt: null, listings: [], captions: [], review: { ok: true, problems: [] }, mlPendente: { id: 'abcdef12-0000-0000-0000-000000000000', reason: 'session_expired' } }, new Date());
   expect(t).toContain('Mercado Livre: 🔗 link pendente (sessão do portal expirada)');
-  expect(t).toContain('fuco ml link abcdef12 https://meli.la/...');
+  expect(t).toContain('fuco ml link abcdef12 https://meli.la/...)');
 });
 
 test('CLI: fuco ml pedir → processar (sessão expirou) → link à mão', async () => {
