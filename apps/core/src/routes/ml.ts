@@ -18,7 +18,7 @@ export function registerMlRoutes(app: FastifyInstance, svc: MlLinksService, link
   const admin = (req: { principal: { role: string } }) => {
     if (req.principal.role !== 'admin') throw new RuleError(403, 'admin_only');
   };
-  const semLinker = () => new RuleError(503, 'ml_linker_off', 'ML_LINKER_URL/ML_LINKER_KEY não configurados');
+  const semLinker = () => new RuleError(503, 'ml_linker_off', 'robô do portal desligado (flag ml_linker) ou ML_LINKER_URL/ML_LINKER_KEY ausentes');
   app.post('/v1/ml/links', async (req, reply) => {
     admin(req);
     const b = z.object({ productId: z.uuid(), sourceUrl: z.string().min(1).max(2000) }).parse(req.body);
@@ -31,7 +31,7 @@ export function registerMlRoutes(app: FastifyInstance, svc: MlLinksService, link
   });
   app.post('/v1/ml/links/processar', async (req) => {
     admin(req);
-    if (!linker) throw semLinker();
+    if (!linker || !(await svc.ligado())) throw semLinker();
     return svc.processar();
   });
   app.post('/v1/ml/links/:id/manual', async (req) => {
@@ -42,12 +42,12 @@ export function registerMlRoutes(app: FastifyInstance, svc: MlLinksService, link
   });
   app.post('/v1/ml/login/iniciar', async (req) => {
     admin(req);
-    if (!linker) throw semLinker();
+    if (!linker || !(await svc.ligado())) throw semLinker();
     return linker.loginIniciar();
   });
   app.post('/v1/ml/login/fim', async (req) => {
     admin(req);
-    if (!linker) throw semLinker();
+    if (!linker || !(await svc.ligado())) throw semLinker();
     const r = (await linker.loginFim()) as { sessao?: string };
     return { ...r, voltaramAFila: await svc.depoisDoLogin(r.sessao === 'ok') };
   });

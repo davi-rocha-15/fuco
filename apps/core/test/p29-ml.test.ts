@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { controlText } from '../src/approval/message.js';
 import { listings, mlLinks } from '../src/db/schema.js';
 import { createMlLinker, type MlLinker, type MlLinkResult } from '../src/integrations/ml/linker.js';
+import { setFlag } from '../src/services/flags.js';
 import { RULES, setupTestApp, type TestCtx } from './support/app.js';
 
 const notes: string[] = [];
@@ -27,6 +28,7 @@ afterAll(() => ctx.close());
 beforeEach(async () => {
   await ctx.reset();
   notes.length = 0; chamadas.length = 0; respostas = []; sessaoNoFim = 'ok';
+  await setFlag(ctx.db, 'ml_linker', true); // P29c: o robô só roda com a flag (os testes da P29 ligam)
 });
 
 const ML = (n: number) => `https://www.mercadolivre.com.br/garrafa-termica-${n}/p/MLB${1000 + n}`;
@@ -49,6 +51,18 @@ describe('cliente do ml-linker', () => {
     expect(await mk((async () => { throw new Error('ECONNREFUSED'); }) as typeof fetch).requestMlLink(ML(1))).toEqual({ ok: false, reason: 'timeout' });
     expect(await mk(resp({ ok: false, reason: 'captcha' }) as typeof fetch).requestMlLink(ML(1))).toEqual({ ok: false, reason: 'captcha' });
     expect(await mk(resp({ reason: 'x' }, 500) as typeof fetch).requestMlLink(ML(1))).toEqual({ ok: false, reason: 'timeout' });
+  });
+});
+
+describe('P29c: flag ml_linker', () => {
+  test('desligada (padrão): o Core não chama o ml-linker; processar e login respondem 503', async () => {
+    await setFlag(ctx.db, 'ml_linker', false);
+    expect((await ctx.get('/v1/flags')).body.flags.ml_linker).toBe(false);
+    await pedido(1);
+    expect(await ctx.app.mlLinks.processar()).toEqual({ gerados: 0, manuais: 0, motivo: null });
+    expect((await ctx.post('/v1/ml/links/processar', {})).status).toBe(503);
+    expect((await ctx.post('/v1/ml/login/iniciar', {})).status).toBe(503);
+    expect(chamadas).toEqual([]);
   });
 });
 

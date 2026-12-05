@@ -8,6 +8,7 @@ import type { Db } from '../../db/client.js';
 import { mlLinks, products } from '../../db/schema.js';
 import { RuleError } from '../../errors.js';
 import { createListing } from '../../services/listings.js';
+import { getFlags } from '../../services/flags.js';
 import type { MlFalha, MlLinker } from './linker.js';
 
 export const ML_PRODUTO = /^https:\/\/([a-z0-9-]+\.)*mercadolivre\.com\.br\/\S+$/i;
@@ -57,7 +58,8 @@ export function createMlLinks(deps: MlLinksDeps) {
   /** Um lote: até `max` pedidos, um por vez (o ritmo de 20/h e 20–90 s fica no ml-linker). */
   async function processar(max = 20): Promise<{ gerados: number; manuais: number; motivo: MlFalha | null }> {
     const out = { gerados: 0, manuais: 0, motivo: null as MlFalha | null };
-    if (!deps.linker) return out;
+    // P29c: o Core só chama o ml-linker com a flag ml_linker ligada
+    if (!deps.linker || !(await getFlags(db)).ml_linker) return out;
     const fila = await db.select().from(mlLinks).where(eq(mlLinks.status, 'pending')).orderBy(asc(mlLinks.createdAt), asc(mlLinks.id)).limit(max);
     const manuais: { r: MlLinkRow; reason: MlFalha }[] = [];
     for (const [i, r] of fila.entries()) {
@@ -130,6 +132,8 @@ export function createMlLinks(deps: MlLinksDeps) {
     return r ? { id: r.id, reason: r.reason } : null;
   }
 
-  return { pedir, processar, manual, depoisDoLogin, listar, pendenteDo };
+  const ligado = async () => deps.linker !== null && (await getFlags(db)).ml_linker;
+
+  return { pedir, processar, manual, depoisDoLogin, listar, pendenteDo, ligado };
 }
 export type MlLinksService = ReturnType<typeof createMlLinks>;
