@@ -77,7 +77,8 @@ async function route(path: string, url: URL, env: Env, ctx: Ctx, request?: Reque
     const number = Number(ir[1]);
     const platform = ir[2] as Platform;
     const dest = await affiliateFor(env.DB, number, platform);
-    if (!dest || !isAffiliateUrl(dest, platform)) return respond(null, 302, 'text/plain; charset=utf-8', { Location: `${ctx.origin}/`, 'Cache-Control': 'no-store', ...NOINDEX });
+    // Só o link JÁ guardado para esse produto e loja (nenhuma URL vem da requisição). Sem oferta: 404, não conta.
+    if (!dest || !isAffiliateUrl(dest, platform)) return page(notFoundPage(ctx, '/404'), 404, { 'Cache-Control': 'no-store', ...NOINDEX });
     const ua = (request?.headers.get('user-agent') ?? '').toLowerCase();
     if (request?.method === 'GET' && !/bot|crawl|spider|preview|facebookexternalhit|whatsapp|telegram/u.test(ua)) {
       await recordClick(env.DB, number, platform, ctx.now).catch((e) => console.error('vitrine: clique não gravado', e instanceof Error ? e.message : e));
