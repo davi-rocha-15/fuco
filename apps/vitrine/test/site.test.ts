@@ -113,11 +113,18 @@ describe('segurança do conteúdo', () => {
     await app.get('/ir/77/shopee', { method: 'HEAD' });
     const rows = app.db.raw.prepare('SELECT product_number, platform FROM clicks ORDER BY id').all();
     expect(rows).toEqual([{ product_number: 77, platform: 'ml' }, { product_number: 77, platform: 'shopee' }]);
-    // sem oferta: volta para a home e não conta
+    expect(r.res.headers.get('x-robots-tag')).toBe('noindex');
+    expect(r.res.headers.get('set-cookie')).toBeNull();
+    // número inexistente (ou loja sem oferta): 404, noindex, não conta
     const nada = await app.get('/ir/999/ml');
-    expect(nada.status).toBe(302);
-    expect(nada.res.headers.get('location')).toBe(`${ORIGIN}/`);
-    expect(app.db.raw.prepare('SELECT count(*) AS n FROM clicks').get()).toEqual({ n: 2 });
+    expect(nada.status).toBe(404);
+    expect(nada.res.headers.get('location')).toBeNull();
+    expect(nada.res.headers.get('x-robots-tag')).toBe('noindex');
+    // sem open redirect: URL por parâmetro é ignorada; formato fora do padrão não é a rota
+    const p = await app.get('/ir/77/ml?url=https://evil.com&to=https://evil.com');
+    expect(p.res.headers.get('location')).toBe('https://www.mercadolivre.com.br/social/fuco?matt_tool=123&matt_word=fuco');
+    expect((await app.get('/ir/77/https:%2F%2Fevil.com')).status).toBe(404);
+    expect(app.db.raw.prepare('SELECT count(*) AS n FROM clicks').get()).toEqual({ n: 3 }); // o ?url= também levou ao link guardado
   });
   it('imagem só de host permitido; com width/height, alt com o nome; lazy fora da primeira dobra', async () => {
     seed(app.db, [
