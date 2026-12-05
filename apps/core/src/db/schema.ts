@@ -75,6 +75,8 @@ export const FLAG_KEYS = [
   'canal_youtube_shorts', 'canal_tiktok_manual',
   /** P24: o 1º Short foi aprovado no Telegram (prévia) e publicado. Antes disso, canal_youtube_shorts não liga. */
   'youtube_1o_short',
+  /** P29c: robô do portal do ML (ml-linker, Playwright). Desligado: pedido de link do ML nasce direto no manual. */
+  'ml_linker',
 ] as const;
 /** O que pode gastar reais (P05). `llm_paid` = LLM fora do plano gratuito. */
 export const SPEND_FEATURES = ['v1', 'v3', 'openseo', 'llm_paid'] as const;

@@ -8,7 +8,7 @@ import { and, count, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { agentCandidates } from '../db/schema.js';
 import { brl } from '../channels/texto.js';
-import { linksMlNoTexto, MlErro, type LinkResolvido } from '../integrations/ml/link.js';
+import { linksMlNoTexto, MlErro, type IdMl, type LinkResolvido } from '../integrations/ml/link.js';
 import { abaDoMl, type MlConfig, type MlSource } from '../integrations/ml/pagina.js';
 import { bahiaDay } from '../time.js';
 import type { AgentesConfig } from './config.js';
@@ -32,6 +32,8 @@ export interface EntradaMlDeps {
   now: () => Date;
   log: (o: Record<string, unknown>) => void;
   sleep?: (ms: number) => Promise<void>;
+  /** P29c: o link resolve um pedido de link do ML pendente? Devolve a resposta, ou null (segue como produto novo). */
+  pendentes?: { casar(alvo: IdMl | null, link: string): Promise<string | null> } | undefined;
 }
 
 const curto = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -69,8 +71,12 @@ export function createEntradaMl(deps: EntradaMlDeps) {
       alvo = await deps.resolver(link);
     } catch (e) {
       deps.log({ type: 'ml.resolver_falhou', link, err: e instanceof Error ? e.message : String(e) });
+      const pend = await deps.pendentes?.casar(null, link);
+      if (pend) return pend;
       return `❌ ${curto(link, 50)} – ${e instanceof MlErro ? e.message : 'não consegui abrir o link'}`;
     }
+    const pend = await deps.pendentes?.casar(alvo.id, link);
+    if (pend) return pend;
     const id = alvo.id.id;
     const [ja] = await db.select({ status: agentCandidates.status, title: agentCandidates.title }).from(agentCandidates).where(eq(agentCandidates.itemId, id));
     if (ja) return `↩️ ${id} – ${curto(ja.title)} – já recebido (${STATUS_NOME[ja.status] ?? ja.status})`;

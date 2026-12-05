@@ -38,8 +38,8 @@ export function controlText(v: PackageView, now: Date, banner?: string): string 
     lines.push(`${PLATFORM[l.platform] ?? l.platform}: ${preco} · ${recheck}`, `🔗 ${l.affiliateUrl} (validado)`);
   }
   if (v.mlPendente) {
-    const motivo = { session_expired: 'sessão do portal expirada', captcha: 'o portal pediu CAPTCHA', layout_changed: 'a página do portal mudou', timeout: 'o portal não respondeu' }[v.mlPendente.reason ?? ''] ?? 'ainda não gerado';
-    lines.push(`Mercado Livre: 🔗 link pendente (${motivo}). Faça no Gerador de link e mande:`, `fuco ml link ${v.mlPendente.id.slice(0, 8)} https://meli.la/...`);
+    const motivo = { session_expired: 'sessão do portal expirada', captcha: 'o portal pediu CAPTCHA', layout_changed: 'a página do portal mudou', timeout: 'o portal não respondeu' }[v.mlPendente.reason ?? ''] ?? 'robô do portal desligado';
+    lines.push(`Mercado Livre: 🔗 link pendente (${motivo}). Gere na barra de afiliado da página do produto e mande aqui: /ml https://meli.la/...`, `(ou fuco ml link ${v.mlPendente.id.slice(0, 8)} https://meli.la/...)`);
   }
   lines.push(
     v.review.ok

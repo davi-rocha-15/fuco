@@ -29,6 +29,8 @@ export const DEFAULT_FLAGS: Readonly<Flags> = Object.freeze({
   canal_youtube_shorts: false,
   canal_tiktok_manual: false,
   youtube_1o_short: false,
+  /** P29c: robô do portal do ML desligado; os links do ML vêm à mão pelo Telegram (/ml ou colados). */
+  ml_linker: false,
 });
 
 export const isFlagKey = (k: string): k is FlagKey => (FLAG_KEYS as readonly string[]).includes(k);
